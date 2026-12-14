@@ -102,6 +102,7 @@
   $("signOutBtn").addEventListener("click", async function () {
     if (channel) { sb.removeChannel(channel); channel = null; }
     await sb.auth.signOut();
+    setFavicon();
     authView("login");
   });
 
@@ -147,8 +148,10 @@
     $("navSettings").classList.toggle("on", view === "settings");
     renderSidebar();
   }
+  function setFavicon(href) { $("favicon").href = href || "assets/gwt.ico"; }
   function showView(v) {
     view = v;
+    if (v !== "section") setFavicon();
     $("secView").classList.toggle("hidden", v !== "section");
     $("pageView").classList.toggle("hidden", v === "section");
     closePop();
@@ -181,7 +184,7 @@
     $("sectTitle").textContent = cur.name;
     $("barLogo").innerHTML = cur.icon ? '<img class="logo" src="assets/' + esc(cur.icon) + '" alt="">' : tileHTML(cur, true);
     var fav = cur.icon ? "assets/" + cur.icon.replace(".png", "-128.png") : null;
-    if (fav) $("favicon").href = fav;
+    setFavicon(fav);
     $("sectSub").textContent = "Loading…";
     $("grid").innerHTML = "";
     await loadSectionData();

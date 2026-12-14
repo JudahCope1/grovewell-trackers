@@ -439,6 +439,15 @@
     }
     var byKey = {};
     records.forEach(function (r) { byKey[r.match_key] = r; });
+    // Second way to match when names are written differently: a shared email address.
+    var emailCols = cols.filter(function (c) { return c.kind !== "step" && /email/i.test(c.id + " " + c.label); }).map(function (c) { return c.id; });
+    var emailsOf = function (fl) {
+      var out = [];
+      emailCols.forEach(function (id) { String(fl[id] || "").toLowerCase().split(/[;,\s]+/).forEach(function (x) { if (x.indexOf("@") > 0) out.push(x.trim()); }); });
+      return out;
+    };
+    var byEmail = {};
+    records.forEach(function (r) { emailsOf(r.fields || {}).forEach(function (em) { (byEmail[em] = byEmail[em] || []).push(r); }); });
     var seen = {}, items = [];
     rowsToObjects(rows2d, hi).forEach(function (raw) {
       var fields = {}, steps = {};
@@ -462,12 +471,30 @@
       var key = makeKey(section, fields);
       if (seen[key]) return;
       seen[key] = 1;
-      var target = byKey[key];
+      var target = byKey[key], how = "";
+      if (!target && emailCols.length) {
+        var found = [];
+        emailsOf(fields).forEach(function (em) { (byEmail[em] || []).forEach(function (r) { if (found.indexOf(r) < 0) found.push(r); }); });
+        if (found.length === 1) { target = found[0]; how = "Matched by email to " + keys.map(function (k) { return target.fields[k] || ""; }).join(" · ") + ". "; }
+      }
       if (target) {
-        var changes = {};
-        Object.keys(fields).forEach(function (f) { if (fields[f] !== (target.fields[f] || "")) changes[f] = fields[f]; });
-        items.push({ status: Object.keys(changes).length ? "update" : "same", target: target, changes: changes, fields: fields,
-                     reason: Object.keys(changes).length ? "Details refreshed (ticks kept)." : "No changes." });
+        // Never overwrite: only blank fields are filled. Values that differ are listed
+        // separately and only applied if the person ticks "also replace different values".
+        var fills = {}, diffs = {};
+        Object.keys(fields).forEach(function (f) {
+          var have = target.fields[f] || "";
+          if (!have) fills[f] = fields[f];
+          else if (keys.indexOf(f) < 0 && norm(fields[f]) !== norm(have)) diffs[f] = { from: have, to: fields[f] };
+        });
+        var label = function (f) { var c = cols.filter(function (x) { return x.id === f; })[0]; return c ? c.label : f; };
+        var show = function (f, v) { var c = cols.filter(function (x) { return x.id === f; })[0]; return c && c.kind === "date" ? showDate(v) : v; };
+        var nf = Object.keys(fills).length, nd = Object.keys(diffs).length;
+        var why = [];
+        if (nf) why.push("Fills in blank " + Object.keys(fills).map(label).join(", ") + ".");
+        if (nd) why.push("Different in the file (kept as they are unless you choose otherwise): " +
+          Object.keys(diffs).map(function (f) { return label(f) + " " + show(f, diffs[f].from) + " → " + show(f, diffs[f].to); }).join("; ") + ".");
+        items.push({ status: nf ? "update" : nd ? "differs" : "same", target: target, changes: fills, diffs: diffs, fields: fields,
+                     reason: how + (why.join(" ") || "No changes.") });
       } else {
         items.push({ status: "new", fields: fields, steps: steps, key: key, reason: "New row." });
       }

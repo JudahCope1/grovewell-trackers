@@ -1200,28 +1200,37 @@
     items.forEach(function (i) { n[i.status] = (n[i.status] || 0) + 1; });
     var ins = cur.import_preset === "ins_10ninety";
     var names = ins ? { matched: "match existing", "new": "new", review: "need a human check", duplicate: "duplicates in file" } :
-      { "new": "new", update: "details refreshed", same: "already up to date", skip: "skipped" };
+      { "new": "new", check: "possible match - check", update: "blanks filled in", differs: "different values (kept)", same: "already up to date", skip: "skipped" };
+    if (!ins && cur.import_preset !== "rtr_10ninety") items.forEach(function (i) { if (i.status === "new" && i.possible) i.status = "check"; });
+    n = {}; items.forEach(function (i) { n[i.status] = (n[i.status] || 0) + 1; });
+    var nDiff = items.filter(function (i) { return i.diffs && Object.keys(i.diffs).length; }).length;
     var keyLabel = function (i) {
       if (ins) return i.row.address + (i.row.landlord ? " · " + i.row.landlord : "");
       return cols().filter(function (c) { return c.kind === "key"; }).map(function (c) { return i.fields[c.id] || ""; }).join(" · ");
     };
-    var order = ins ? ["review", "new", "matched", "duplicate"] : ["new", "update", "skip", "same"];
+    var order = ins ? ["review", "new", "matched", "duplicate"] : ["check", "new", "update", "differs", "skip", "same"];
     var shownItems = items.slice().sort(function (a, b) { return order.indexOf(a.status) - order.indexOf(b.status); });
     out.innerHTML = '<div class="counts">' + Object.keys(names).filter(function (k) { return n[k]; }).map(function (k) {
       return '<span class="pill ' + k + '">' + n[k] + " " + names[k] + "</span>";
     }).join("") + "</div>" +
       (ins ? '<div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:10px"><label class="chk"><input type="checkbox" id="optMatched" checked> Update matched properties (10ninety details and expiry date)</label>' +
         '<label class="chk"><input type="checkbox" id="optNew" checked> Add new properties</label></div>' +
-        (n.review ? '<p class="note">Rows that need a check are never added automatically, so nothing gets duplicated. Look at them below and add any genuinely new ones by hand.</p>' : "") : "") +
+        (n.review ? '<p class="note">Rows that need a check are never added automatically, so nothing gets duplicated. Look at them below and add any genuinely new ones by hand.</p>' : "") :
+        '<p class="note">Nothing you\'ve entered is overwritten: ticks, notes and dates stay as they are, and only empty boxes are filled in.</p>' +
+        '<div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:10px"><label class="chk"><input type="checkbox" id="optNew" checked> Add new rows</label>' +
+        (n.check ? '<label class="chk"><input type="checkbox" id="optCheck"> Also add the ' + n.check + ' marked "possible match" (they look like rows you already have)</label>' : "") +
+        (nDiff ? '<label class="chk"><input type="checkbox" id="optDiffs"> Also replace the different values in ' + nDiff + ' row' + (nDiff > 1 ? "s" : "") + " with the file's (e.g. a renewed expiry date)</label>" : "") +
+        "</div>") +
       '<div style="max-height:45vh;overflow:auto;border:1px solid #eef1f5;border-radius:8px"><table class="plain"><thead><tr><th style="width:130px">Will</th><th>' + (ins ? "Property" : "Row") + "</th><th>Why</th></tr></thead><tbody>" +
       shownItems.map(function (i) {
-        return '<tr><td><span class="pill ' + i.status + '">' + esc(names[i.status] || i.status) + "</span>" + (i.possible ? ' <span class="pill review">check</span>' : "") + "</td><td>" + esc(keyLabel(i)) + "</td><td>" + esc(i.reason || "") +
+        return '<tr><td><span class="pill ' + i.status + '">' + esc(names[i.status] || i.status) + "</span>" + (i.possible && i.status !== "check" ? ' <span class="pill review">check</span>' : "") + "</td><td>" + esc(keyLabel(i)) + "</td><td>" + esc(i.reason || "") +
           (i.candidates ? '<div class="hint">' + i.candidates.map(esc).join("<br>") + "</div>" : "") + "</td></tr>";
       }).join("") + "</tbody></table></div>" +
       '<div style="margin-top:12px;display:flex;justify-content:flex-end"><button class="btn primary" id="impGo">Import</button></div>';
     m.q("#impGo").onclick = function () {
       this.disabled = true; this.textContent = "Importing…";
-      applyImport(m, file.name, plan, ins ? { matched: m.q("#optMatched").checked, add: m.q("#optNew").checked } : { matched: true, add: true });
+      var q = function (id) { var e = m.q(id); return !!(e && e.checked); };
+      applyImport(m, file.name, plan, ins ? { matched: q("#optMatched"), add: q("#optNew") } : { add: q("#optNew"), check: q("#optCheck"), diffs: q("#optDiffs") });
     };
   }
 
@@ -1263,10 +1272,12 @@
           log.push({ address: it.row.address, outcome: "New property added", reason: res.note });
         }
       } else {
-        if (it.status === "update") {
-          stats.updated++;
-          updates.push({ rec: it.target, patch: { fields: Object.assign({}, it.target.fields, it.changes), meta: Object.assign({}, it.target.meta, { last_seen_in_import: nowIso, last_import_source: fileName }) } });
-        } else if (it.status === "new") {
+        if (it.status === "update" || it.status === "differs" || it.status === "same") {
+          var ch = Object.assign({}, it.changes || {});
+          if (opt.diffs && it.diffs) Object.keys(it.diffs).forEach(function (f) { ch[f] = it.diffs[f].to; });
+          if (Object.keys(ch).length) stats.updated++;
+          updates.push({ rec: it.target, patch: { fields: Object.assign({}, it.target.fields, ch), meta: Object.assign({}, it.target.meta, { last_seen_in_import: nowIso, last_import_source: fileName }) } });
+        } else if ((it.status === "new" && opt.add !== false) || (it.status === "check" && opt.check)) {
           stats["new"]++;
           inserts.push({ section_id: cur.id, match_key: it.key, fields: it.fields, steps: it.steps || {}, meta: { last_seen_in_import: nowIso, last_import_source: fileName },
                          is_new: true, batch_id: batchId });
@@ -1288,7 +1299,7 @@
     F.batch = stats["new"] ? batchId : "";
     $("fBatch").value = F.batch; render();
     var msg = ins ? stats.matched + " matched, " + stats["new"] + " new, " + stats.review + " to check, " + stats.expiry_updates + " expiry dates updated" :
-      stats["new"] + " new, " + stats.updated + " refreshed";
+      stats["new"] + " new, " + stats.updated + " updated (nothing overwritten" + (opt.diffs ? " except the values you chose" : "") + ")";
     toast("Import done: " + msg + (stats["new"] ? ". Showing just the new ones; choose All imports to see everyone." : "."));
   }
 

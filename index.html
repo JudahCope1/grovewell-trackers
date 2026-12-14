@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Grovewell Trackers</title>
+<link rel="icon" href="assets/rtr-128.png" id="favicon">
+<style>
+:root{--nav:#1f2a44;--nav2:#2a3756;--navtext:#e8edf6;--navsub:#9fb0cc;--bg:#f4f6f9;--surface:#fff;--ink:#1d2433;--muted:#5d6b80;--line:#dde3ea;--line2:#eef1f5;--accent:#2f6fdf;--accent2:#2559b8;--danger:#c23a3a;--new:#f08c00}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{font:14px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.hidden{display:none!important}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:7px;padding:7px 12px;min-height:34px;white-space:nowrap}
+.btn:hover{border-color:#b8c3d2}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:var(--accent2)}
+.btn.dark{background:var(--nav2);border-color:#3a4a6e;color:var(--navtext)}
+.btn.dark:hover{background:#34446a}
+.btn.danger{color:var(--danger)}
+.btn.small{padding:4px 9px;min-height:28px;font-size:13px}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input[type=text],input[type=email],input[type=password],input[type=search],select,textarea{border:1px solid var(--line);border-radius:7px;padding:7px 9px;background:#fff;min-height:34px}
+label.chk{display:inline-flex;gap:6px;align-items:center;cursor:pointer;white-space:nowrap}
+
+/* ---------- sign in ---------- */
+#auth{min-height:100%;display:grid;place-items:center;background:var(--nav);padding:24px}
+.authcard{background:#fff;border-radius:14px;padding:30px;width:min(400px,100%);box-shadow:0 20px 50px rgba(0,0,0,.3)}
+.authcard h1{margin:0 0 4px;font-size:24px}
+.authcard p{margin:0 0 18px;color:var(--muted)}
+.authcard .logos{display:flex;gap:8px;margin-bottom:16px}
+.authcard .logos img{width:44px;height:44px}
+.authcard label{display:block;font-size:13px;color:var(--muted);margin:12px 0 4px}
+.authcard input{width:100%}
+.authcard .btn{width:100%;margin-top:18px}
+.authcard .link{background:none;border:0;color:var(--accent);padding:8px 0 0;font-size:13px}
+.authmsg{margin-top:12px;font-size:13px;min-height:1.2em}
+.authmsg.err{color:var(--danger)}
+
+/* ---------- app shell ---------- */
+#app{display:grid;grid-template-columns:220px minmax(0,1fr);height:100%}
+#side{background:var(--nav);color:var(--navtext);display:flex;flex-direction:column;padding:14px 10px;gap:4px;overflow:auto}
+#side .brand{font-weight:700;font-size:15px;padding:4px 8px 14px;color:#fff}
+.sect{display:flex;align-items:center;gap:10px;padding:8px;border-radius:9px;border:0;background:none;color:var(--navtext);text-align:left;width:100%}
+.sect:hover{background:var(--nav2)}
+.sect.on{background:#34446a}
+.tile{width:30px;height:30px;border-radius:7px;display:grid;place-items:center;font-weight:800;font-size:11px;flex:none;border:2px solid;background:#141a28}
+.tile img{width:100%;height:100%;border-radius:6px}
+#side .grow{flex:1}
+#side .me{font-size:12px;color:var(--navsub);padding:8px;word-break:break-all}
+#main{display:flex;flex-direction:column;height:100%;overflow:hidden}
+.bar{background:var(--nav);color:#fff;display:flex;align-items:center;gap:14px;padding:12px 18px;flex-wrap:wrap}
+.bar img.logo{width:46px;height:46px;border-radius:9px}
+.bar .tile.big{width:46px;height:46px;font-size:16px;border-radius:9px}
+.bar h2{margin:0;font-size:21px;line-height:1.1}
+.bar .sub{font-size:12px;color:var(--navsub)}
+.bar .actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.tools{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;padding:10px 18px;background:var(--surface);border-bottom:1px solid var(--line)}
+.tools .f{display:flex;flex-direction:column;gap:2px}
+.tools .f>span{font-size:12px;color:var(--muted)}
+.tools .search{flex:1 1 200px}
+.tools .search input{width:100%}
+.legend{display:flex;gap:10px;align-items:center;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid rgba(0,0,0,.08);vertical-align:-2px;margin-right:4px}
+#summary{background:#f8fafc;border-bottom:1px solid var(--line);padding:10px 18px}
+.sumgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;margin-bottom:6px}
+.sumcard{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+.sumcard .st{font-size:12px;font-weight:600;color:#3b4658;min-height:2.5em}
+.sn{display:flex;gap:6px;align-items:baseline;border:0;background:none;padding:2px 4px;border-radius:6px;text-align:left;font-size:12px;color:var(--muted)}
+.sn b{font-size:16px;color:var(--ink);min-width:2.2em;text-align:right}
+.sn:hover:not([disabled]){background:#eef2f8}.sn[disabled]{opacity:.45;cursor:default}
+.sn.waiting b{color:#b54708}.sn.no b{color:#b42318}.sn.done b{color:#1f6b3d}
+.sn.sel{background:#dbe6fb;outline:2px solid var(--accent)}
+#stepChip{display:flex;gap:8px;align-items:center;font-size:13px;background:#dbe6fb;border-radius:8px;padding:4px 6px 4px 10px}
+#gridwrap{flex:1;overflow:auto;background:var(--surface);position:relative}
+#status{display:flex;justify-content:space-between;gap:10px;padding:6px 18px;font-size:12px;color:var(--muted);background:var(--bg);border-top:1px solid var(--line)}
+
+/* ---------- grid ---------- */
+table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed}
+.grid th{position:sticky;top:0;z-index:3;background:#eef1f5;font-size:12px;font-weight:600;color:#3b4658;text-align:left;padding:8px 8px;border-bottom:1px solid var(--line);border-right:1px solid var(--line);user-select:none;vertical-align:bottom;white-space:normal;line-height:1.25}
+.grid th .lab{cursor:pointer;display:block;overflow:hidden}
+.grid th .rz{position:absolute;right:-4px;top:0;bottom:0;width:9px;cursor:col-resize;z-index:4}
+.grid th .rz:hover,.grid th .rz.drag{background:rgba(47,111,223,.35)}
+.grid th.sorted .lab::after{content:" ▲";color:var(--accent)}
+.grid th.sorted.desc .lab::after{content:" ▼"}
+.grid td{background:inherit;border-bottom:1px solid rgba(0,0,0,.06);border-right:1px solid rgba(0,0,0,.05);padding:5px 8px;vertical-align:top;overflow:hidden;text-overflow:ellipsis}
+.grid td.txt{cursor:text;white-space:nowrap}
+.grid td.txt.long{white-space:normal;max-height:60px}
+.grid td.txt:hover{box-shadow:inset 0 0 0 1px #9db3d6}
+.grid td.key{font-weight:600}
+.grid .sticky{position:sticky;left:0;z-index:2}
+.grid th.sticky{z-index:5}
+.grid td.menu,.grid th.menu{width:34px;padding:4px;text-align:center;text-overflow:clip}
+.rowmenu{border:0;background:none;border-radius:5px;width:26px;height:26px;color:var(--muted);font-weight:700}
+.rowmenu:hover{background:rgba(0,0,0,.07)}
+.badge{display:inline-block;font-size:10px;font-weight:700;color:#fff;background:var(--new);border-radius:4px;padding:1px 5px;margin-right:6px;vertical-align:1px}
+.badge.ign{background:#8b95a5}
+.step{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.box{width:20px;height:20px;border:2px solid #8f9bb0;border-radius:5px;background:#fff;display:grid;place-items:center;flex:none;padding:0;font-size:13px;line-height:1;color:#fff}
+.box.on{background:#2e8b57;border-color:#2e8b57}
+.box.no{background:#f4b183;border-color:#e2875a;color:#7a2e0e;font-weight:700}
+.box.na{background:#c9ced6;border-color:#aab2be;color:#4b5563;font-size:9px;font-weight:700}
+.dt{border:0;background:none;padding:2px 3px;border-radius:4px;color:#334;font-size:13px;min-width:20px;text-align:left}
+.dt:hover{background:rgba(0,0,0,.06)}
+.dt.empty{color:#a2acba}
+tr.grp td{background:#dfe5ee;font-weight:700;cursor:pointer;position:sticky;left:0;white-space:nowrap}
+tr.grp.sub td{background:#edf1f6;font-weight:600;padding-left:28px}
+tr.grp .caret{display:inline-block;width:16px}
+tr.grp .cnt{font-weight:400;color:var(--muted);margin-left:8px}
+.empty-state{padding:40px;text-align:center;color:var(--muted)}
+
+/* ---------- pop-ups ---------- */
+.pop{position:fixed;z-index:50;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(20,30,50,.22);padding:10px}
+.pop textarea{width:min(420px,80vw);min-height:120px}
+.pop input[type=text]{width:220px}
+.pop .row{display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap}
+.pop .hint{font-size:12px;color:var(--muted)}
+.menu-list{display:flex;flex-direction:column;min-width:240px;padding:4px}
+.menu-list button{border:0;background:none;text-align:left;padding:8px 10px;border-radius:6px}
+.menu-list button:hover{background:#eef2f8}
+.menu-list hr{border:0;border-top:1px solid var(--line2);margin:4px 0}
+.modal-back{position:fixed;inset:0;background:rgba(15,22,38,.45);z-index:40;display:grid;place-items:center;padding:20px}
+.modal{background:#fff;border-radius:14px;width:min(760px,100%);max-height:calc(100vh - 40px);display:flex;flex-direction:column;box-shadow:0 24px 60px rgba(0,0,0,.3)}
+.modal.wide{width:min(1100px,100%)}
+.modal header{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--line)}
+.modal header h3{margin:0;font-size:18px}
+.modal .body{padding:16px 20px;overflow:auto}
+.modal footer{display:flex;gap:8px;justify-content:flex-end;padding:12px 20px;border-top:1px solid var(--line);flex-wrap:wrap}
+.modal .x{border:0;background:none;font-size:22px;color:var(--muted);width:36px;height:36px;border-radius:8px}
+.modal .x:hover{background:var(--line2)}
+.modal h4{margin:16px 0 8px;font-size:14px}
+.modal p.note{color:var(--muted);margin:4px 0 10px;font-size:13px}
+.collist{display:flex;flex-direction:column;gap:6px}
+.colrow{display:grid;grid-template-columns:auto minmax(0,1fr) 140px auto auto auto auto;gap:6px;align-items:center;padding:6px;border:1px solid var(--line2);border-radius:8px}
+.colrow .kind{font-size:12px;color:var(--muted)}
+.formgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.formgrid label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+table.plain{border-collapse:collapse;width:100%;font-size:13px}
+table.plain th,table.plain td{border-bottom:1px solid var(--line2);padding:6px 8px;text-align:left;vertical-align:top}
+table.plain th{background:#f6f8fb;position:sticky;top:0}
+.pill{display:inline-block;border-radius:99px;padding:1px 8px;font-size:12px;font-weight:600;white-space:nowrap}
+.pill.new{background:#fff0dc;color:#9a5200}.pill.matched,.pill.update{background:#e2f3e8;color:#1f6b3d}
+.pill.review{background:#fde8e8;color:#9b2c2c}.pill.duplicate,.pill.skip,.pill.same{background:#eceff3;color:#4b5563}
+.counts{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 12px}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#1f2a44;color:#fff;padding:10px 16px;border-radius:9px;z-index:60;box-shadow:0 8px 20px rgba(0,0,0,.25);max-width:90vw}
+#toast.err{background:#9b2c2c}
+@media (max-width:800px){#app{grid-template-columns:minmax(0,1fr)}#side{flex-direction:row;overflow-x:auto;padding:8px}#side .brand,#side .me,#side .grow{display:none}.sect span{display:none}}
+</style>
+</head>
+<body>
+
+<section id="auth" class="hidden">
+  <div class="authcard">
+    <div class="logos"><img src="assets/rtr-128.png" alt=""><img src="assets/lli-128.png" alt=""></div>
+    <h1 id="authTitle">Grovewell Trackers</h1>
+    <p id="authSub">Sign in with your work email.</p>
+    <form id="loginForm">
+      <label for="loginEmail">Email</label>
+      <input id="loginEmail" type="email" autocomplete="username" required>
+      <label for="loginPass">Password</label>
+      <input id="loginPass" type="password" autocomplete="current-password" required>
+      <button class="btn primary" type="submit">Sign in</button>
+      <button class="link" type="button" id="forgotBtn">Forgotten your password?</button>
+    </form>
+    <form id="setPassForm" class="hidden">
+      <label for="newPass">New password (at least 10 characters)</label>
+      <input id="newPass" type="password" autocomplete="new-password" minlength="10" required>
+      <label for="newPass2">Type it again</label>
+      <input id="newPass2" type="password" autocomplete="new-password" minlength="10" required>
+      <button class="btn primary" type="submit">Save password</button>
+    </form>
+    <div class="authmsg" id="authMsg"></div>
+  </div>
+</section>
+
+<div id="app" class="hidden">
+  <nav id="side">
+    <div class="brand" id="brand">Grovewell Trackers</div>
+    <div id="sectList"></div>
+    <button class="sect hidden" id="newSectBtn"><span class="tile" style="border-color:#5d6b80;color:#cfd8e6">+</span><span>New section</span></button>
+    <div class="grow"></div>
+    <div class="me" id="meBox"></div>
+    <button class="btn dark small" id="signOutBtn">Sign out</button>
+  </nav>
+  <main id="main">
+    <div class="bar">
+      <span id="barLogo"></span>
+      <div><h2 id="sectTitle">Loading…</h2><div class="sub" id="sectSub"></div></div>
+      <div class="actions">
+        <button class="btn primary" id="importBtn">⬇ Import</button>
+        <button class="btn dark" id="addRowBtn">+ Add row</button>
+        <button class="btn dark" id="viewColsBtn">Columns</button>
+        <button class="btn dark adminonly" id="manageColsBtn">Manage columns</button>
+        <button class="btn dark adminonly" id="rulesBtn">Ignore rules</button>
+        <button class="btn dark" id="exportBtn">Export to Excel</button>
+      </div>
+    </div>
+    <div class="tools">
+      <label class="f"><span>View</span>
+        <select id="fView"><option value="active">Active</option><option value="ignored">Ignored</option><option value="all">All</option></select></label>
+      <label class="f"><span>Progress</span>
+        <select id="fProg"><option value="all">All</option><option value="0">Nothing done</option><option value="mid">In progress</option><option value="4">Complete</option></select></label>
+      <label class="f"><span>Imported on</span><select id="fBatch"></select></label>
+      <label class="f search"><span>Search</span><input id="fSearch" type="search" placeholder="Name, address, email, notes…"></label>
+      <div class="f"><span>&nbsp;</span><label class="chk"><input type="checkbox" id="fNewTop"> NEW on top</label></div>
+      <div class="f hidden" id="groupBox"><span>&nbsp;</span>
+        <div style="display:flex;gap:6px;align-items:center">
+          <label class="chk"><input type="checkbox" id="fGroup"> <span id="groupLabel">Group by landlord</span></label>
+          <button class="btn small" id="foldAll">Fold all</button><button class="btn small" id="unfoldAll">Unfold all</button>
+        </div></div>
+      <div class="f"><span>&nbsp;</span><button class="btn small hidden" id="sumBtn">Summary ▸</button></div>
+      <div class="legend" id="legend"></div>
+      <div id="stepChip" class="hidden"></div>
+    </div>
+    <div id="summary" class="hidden"></div>
+    <div id="gridwrap"><table class="grid" id="grid"></table></div>
+    <div id="status"><span id="shown"></span><span id="saved"></span></div>
+  </main>
+</div>
+
+<div id="toast" class="hidden"></div>
+
+<script src="config.js"></script>
+<script src="core.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

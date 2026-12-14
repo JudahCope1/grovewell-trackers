@@ -1,0 +1,629 @@
+/* Grovewell Trackers - core logic (no screen code).
+   Shared by the web app (window.Core) and the tests (Node require). */
+(function (root) {
+  "use strict";
+
+  // ------------------------------------------------------------------ text
+  function norm(v) {
+    return String(v == null ? "" : v).trim().toLowerCase().replace(/\s+/g, " ");
+  }
+  function cellText(v) {
+    if (v == null) return "";
+    if (typeof v === "number" && isNaN(v)) return "";
+    var s = String(v).replace(/\s+/g, " ").trim();
+    var l = s.toLowerCase();
+    return (l === "nan" || l === "none" || l === "nat" || l === "null" || l === "undefined") ? "" : s;
+  }
+
+  // ------------------------------------------------------------------ dates
+  // Stored as ISO "YYYY-MM-DD", shown as "DD/MM/YYYY".
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function validYMD(y, m, d) {
+    if (y < 1900 || y > 2200 || m < 1 || m > 12 || d < 1) return false;
+    var dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return d <= dim;
+  }
+  function toISO(y, m, d) { return validYMD(y, m, d) ? y + "-" + pad(m) + "-" + pad(d) : null; }
+
+  function parseDate(input) {
+    if (input == null || input === "") return null;
+    if (input instanceof Date && !isNaN(input)) {
+      return toISO(input.getFullYear(), input.getMonth() + 1, input.getDate());
+    }
+    if (typeof input === "number") {
+      if (input > 20000 && input < 80000) { // Excel serial day number
+        var dt = new Date(Date.UTC(1899, 11, 30) + Math.floor(input) * 86400000);
+        return toISO(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+      }
+      return null;
+    }
+    var s = String(input).trim();
+    var m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2}|\d{4})$/);
+    if (m) {
+      var y = +m[3]; if (y < 100) y += 2000;
+      return toISO(y, +m[2], +m[1]);
+    }
+    m = s.match(/^(\d{4})[\-\/](\d{1,2})[\-\/](\d{1,2})(?:[ T]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+\-]\d{2}:?\d{2})?)?$/);
+    if (m) return toISO(+m[1], +m[2], +m[3]);
+    return null;
+  }
+  function showDate(iso) {
+    if (!iso) return "";
+    var m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? m[3] + "/" + m[2] + "/" + m[1] : String(iso);
+  }
+  function todayISO() {
+    var d = new Date();
+    return toISO(d.getFullYear(), d.getMonth() + 1, d.getDate());
+  }
+
+  // ------------------------------------------------------------------ sections and rows
+  function columnsOf(section) { return Array.isArray(section.columns) ? section.columns : []; }
+  function stepIds(section) {
+    return columnsOf(section).filter(function (c) { return c.kind === "step"; }).map(function (c) { return c.id; });
+  }
+  function makeKey(section, fields) {
+    var keys = section.key_cols && section.key_cols.length ? section.key_cols
+      : columnsOf(section).filter(function (c) { return c.kind === "key"; }).map(function (c) { return c.id; });
+    return keys.map(function (k) { return norm(fields[k]); }).join("|||");
+  }
+  function slugId(label, existing) {
+    var base = "c_" + (norm(label).replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "col");
+    var id = base, n = 1;
+    while (existing.indexOf(id) >= 0) { n += 1; id = base + "_" + n; }
+    return id;
+  }
+
+  function stepValue(rec, id) {
+    var s = rec.steps && rec.steps[id];
+    return s ? s.v : false; // true | "na" | false
+  }
+  // Click on a step box: empty -> ticked (today) -> No / issue (if allowed) -> N/A (if allowed) -> empty
+  function nextStepState(current, allowNA, allowNo) {
+    var v = current ? current.v : false;
+    if (!v) return { v: true, d: (current && current.d) || todayISO() };
+    if (v === true && allowNo) return { v: "no", d: current.d };
+    if ((v === true || v === "no") && allowNA) return { v: "na" };
+    return null;
+  }
+  function isDone(v) { return v === true || v === "na"; }
+
+  // Pink (nothing done) -> green (confirmed / everything done)
+  var PROGRESS_COLORS = ["#fde2e4", "#fde8d7", "#fdf3cf", "#eaf4d8", "#dbf0e3"];
+  function progressBand(section, rec) {
+    var ids = stepIds(section);
+    if (!ids.length) return -1;
+    if (section.confirmed_col && stepValue(rec, section.confirmed_col) === true) return 4;
+    var done = ids.filter(function (id) { return isDone(stepValue(rec, id)); }).length;
+    if (done === 0) return 0;
+    if (done === ids.length) return 4;
+    return Math.min(Math.floor(done / ids.length * 4) + 1, 3);
+  }
+
+  // ------------------------------------------------------------------ ignore rules
+  function ruleMatches(rec, rule) {
+    var value = norm(rule.value);
+    if (!value) return false;
+    var target = norm(rec.fields ? rec.fields[rule.field] : "");
+    return rule.mode === "equals" ? target === value : target.indexOf(value) >= 0;
+  }
+  function matchingRules(rec, rules) { return (rules || []).filter(function (r) { return ruleMatches(rec, r); }); }
+  function isIgnored(rec, rules) { return !!rec.ignored || matchingRules(rec, rules).length > 0; }
+
+  // ------------------------------------------------------------------ spreadsheet rows
+  // rows2d: array of arrays (first non-empty row with headings found automatically)
+  function rowsToObjects(rows2d, headerIndex) {
+    var hi = headerIndex || 0;
+    var headers = (rows2d[hi] || []).map(function (h) { return cellText(h); });
+    var out = [];
+    for (var r = hi + 1; r < rows2d.length; r++) {
+      var row = rows2d[r] || [];
+      if (!row.some(function (v) { return cellText(v) !== ""; })) continue;
+      var o = {};
+      headers.forEach(function (h, i) { if (h) o[h] = row[i]; });
+      out.push(o);
+    }
+    return out;
+  }
+
+  // ---- Right to Rent: 10ninety tenant export (same headings as the desktop app)
+  var RTR_HEADER_MAP = {
+    "tenant": "name", "tenant name": "name", "name": "name",
+    "tenant phone number": "phone", "phone": "phone", "tenant phone": "phone",
+    "tenant email": "email", "email": "email",
+    "property": "property",
+    "letting": "letting_date", "letting date": "letting_date",
+    "has right?": "has_right", "date checked": "date_checked", "checked by": "checked_by",
+    "expiry date": "expiry_date", "responsibility": "responsibility", "additional info": "additional_info"
+  };
+  var RTR_DATE_FIELDS = { letting_date: 1, date_checked: 1, expiry_date: 1 };
+  var RTR_CONTACT_FIELDS = ["phone", "email", "letting_date", "responsibility", "additional_info"];
+
+  function rtrCleanValue(v, field) {
+    if (RTR_DATE_FIELDS[field]) {
+      var iso = parseDate(v instanceof Date || typeof v === "number" ? v : cellText(v));
+      return iso || cellText(v);
+    }
+    if (typeof v === "number" && Number.isInteger(v)) v = String(v);
+    var s = cellText(v);
+    if (field === "phone" && s.replace(/[0 ]/g, "") === "") return "";
+    return s;
+  }
+  function rtrNormaliseRow(raw) {
+    var out = {};
+    Object.keys(raw).forEach(function (k) {
+      var f = RTR_HEADER_MAP[norm(k)];
+      if (f) out[f] = rtrCleanValue(raw[k], f);
+    });
+    return out;
+  }
+
+  function findHeaderRow(rows2d, test) {
+    for (var i = 0; i < Math.min(rows2d.length, 15); i++) {
+      if (test((rows2d[i] || []).map(function (h) { return norm(h); }))) return i;
+    }
+    return -1;
+  }
+
+  // Returns {items:[{status:'new'|'update'|'same'|'skip', fields, target, reason}]}
+  function planRtrImport(section, records, rows2d) {
+    var hi = findHeaderRow(rows2d, function (hs) {
+      var mapped = hs.map(function (h) { return RTR_HEADER_MAP[h]; });
+      return mapped.indexOf("name") >= 0 && mapped.indexOf("property") >= 0;
+    });
+    if (hi < 0) throw new Error("I couldn't find Tenant and Property headings in this file.");
+    var byKey = {};
+    records.forEach(function (r) { byKey[r.match_key] = r; });
+    var seen = {}, items = [];
+    rowsToObjects(rows2d, hi).forEach(function (raw) {
+      var row = rtrNormaliseRow(raw);
+      var name = (row.name || "").trim(), prop = (row.property || "").trim();
+      if (!name || !prop) { items.push({ status: "skip", fields: row, reason: "No tenant name or property." }); return; }
+      var key = makeKey(section, { name: name, property: prop });
+      if (seen[key]) return;
+      seen[key] = 1;
+      var target = byKey[key];
+      if (target) {
+        var changes = {};
+        RTR_CONTACT_FIELDS.forEach(function (f) {
+          var nv = row[f] || "";
+          if (nv && nv !== (target.fields[f] || "")) changes[f] = nv;
+        });
+        items.push({ status: Object.keys(changes).length ? "update" : "same", target: target, changes: changes,
+                     fields: row, reason: Object.keys(changes).length ? "Contact details refreshed." : "No changes." });
+      } else {
+        var fields = { name: name, property: prop };
+        RTR_CONTACT_FIELDS.forEach(function (f) { if (row[f]) fields[f] = row[f]; });
+        items.push({ status: "new", fields: fields, key: key, reason: "New tenant." });
+      }
+    });
+    return { items: items };
+  }
+
+  // ---- Landlord Insurance: 10ninety Property Insurance Alerts export
+  var TEN90_ALIASES = {
+    "id": "id", "reference": "reference", "address": "address", "keys": "keys",
+    "landlord": "landlord", "landlord tel": "landlord_tel", "landlord email": "landlord_email",
+    "tenant": "tenant", "tenant tel": "tenant_tel", "tenant email": "tenant_email",
+    "service": "service", "expiry date": "expiry", "responsibility": "responsibility", "note": "note"
+  };
+  function parseTen90(rows2d) {
+    var header = -1, cols = {};
+    for (var i = 0; i < Math.min(rows2d.length, 15); i++) {
+      var cand = {};
+      (rows2d[i] || []).forEach(function (v, idx) { var k = TEN90_ALIASES[norm(v)]; if (k) cand[k] = idx; });
+      if (["id", "reference", "address", "landlord", "expiry"].every(function (k) { return k in cand; })) {
+        header = i; cols = cand; break;
+      }
+    }
+    if (header < 0) throw new Error("This file doesn't look like a 10ninety Property Insurance Alerts export. " +
+      "I couldn't find the Id, Reference, Address, Landlord and Expiry Date headings.");
+    var out = [];
+    for (var r = header + 1; r < rows2d.length; r++) {
+      var row = rows2d[r] || [];
+      var get = function (f) { var ix = cols[f]; return ix != null && ix < row.length ? row[ix] : ""; };
+      var address = cellText(get("address"));
+      if (!address) continue;
+      var rec = { source_row: String(r + 1), address: address };
+      Object.keys(TEN90_ALIASES).forEach(function (a) {
+        var f = TEN90_ALIASES[a];
+        if (f !== "address") rec[f] = f === "expiry" ? (parseDate(get(f)) || cellText(get(f))) : cellText(get(f));
+      });
+      out.push(rec);
+    }
+    if (!out.length) throw new Error("The export headings were recognised, but it contained no property rows with addresses.");
+    return out;
+  }
+
+  var POSTCODE_RE = /\b([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})\b/i;
+  function ascii(s) { return String(s || "").normalize("NFKD").replace(/[^\x00-\x7f]/g, "").toLowerCase(); }
+  function addressParts(address) {
+    var v = ascii(address);
+    var m = v.match(POSTCODE_RE);
+    var postcode = m ? m[1].replace(/\s+/g, "").toUpperCase() : "";
+    var core = m ? v.slice(0, m.index) : v;
+    core = core.replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+    return [postcode, core];
+  }
+  var UNIT_RE = /^(flat|apartment|apt|unit|suite|room)\s*[a-z0-9-]+$/i;
+  function addressBase(address) {
+    var t = ascii(address);
+    var m = t.match(POSTCODE_RE);
+    var before = m ? t.slice(0, m.index) : t;
+    var segs = before.split(",").map(function (p) { return p.replace(/[^a-z0-9]+/g, " ").trim(); }).filter(Boolean);
+    if (!segs.length) return ["", false];
+    var hasUnit = UNIT_RE.test(segs[0]);
+    var sel = (hasUnit && segs.length > 1 ? segs.slice(0, 2).join(" ") : segs[0]).replace(/\s+/g, " ").trim();
+    if (hasUnit) sel = sel.replace(/^(flat|apartment|apt|unit|suite|room)\s*[a-z0-9-]+\s+/, "");
+    return [sel, hasUnit];
+  }
+  function sameStreetDifferentNumber(a, b) {
+    var w = function (v) { return v.trim().replace(/^\d+[a-z]?\s+/, ""); };
+    return !!(a && b && a !== b && w(a) === w(b));
+  }
+  function prefixMatch(a, b) {
+    if (!a || !b) return false;
+    return a === b || a.indexOf(b + " ") === 0 || b.indexOf(a + " ") === 0;
+  }
+  // Same score as Python's difflib.SequenceMatcher(None, a, b).ratio()
+  function seqRatio(a, b) {
+    if (!a.length && !b.length) return 1;
+    function longest(alo, ahi, blo, bhi) {
+      var best = [alo, blo, 0], j2len = {};
+      for (var i = alo; i < ahi; i++) {
+        var nj = {};
+        for (var j = blo; j < bhi; j++) {
+          if (a[i] !== b[j]) continue;
+          var k = (j2len[j - 1] || 0) + 1;
+          nj[j] = k;
+          if (k > best[2]) best = [i - k + 1, j - k + 1, k];
+        }
+        j2len = nj;
+      }
+      return best;
+    }
+    var matches = 0, queue = [[0, a.length, 0, b.length]];
+    while (queue.length) {
+      var q = queue.pop();
+      var m = longest(q[0], q[1], q[2], q[3]);
+      if (m[2]) {
+        matches += m[2];
+        if (q[0] < m[0] && q[2] < m[1]) queue.push([q[0], m[0], q[2], m[1]]);
+        if (m[0] + m[2] < q[1] && m[1] + m[2] < q[3]) queue.push([m[0] + m[2], q[1], m[1] + m[2], q[3]]);
+      }
+    }
+    return 2 * matches / (a.length + b.length);
+  }
+  function describe(rec) {
+    return [rec.fields.email || "", rec.fields.company || "", rec.fields.property || ""].join(" | ");
+  }
+
+  // Same rules as the desktop Insurance Tracker: matched / new / review / duplicate.
+  function planInsImport(section, records, rows2d) {
+    var incoming = parseTen90(rows2d);
+    var byId = {}, byRef = {};
+    records.forEach(function (r) {
+      var t = (r.meta && r.meta.tenninety) || {};
+      if (norm(t.id)) (byId[norm(t.id)] = byId[norm(t.id)] || []).push(r);
+      if (norm(t.reference)) (byRef[norm(t.reference)] = byRef[norm(t.reference)] || []).push(r);
+    });
+    var seenIds = {}, seenRefs = {}, reserved = {}, items = [];
+    var taken = "Another row in this export already matched this tracker property.";
+    incoming.forEach(function (row) {
+      var eid = norm(row.id), ref = norm(row.reference);
+      if ((eid && seenIds[eid]) || (ref && seenRefs[ref])) {
+        items.push({ row: row, status: "duplicate", reason: "This 10ninety ID or property reference appears more than once in the same export." });
+        return;
+      }
+      if (eid) seenIds[eid] = 1;
+      if (ref) seenRefs[ref] = 1;
+      var c = eid ? (byId[eid] || []) : [];
+      if (c.length) {
+        if (c.length === 1 && !reserved[c[0].id]) {
+          reserved[c[0].id] = 1;
+          items.push({ row: row, status: "matched", method: "10ninety ID", target: c[0], reason: "Exact 10ninety ID match." });
+        } else if (c.length === 1) {
+          items.push({ row: row, status: "review", reason: taken });
+        } else {
+          items.push({ row: row, status: "review", reason: "The 10ninety ID is attached to " + c.length + " existing tracker records.", candidates: c.map(describe) });
+        }
+        return;
+      }
+      c = ref ? (byRef[ref] || []) : [];
+      if (c.length === 1) {
+        if (reserved[c[0].id]) items.push({ row: row, status: "review", reason: taken });
+        else {
+          reserved[c[0].id] = 1;
+          items.push({ row: row, status: "matched", method: "property reference", target: c[0], reason: "Exact 10ninety property-reference match." });
+        }
+        return;
+      }
+      if (c.length > 1) {
+        items.push({ row: row, status: "review", reason: "The property reference is attached to " + c.length + " existing tracker records.", candidates: c.map(describe) });
+        return;
+      }
+      var ip = addressParts(row.address), exact = [], possible = [];
+      records.forEach(function (rec) {
+        var cp = addressParts(rec.fields.property);
+        if (ip[0] && cp[0] && ip[0] !== cp[0]) return;
+        if (ip[0] && cp[0]) {
+          var ib = addressBase(row.address), cb = addressBase(rec.fields.property);
+          if (ib[0] && cb[0] && ib[0] === cb[0]) (ib[1] !== cb[1] ? possible : exact).push(rec);
+          else if (prefixMatch(ip[1], cp[1])) exact.push(rec);
+          else if (sameStreetDifferentNumber(ib[0], cb[0])) possible.push(rec);
+          else if (ip[1] && cp[1] && seqRatio(ip[1], cp[1]) >= 0.68) possible.push(rec);
+        } else if (!ip[0] && !cp[0] && ip[1] && ip[1] === cp[1]) {
+          exact.push(rec);
+        } else if (!!ip[0] !== !!cp[0]) {
+          var ib2 = addressBase(row.address), cb2 = addressBase(rec.fields.property);
+          if (ib2[0] && cb2[0] && prefixMatch(ib2[0], cb2[0])) possible.push(rec);
+        }
+      });
+      if (exact.length === 1) {
+        if (reserved[exact[0].id]) items.push({ row: row, status: "review", reason: taken });
+        else {
+          reserved[exact[0].id] = 1;
+          items.push({ row: row, status: "matched", method: "address + postcode", target: exact[0],
+                       reason: "Unique address match. The existing landlord/company and your ticks will be kept." });
+        }
+      } else if (exact.length > 1) {
+        items.push({ row: row, status: "review", reason: exact.length + " existing records have the same address. No duplicate will be created.", candidates: exact.map(describe) });
+      } else if (possible.length) {
+        var uniq = {}; possible.forEach(function (p) { uniq[p.id] = p; });
+        items.push({ row: row, status: "review", reason: "Similar existing address(es) share this postcode; needs a human check before deciding whether it is new.",
+                     candidates: Object.keys(uniq).map(function (k) { return describe(uniq[k]); }) });
+      } else {
+        items.push({ row: row, status: "new", reason: "No existing record matched by 10ninety ID, reference or address." });
+      }
+    });
+    return { items: items };
+  }
+
+  // What a matched/new insurance row changes. Never touches ticks, notes, folder,
+  // landlord email or company of existing properties.
+  var TEN90_META_FIELDS = ["id", "reference", "landlord", "landlord_email", "responsibility", "service", "note",
+                           "keys", "landlord_tel", "tenant", "tenant_tel", "tenant_email"];
+  function insApply(item, existing, batchId, nowIso) {
+    var row = item.row;
+    var meta = JSON.parse(JSON.stringify((existing && existing.meta) || {}));
+    var t = meta.tenninety = meta.tenninety || {};
+    var oldId = cellText(t.id), newId = cellText(row.id);
+    if (oldId && newId && oldId !== newId) {
+      t.previous_ids = Array.isArray(t.previous_ids) ? t.previous_ids : [];
+      if (t.previous_ids.indexOf(oldId) < 0) t.previous_ids.push(oldId);
+    }
+    TEN90_META_FIELDS.forEach(function (f) { t[f] = cellText(row[f]); });
+    t.source_address = row.address;
+    t.last_import_batch = batchId;
+    t.last_import_date = nowIso.slice(0, 10);
+    t.first_import_date = t.first_import_date || nowIso.slice(0, 10);
+    t.last_import_expiry = row.expiry || "";
+    t.expiry_changed_on_latest_import = false;
+    var fields = {}, note = "";
+    var incoming = row.expiry || "", current = existing ? (existing.fields.expiry || "") : "";
+    if (incoming && incoming !== current) {
+      if (current) {
+        t.expiry_history = Array.isArray(t.expiry_history) ? t.expiry_history : [];
+        t.expiry_history.push({ previous: current, "new": incoming, imported_on: nowIso.slice(0, 10), batch_id: batchId });
+        note = "Policy expiry updated from " + showDate(current) + " to " + showDate(incoming) + ".";
+      } else {
+        note = "Policy expiry filled in from 10ninety: " + showDate(incoming) + ".";
+      }
+      fields.expiry = incoming;
+      t.expiry_changed_on_latest_import = true;
+    }
+    meta.last_seen_in_import = nowIso;
+    if (!existing) {
+      fields.property = row.address;
+      if (row.landlord_email) fields.email = row.landlord_email;
+      if (row.landlord) fields.company = row.landlord;
+    }
+    return { fields: fields, meta: meta, note: note };
+  }
+
+  // ---- Any other section: headings matched to column names
+  function planGenericImport(section, records, rows2d) {
+    var cols = columnsOf(section);
+    var byLabel = {};
+    cols.forEach(function (c) { byLabel[norm(c.label)] = c; byLabel[norm(c.id)] = c; (c.aliases || []).forEach(function (x) { byLabel[norm(x)] = c; }); });
+    var keys = section.key_cols && section.key_cols.length ? section.key_cols
+      : cols.filter(function (c) { return c.kind === "key"; }).map(function (c) { return c.id; });
+    var hi = findHeaderRow(rows2d, function (hs) {
+      var hit = hs.map(function (h) { return byLabel[h]; }).filter(Boolean).map(function (c) { return c.id; });
+      return keys.every(function (k) { return hit.indexOf(k) >= 0; });
+    });
+    if (hi < 0) {
+      var names = keys.map(function (k) { var c = cols.filter(function (x) { return x.id === k; })[0]; return c ? c.label : k; });
+      throw new Error("I couldn't find a heading row with " + names.join(" and ") + " in this file. " +
+        "The headings need to match this section's column names.");
+    }
+    var byKey = {};
+    records.forEach(function (r) { byKey[r.match_key] = r; });
+    var seen = {}, items = [];
+    rowsToObjects(rows2d, hi).forEach(function (raw) {
+      var fields = {}, steps = {};
+      Object.keys(raw).forEach(function (h) {
+        var c = byLabel[norm(h)];
+        if (!c) return;
+        var v = raw[h];
+        if (c.kind === "step") {
+          var iso = parseDate(v), t = norm(v);
+          if (iso) steps[c.id] = { v: true, d: iso };
+          else if (t === "n/a" || t === "na") steps[c.id] = { v: "na" };
+          else if (t === "no") steps[c.id] = { v: "no" };
+          else if (["yes", "y", "true", "done", "x", "✓"].indexOf(t) >= 0) steps[c.id] = { v: true, d: todayISO() };
+        } else if (c.kind === "date") {
+          var d = parseDate(v); if (d) fields[c.id] = d; else if (cellText(v)) fields[c.id] = cellText(v);
+        } else if (cellText(v)) {
+          fields[c.id] = cellText(v);
+        }
+      });
+      if (keys.some(function (k) { return !fields[k]; })) { items.push({ status: "skip", fields: fields, reason: "Missing " + keys.join(" / ") + "." }); return; }
+      var key = makeKey(section, fields);
+      if (seen[key]) return;
+      seen[key] = 1;
+      var target = byKey[key];
+      if (target) {
+        var changes = {};
+        Object.keys(fields).forEach(function (f) { if (fields[f] !== (target.fields[f] || "")) changes[f] = fields[f]; });
+        items.push({ status: Object.keys(changes).length ? "update" : "same", target: target, changes: changes, fields: fields,
+                     reason: Object.keys(changes).length ? "Details refreshed (ticks kept)." : "No changes." });
+      } else {
+        items.push({ status: "new", fields: fields, steps: steps, key: key, reason: "New row." });
+      }
+    });
+    return { items: items };
+  }
+
+  // ------------------------------------------------------------------ old desktop files
+  // Result: {columns, settings, rules:[], batches:[{tmp,label,source,created_at,stats}], records:[{..., batch_tmp}]}
+  function stampToISO(stamp) {
+    var m = String(stamp || "").match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+    if (!m) return null;
+    return m[1] + "-" + m[2] + "-" + m[3] + "T" + (m[4] || "00") + ":" + (m[5] || "00") + ":" + (m[6] || "00");
+  }
+  function convertSteps(statuses, dates) {
+    var out = {};
+    Object.keys(statuses || {}).forEach(function (id) {
+      var v = statuses[id];
+      if (v === true || v === "na") {
+        var s = { v: v === "na" ? "na" : true };
+        var d = parseDate((dates || {})[id]);
+        if (d && s.v === true) s.d = d;
+        out[id] = s;
+      }
+    });
+    Object.keys(dates || {}).forEach(function (id) {   // a date with no tick still means it happened
+      if (!out[id] && parseDate(dates[id])) out[id] = { v: true, d: parseDate(dates[id]) };
+    });
+    return out;
+  }
+  function convertColumns(cols) {
+    return (cols || []).map(function (c) {
+      var kind = c.kind === "locked_text" ? "key" : c.kind === "status" ? "step" : c.kind === "date" ? "date"
+        : (c.id === "notes" ? "longtext" : "text");
+      return { id: c.id, label: c.label || c.id, kind: kind, visible: c.visible !== false };
+    });
+  }
+  function convertBatches(history) {
+    return (history || []).map(function (b) {
+      return { tmp: b.batch_id, source: b.source || "", label: b.label || (b.timestamp + " (" + (b.source || "") + ")"),
+               created_at: stampToISO(b.timestamp), stats: b.total_rows != null ? {
+                 total_rows: b.total_rows, matched: b.matched, "new": b["new"], review: b.review,
+                 duplicates: b.duplicates, expiry_updates: b.expiry_updates } : {},
+               rows_log: b.rows || [] };
+    });
+  }
+
+  function convertOldRtr(data) {
+    if (!data || typeof data.tenants !== "object") throw new Error("This isn't a Right to Rent tracker file (rtr_data.json).");
+    var columns = convertColumns(data.columns);
+    var ids = columns.map(function (c) { return c.id; });
+    if (ids.indexOf("letting_date") < 0) columns.push({ id: "letting_date", label: "Letting Date", kind: "date", visible: false });
+    if (ids.indexOf("additional_info") < 0) columns.push({ id: "additional_info", label: "Additional Info", kind: "text", visible: false });
+    var textIds = columns.filter(function (c) { return c.kind !== "step"; }).map(function (c) { return c.id; });
+    var section = { key_cols: ["name", "property"], columns: columns };
+    var records = Object.keys(data.tenants).map(function (k) {
+      var t = data.tenants[k], fields = {};
+      textIds.forEach(function (id) {
+        var v = id.indexOf("custom_") === 0 ? (t.custom_fields || {})[id] : t[id];
+        if (id === "letting_date") v = parseDate(v) || cellText(v);
+        if (cellText(v)) fields[id] = cellText(v);
+      });
+      Object.keys(t.custom_fields || {}).forEach(function (id) { if (cellText(t.custom_fields[id]) && !fields[id]) fields[id] = cellText(t.custom_fields[id]); });
+      var meta = {};
+      ["date_added", "last_seen_in_import", "last_import_source", "has_right", "date_checked", "checked_by", "expiry_date"].forEach(function (f) {
+        if (t[f]) meta[f] = t[f];
+      });
+      return { match_key: makeKey(section, fields), fields: fields, steps: convertSteps(t.statuses, t.status_dates),
+               meta: meta, ignored: !!t.ignored_individually, is_new: !!t.new_in_last_import,
+               batch_tmp: t.added_in_batch || null, created_at: stampToISO(t.date_added) };
+    });
+    return { columns: columns, key_cols: ["name", "property"], settings: data.settings || {},
+             rules: (data.ignore_rules || []).map(function (r) { return { field: r.field, mode: r.mode || "contains", value: r.value, label: r.label || "" }; }),
+             batches: convertBatches(data.import_history), records: records };
+  }
+
+  function convertOldIns(data) {
+    if (!data || typeof data.properties !== "object") throw new Error("This isn't an Insurance tracker file (insurance_tracker_data.json).");
+    var columns = convertColumns(data.columns);
+    var section = { key_cols: ["property"], columns: columns };
+    var restoredNo = 0;
+    var records = Object.keys(data.properties).map(function (k) {
+      var p = data.properties[k], fields = {};
+      columns.forEach(function (c) {
+        if (c.kind === "step") return;
+        var v = c.id.indexOf("custom_") === 0 ? (p.custom_fields || {})[c.id] : p[c.id];
+        if (c.kind === "date") v = parseDate(v) || cellText(v);
+        if (cellText(v)) fields[c.id] = cellText(v);
+      });
+      Object.keys(p.custom_fields || {}).forEach(function (id) { if (cellText(p.custom_fields[id]) && !fields[id]) fields[id] = cellText(p.custom_fields[id]); });
+      var meta = {};
+      if (p.tenninety && Object.keys(p.tenninety).length) {
+        meta.tenninety = JSON.parse(JSON.stringify(p.tenninety));
+        var tn = meta.tenninety;
+        if (tn.last_import_expiry) tn.last_import_expiry = parseDate(tn.last_import_expiry) || tn.last_import_expiry;
+        (tn.expiry_history || []).forEach(function (h) {
+          h.previous = parseDate(h.previous) || h.previous; h["new"] = parseDate(h["new"]) || h["new"];
+        });
+      }
+      ["date_added", "last_seen_in_import", "original_fields", "legacy"].forEach(function (f) { if (p[f] != null) meta[f] = p[f]; });
+      Object.keys(p).forEach(function (f) {   // keep anything else the old file had
+        if (["statuses", "status_dates", "custom_fields", "tenninety", "ignored_individually", "new_in_last_import",
+             "added_in_batch", "added_in_batch_label"].indexOf(f) >= 0) return;
+        if (fields[f] == null && meta[f] == null && columns.every(function (c) { return c.id !== f; })) meta[f] = p[f];
+      });
+      var steps = convertSteps(p.statuses, p.status_dates);
+      var prev = p.previous_tracker_fields || {};
+      Object.keys(prev).forEach(function (id) {   // the desktop tracker dropped "No"; put it back if untouched since
+        if (norm(prev[id]) === "no" && !steps[id] && (!p.statuses || p.statuses[id] === false || p.statuses[id] == null) && columns.some(function (c) { return c.id === id && c.kind === "step"; })) {
+          steps[id] = { v: "no" };
+          restoredNo++;
+        }
+      });
+      return { match_key: makeKey(section, fields), fields: fields, steps: steps,
+               meta: meta, ignored: !!p.ignored_individually, is_new: !!p.new_in_last_import,
+               batch_tmp: p.added_in_batch || null, created_at: stampToISO(p.date_added) };
+    });
+    return { restoredNo: restoredNo, columns: columns, key_cols: ["property"], settings: data.settings || {},
+             rules: (data.ignore_rules || []).map(function (r) { return { field: r.field, mode: r.mode || "contains", value: r.value, label: r.label || "" }; }),
+             batches: convertBatches(data.import_history), records: records };
+  }
+
+  // For the summary panel: per step, how many are done, have an issue, or are waiting.
+  // "Waiting" = not done yet, but the step before it is done (so it's ready to do).
+  function stepSummary(section, recs) {
+    var steps = columnsOf(section).filter(function (c) { return c.kind === "step"; });
+    return steps.map(function (c, i) {
+      var prev = i > 0 ? steps[i - 1].id : null;
+      var out = { id: c.id, label: c.label, done: 0, no: 0, waiting: 0, notStarted: 0 };
+      recs.forEach(function (r) {
+        var v = stepValue(r, c.id);
+        if (isDone(v)) out.done++;
+        else if (v === "no") out.no++;
+        else if (!prev || isDone(stepValue(r, prev))) out.waiting++;
+        else out.notStarted++;
+      });
+      return out;
+    });
+  }
+  function stepMatches(section, r, colId, kind) {
+    var steps = stepIds(section), i = steps.indexOf(colId), v = stepValue(r, colId);
+    if (kind === "done") return isDone(v);
+    if (kind === "no") return v === "no";
+    if (kind === "waiting") return !isDone(v) && v !== "no" && (i <= 0 || isDone(stepValue(r, steps[i - 1])));
+    return false;
+  }
+
+  var Core = {
+    norm: norm, cellText: cellText, parseDate: parseDate, showDate: showDate, todayISO: todayISO,
+    columnsOf: columnsOf, stepIds: stepIds, makeKey: makeKey, slugId: slugId,
+    stepValue: stepValue, nextStepState: nextStepState, isDone: isDone, stepSummary: stepSummary, PROGRESS_COLORS: PROGRESS_COLORS, progressBand: progressBand,
+    ruleMatches: ruleMatches, matchingRules: matchingRules, isIgnored: isIgnored,
+    rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
+    insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,
+    stepMatches: stepMatches, convertOldRtr: convertOldRtr, convertOldIns: convertOldIns
+  };
+  if (typeof module !== "undefined" && module.exports) module.exports = Core;
+  else root.Core = Core;
+})(this);

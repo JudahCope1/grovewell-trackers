@@ -179,6 +179,9 @@ table.plain th{background:#f6f8fb;position:sticky;top:0}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#1f2a44;color:#fff;padding:10px 16px;border-radius:9px;z-index:60;box-shadow:0 8px 20px rgba(0,0,0,.25);max-width:90vw}
 #toast.err{background:#9b2c2c}
 @media (max-width:800px){#app{grid-template-columns:minmax(0,1fr)}#side{flex-direction:row;overflow-x:auto;padding:8px}#side .brand,#side .me,#side .grow{display:none}.sect span{display:none}}
+  tr.grp .fold{margin-left:12px;padding:1px 8px;border-radius:10px;background:#fff3cd;color:#7a5a00;font-weight:600;font-size:12px}
+  mark.hl{background:#ffe066;color:inherit;border-radius:2px;padding:0 1px}
+  #matchIn{color:#5b6472;margin-left:10px}
 </style>
 </head>
 <body>
@@ -240,6 +243,7 @@ table.plain th{background:#f6f8fb;position:sticky;top:0}
         <select id="fProg"><option value="all">All</option><option value="0">Nothing done</option><option value="mid">In progress</option><option value="4">Complete</option></select></label>
       <label class="f"><span>Imported on</span><select id="fBatch"></select></label>
       <label class="f search"><span>Search</span><input id="fSearch" type="search" placeholder="Name, address, email, notes…"></label>
+      <label class="f"><span>Search in</span><select id="fSearchIn" title="Which column the search looks in"></select></label>
       <div class="f"><span>&nbsp;</span><label class="chk"><input type="checkbox" id="fNewTop"> NEW on top</label></div>
       <div class="f hidden" id="groupBox"><span>&nbsp;</span>
         <div style="display:flex;gap:6px;align-items:center">

@@ -177,6 +177,7 @@
     renderSidebar();
     loadPrefs();
     F.batch = ""; F.search = ""; F.step = null; $("fSearch").value = "";
+    fillSearchIn();
     $("sectTitle").textContent = cur.name;
     $("barLogo").innerHTML = cur.icon ? '<img class="logo" src="assets/' + esc(cur.icon) + '" alt="">' : tileHTML(cur, true);
     var fav = cur.icon ? "assets/" + cur.icon.replace(".png", "-128.png") : null;
@@ -289,6 +290,14 @@
     clearTimeout(searchTimer);
     searchTimer = setTimeout(function () { F.search = C.norm(v); render(); }, 150);
   });
+  function searchCols() { return cols().filter(function (c) { return c.kind !== "step" && c.visible !== false; }); }
+  function fillSearchIn() {
+    var sc = searchCols(), want = prefs.searchIn || "";
+    if (want && !sc.some(function (c) { return c.id === want; })) want = "";
+    $("fSearchIn").innerHTML = '<option value="">All columns</option>' + sc.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.label) + "</option>"; }).join("");
+    $("fSearchIn").value = want;
+  }
+  $("fSearchIn").addEventListener("change", function () { prefs.searchIn = this.value; savePrefs(); render(); });
   $("fNewTop").addEventListener("change", function () { prefs.newTop = this.checked; savePrefs(); render(); });
   $("fGroup").addEventListener("change", function () { prefs.group = this.checked; savePrefs(); render(); });
   $("foldAll").addEventListener("click", function () {
@@ -316,11 +325,37 @@
         if (F.prog === "mid" && (b === 0 || b === 4)) return false;
       }
       if (words.length) {
-        var hay = C.norm(Object.keys(r.fields || {}).map(function (k) { return r.fields[k]; }).join(" "));
+        var hay = C.norm(searchKeys().map(function (k) { return searchVal(r, k); }).join(" "));
         for (var i = 0; i < words.length; i++) if (hay.indexOf(words[i]) < 0) return false;
       }
       return true;
     });
+  }
+  function searchKeys() {
+    if (prefs && prefs.searchIn) return [prefs.searchIn];
+    return cols().filter(function (c) { return c.kind !== "step"; }).map(function (c) { return c.id; });
+  }
+  function searchVal(r, k) { var c = colById(k), v = (r.fields || {})[k] || ""; return c && c.kind === "date" ? v + " " + C.showDate(v) : v; }
+  // Which columns the current search words were found in (for the status line).
+  function matchSummary(list) {
+    if (!F.search || (prefs && prefs.searchIn)) return "";
+    var words = F.search.split(" "), n = {};
+    list.forEach(function (r) {
+      searchKeys().forEach(function (k) {
+        var v = C.norm(searchVal(r, k));
+        if (words.some(function (w) { return v.indexOf(w) >= 0; })) n[k] = (n[k] || 0) + 1;
+      });
+    });
+    var parts = Object.keys(n).map(function (k) { var c = colById(k); return (c ? c.label : k) + " " + n[k]; });
+    return parts.length > 1 ? "Found in: " + parts.join(" · ") + ". Use \"Search in\" to narrow it." : "";
+  }
+  function highlight(html, colId) {
+    if (!F.search || (prefs && prefs.searchIn && prefs.searchIn !== colId)) return html;
+    F.search.split(" ").filter(Boolean).forEach(function (w) {
+      var re = new RegExp("(" + esc(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")(?![^<]*>)", "gi");
+      html = html.replace(re, '<mark class="hl">$1</mark>');
+    });
+    return html;
   }
   var collator = new Intl.Collator("en-GB", { numeric: true, sensitivity: "base" });
   function sortValue(r, c) {
@@ -472,7 +507,7 @@
       var exp = dateWarn(c, raw);
       if (exp) v = '<span style="color:' + exp.color + ';font-weight:600" title="' + exp.title + '">' + esc(v) + "</span>";
       else v = esc(v);
-    } else v = esc(v);
+    } else v = highlight(esc(v), c.id);
     return '<td class="' + cls + (first ? " sticky" : "") + '" style="' + (first ? "left:" + MENU_W + "px;" : "") + '" data-col="' + esc(c.id) + '" title="' + esc(raw) + '">' + badge + v + "</td>";
   }
   // Policy expiry in the past -> red; within 30 days -> amber
@@ -501,7 +536,7 @@
     var list = sortRecords(visibleRecords());
     var total = records.length, ignoredN = records.filter(function (r) { return C.isIgnored(r, rules); }).length;
     $("sectSub").textContent = cur.show_counts ? total + " " + noun() + " · " + (total - ignoredN) + " active · " + ignoredN + " ignored" : "";
-    $("shown").textContent = "Showing " + list.length + " of " + total + " " + noun();
+    $("shown").innerHTML = esc("Showing " + list.length + " of " + total + " " + noun()) + '<span id="matchIn">' + esc(matchSummary(list)) + "</span>";
     renderSummary();
     var sortCol = prefs.sort && prefs.sort.col;
     var firstShownText = shown.filter(function (c) { return c.kind !== "step"; })[0];
@@ -524,6 +559,10 @@
         var folded = !!prefs.folded[g.key];
         var oneSub = g.subs.length <= 1;
         var title = esc(g.label) + (oneSub && g.subs[0] && !g.noEmail && g.subs[0].label !== g.label ? "  ·  " + esc(g.subs[0].label) : "");
+        var fc = {};
+        g.rows.forEach(function (r) { var f = String((r.fields || {}).folder || "").trim(); if (f) fc[f] = (fc[f] || 0) + 1; });
+        var fl = Object.keys(fc).sort(function (x, y) { return fc[y] - fc[x]; });
+        if (fl.length) title += '<span class="fold" title="Folder name' + (fl.length > 1 ? "s" : "") + '">📁 ' + esc(fl.join(" · ")) + "</span>";
         body += '<tr class="grp" data-grp="' + esc(g.key) + '"><td colspan="' + span + '"><span class="caret">' + (folded ? "▸" : "▾") + "</span>" + title +
           '<span class="cnt">' + g.rows.length + " " + (g.rows.length === 1 ? noun().replace(/ies$/, "y").replace(/s$/, "") : noun()) +
           (g.extra ? " · " + esc(g.extra) : "") + "</span></td></tr>";

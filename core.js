@@ -137,7 +137,7 @@
     "expiry date": "expiry_date", "responsibility": "responsibility", "additional info": "additional_info"
   };
   var RTR_DATE_FIELDS = { letting_date: 1, date_checked: 1, expiry_date: 1 };
-  var RTR_CONTACT_FIELDS = ["phone", "email", "letting_date", "responsibility", "additional_info"];
+  var RTR_CONTACT_FIELDS = ["phone", "email", "letting_date", "responsibility", "additional_info", "has_right", "date_checked", "checked_by", "expiry_date"];
 
   function rtrCleanValue(v, field) {
     if (RTR_DATE_FIELDS[field]) {
@@ -521,6 +521,9 @@
     var ids = columns.map(function (c) { return c.id; });
     if (ids.indexOf("letting_date") < 0) columns.push({ id: "letting_date", label: "Letting Date", kind: "date", visible: false });
     if (ids.indexOf("additional_info") < 0) columns.push({ id: "additional_info", label: "Additional Info", kind: "text", visible: false });
+    [["has_right", "Has Right?", "text"], ["date_checked", "Date Checked", "date"], ["checked_by", "Checked By", "text"], ["expiry_date", "Right to Rent Expiry", "date"]].forEach(function (x) {
+      if (ids.indexOf(x[0]) < 0) columns.push({ id: x[0], label: x[1], kind: x[2], visible: true, warn: x[0] === "expiry_date" || undefined });
+    });
     var textIds = columns.filter(function (c) { return c.kind !== "step"; }).map(function (c) { return c.id; });
     var section = { key_cols: ["name", "property"], columns: columns };
     var records = Object.keys(data.tenants).map(function (k) {
@@ -532,9 +535,11 @@
       });
       Object.keys(t.custom_fields || {}).forEach(function (id) { if (cellText(t.custom_fields[id]) && !fields[id]) fields[id] = cellText(t.custom_fields[id]); });
       var meta = {};
-      ["date_added", "last_seen_in_import", "last_import_source", "has_right", "date_checked", "checked_by", "expiry_date"].forEach(function (f) {
+      ["date_added", "last_seen_in_import", "last_import_source"].forEach(function (f) {
         if (t[f]) meta[f] = t[f];
       });
+      ["has_right", "checked_by"].forEach(function (f) { if (cellText(t[f]) && !fields[f]) fields[f] = cellText(t[f]); });
+      ["date_checked", "expiry_date"].forEach(function (f) { if (cellText(t[f]) && !fields[f]) fields[f] = parseDate(t[f]) || cellText(t[f]); });
       return { match_key: makeKey(section, fields), fields: fields, steps: convertSteps(t.statuses, t.status_dates),
                meta: meta, ignored: !!t.ignored_individually, is_new: !!t.new_in_last_import,
                batch_tmp: t.added_in_batch || null, created_at: stampToISO(t.date_added) };
@@ -615,6 +620,115 @@
     return false;
   }
 
+  // ------------------------------------------------------------------ possible duplicates
+  var ABBR = { rd: "road", st: "street", str: "street", ave: "avenue", av: "avenue", ln: "lane", cres: "crescent", ct: "court", crt: "court",
+               dr: "drive", pde: "parade", pl: "place", sq: "square", gdns: "gardens", gr: "grove", cl: "close", hse: "house", apt: "apartment",
+               apts: "apartments", flt: "flat", bldg: "building", terr: "terrace", ter: "terrace", mt: "mount", rm: "room", no: "" };
+  function addrInfo(s) {
+    var v = ascii(s);
+    var m = v.match(POSTCODE_RE);
+    var pc = m ? m[1].replace(/\s+/g, "").toUpperCase() : "";
+    var core = (m ? v.slice(0, m.index) + " " + v.slice(m.index + m[0].length) : v).replace(/[^a-z0-9]+/g, " ").trim();
+    var toks = core.split(" ").filter(Boolean).map(function (w) { return w in ABBR ? ABBR[w] : w; }).filter(function (w) { return w && w !== "the"; });
+    var marks = [];
+    toks.forEach(function (w, i) {
+      if (/^\d+[a-z]?$/.test(w)) marks.push(w);
+      else if (/^(flat|apartment|unit|studio|room|garage|suite)$/.test(w) && toks[i + 1] && /^[a-z]$/.test(toks[i + 1])) marks.push("u" + toks[i + 1]);
+    });
+    var nums = marks.sort().join(",");
+    return { pc: pc, core: toks.join(" "), nums: nums, toks: toks };
+  }
+  var TITLES = { mr: 1, mrs: 1, miss: 1, ms: 1, mx: 1, dr: 1, and: 1, ltd: 1, limited: 1, llp: 1, plc: 1, co: 1, company: 1, the: 1, uk: 1 };
+  function nameToks(s) {
+    return ascii(s).replace(/&/g, " ").replace(/[^a-z0-9]+/g, " ").split(" ").filter(function (w) { return w.length > 1 && !TITLES[w]; });
+  }
+  // Names: every word of the shorter name must appear (allowing small typos) in
+  // the longer one, so "Shannon Payne" matches "Shannon Payne & Finlay Collins",
+  // but Mr James Harrison and Mrs Jean Harrison (two tenants) don't.
+  function nameSim(a, b) {
+    var A = nameToks(a), B = nameToks(b);
+    if (!A.length || !B.length) return 0;
+    var S = A.length <= B.length ? A : B, L = S === A ? B : A;
+    var hit = S.filter(function (w) { return L.some(function (x) { return x === w || (w.length > 3 && seqRatio(w, x) >= 0.85); }); }).length;
+    var whole = seqRatio(A.join(" "), B.join(" "));
+    if (whole >= 0.93) return whole;
+    if (hit < S.length) return 0;
+    return S.length >= 2 ? 0.9 : (L.length === 1 ? 0.9 : 0.6);
+  }
+  function addrSim(x, y) {
+    if (x.pc && y.pc && x.pc !== y.pc) return 0;
+    if (x.nums !== y.nums) return 0;
+    if (!x.core || !y.core) return 0;
+    return seqRatio(x.core, y.core);
+  }
+  function keyColsOf(section) {
+    return section.key_cols && section.key_cols.length ? section.key_cols
+      : columnsOf(section).filter(function (c) { return c.kind === "key"; }).map(function (c) { return c.id; });
+  }
+  // How alike two rows are (0-1), and why
+  function compareRows(section, a, b) {
+    var keys = keyColsOf(section), fa = a.fields || {}, fb = b.fields || {};
+    var hasProp = keys.indexOf("property") >= 0, hasName = keys.indexOf("name") >= 0;
+    if (hasProp) {
+      var s = addrSim(addrInfo(fa.property), addrInfo(fb.property));
+      if (s < 0.86) return null;
+      if (hasName) {
+        var n = nameSim(fa.name, fb.name);
+        if (n < 0.5) return null;
+        return { score: Math.min(s, n), why: "Same property, similar name" };
+      }
+      return { score: s, why: s >= 0.999 ? "Same address" : "Very similar address" };
+    }
+    var k = keys[0] || "name";
+    var ns = nameSim(fa[k], fb[k]);
+    if (ns < 0.85) return null;
+    return { score: ns, why: "Very similar " + (k === "name" ? "name" : k) };
+  }
+  function blockKeys(section, r) {
+    var keys = keyColsOf(section), f = r.fields || {}, out = [];
+    if (keys.indexOf("property") >= 0) {
+      var ai = addrInfo(f.property);
+      if (ai.pc) out.push("pc:" + ai.pc);
+      var street = ai.toks.filter(function (w) { return !/^\d/.test(w) && w !== "flat" && w !== "apartment" && w !== "studio"; }).slice(0, 2).join(" ");
+      if (street) out.push("st:" + ai.nums + ":" + street);
+    } else {
+      nameToks(f[keys[0] || "name"]).filter(function (w) { return w.length >= 3; }).forEach(function (w) { out.push("w:" + w); });
+    }
+    return out;
+  }
+  function notDupes(a, b) {
+    var x = (a.meta && a.meta.not_dupe_of) || [], y = (b.meta && b.meta.not_dupe_of) || [];
+    return x.indexOf(b.id) >= 0 || y.indexOf(a.id) >= 0;
+  }
+  function findDuplicates(section, recs) {
+    var blocks = {}, seen = {}, out = [];
+    recs.forEach(function (r) { blockKeys(section, r).forEach(function (k) { (blocks[k] = blocks[k] || []).push(r); }); });
+    Object.keys(blocks).forEach(function (k) {
+      var b = blocks[k];
+      if (b.length > 60) return;  // a very common word: not useful for matching
+      for (var i = 0; i < b.length; i++) for (var j = i + 1; j < b.length; j++) {
+        var a = b[i], c = b[j], pk = a.id < c.id ? a.id + c.id : c.id + a.id;
+        if (seen[pk]) continue;
+        seen[pk] = 1;
+        if (notDupes(a, c)) continue;
+        var m = compareRows(section, a, c);
+        if (m) out.push({ a: a, b: c, score: m.score, why: m.why });
+      }
+    });
+    return out.sort(function (x, y) { return y.score - x.score; });
+  }
+  // Best existing match for a row about to be imported (or null)
+  function similarTo(section, recs, fields) {
+    var probe = { id: "_new", fields: fields }, keys = blockKeys(section, probe), best = null;
+    recs.forEach(function (r) {
+      var rk = blockKeys(section, r);
+      if (!rk.some(function (k) { return keys.indexOf(k) >= 0; })) return;
+      var m = compareRows(section, probe, r);
+      if (m && (!best || m.score > best.score)) best = { rec: r, score: m.score, why: m.why };
+    });
+    return best;
+  }
+
   var Core = {
     norm: norm, cellText: cellText, parseDate: parseDate, showDate: showDate, todayISO: todayISO,
     columnsOf: columnsOf, stepIds: stepIds, makeKey: makeKey, slugId: slugId,
@@ -622,7 +736,7 @@
     ruleMatches: ruleMatches, matchingRules: matchingRules, isIgnored: isIgnored,
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,
-    stepMatches: stepMatches, convertOldRtr: convertOldRtr, convertOldIns: convertOldIns
+    stepMatches: stepMatches, convertOldRtr: convertOldRtr, findDuplicates: findDuplicates, similarTo: similarTo, compareRows: compareRows, convertOldIns: convertOldIns
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Core;
   else root.Core = Core;

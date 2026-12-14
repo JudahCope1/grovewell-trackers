@@ -25,6 +25,8 @@
   var prefs = null;
   var F = { view: "active", prog: "all", batch: "", search: "", step: null };
   var byId = {};
+  var view = "home", selected = {}, undoStack = [], commentCounts = {}, dupes = [], dupesFor = null;
+  var MENU_W = 64;
 
   // ================================================================= messages
   var toastTimer = null;
@@ -118,11 +120,9 @@
     $("meBox").textContent = (me.name ? me.name + " · " : "") + me.email + (me.is_admin ? " (admin)" : "");
     document.querySelectorAll(".adminonly").forEach(function (el) { el.classList.toggle("hidden", !me.is_admin); });
     $("newSectBtn").classList.toggle("hidden", !me.is_admin);
+    $("navSettings").classList.toggle("hidden", !me.is_admin);
     await loadSections();
-    var last = null;
-    try { last = localStorage.getItem("gw:" + me.email + ":lastSection"); } catch (e) { /* ignore */ }
-    var first = sections.filter(function (s) { return s.id === last; })[0] || sections[0];
-    if (first) openSection(first.id); else $("sectTitle").textContent = "No sections yet";
+    showHome();
   }
 
   // ================================================================= sections
@@ -138,9 +138,25 @@
   }
   function renderSidebar() {
     $("sectList").innerHTML = sections.map(function (s) {
-      return '<button class="sect' + (cur && cur.id === s.id ? " on" : "") + '" data-sect="' + esc(s.id) + '">' + tileHTML(s) + "<span>" + esc(s.name) + "</span></button>";
+      return '<button class="sect' + (view === "section" && cur && cur.id === s.id ? " on" : "") + '" data-sect="' + esc(s.id) + '">' + tileHTML(s) + "<span>" + esc(s.name) + "</span></button>";
     }).join("");
   }
+  function markNav() {
+    $("navHome").classList.toggle("on", view === "home");
+    $("navAudit").classList.toggle("on", view === "audit");
+    $("navSettings").classList.toggle("on", view === "settings");
+    renderSidebar();
+  }
+  function showView(v) {
+    view = v;
+    $("secView").classList.toggle("hidden", v !== "section");
+    $("pageView").classList.toggle("hidden", v === "section");
+    closePop();
+    markNav();
+  }
+  $("navHome").addEventListener("click", function () { showHome(); });
+  $("navAudit").addEventListener("click", function () { showAudit(); });
+  $("navSettings").addEventListener("click", function () { showSettings(); });
   $("sectList").addEventListener("click", function (e) {
     var b = e.target.closest("[data-sect]");
     if (b) openSection(b.getAttribute("data-sect"));
@@ -155,6 +171,8 @@
   async function openSection(id) {
     cur = sections.filter(function (s) { return s.id === id; })[0];
     if (!cur) return;
+    showView("section");
+    selected = {}; F.special = null; F.only = null; dupesFor = null;
     try { localStorage.setItem("gw:" + me.email + ":lastSection", id); } catch (e) { /* ignore */ }
     renderSidebar();
     loadPrefs();
@@ -189,8 +207,12 @@
         fetchAll("import_batches", "section_id", cur.id, { col: "created_at", desc: true })
       ]);
       records = res[0]; rules = res[1]; batches = res[2];
+      commentCounts = {};
+      var cm = await sb.from("comments").select("record_id").eq("section_id", cur.id);
+      if (!cm.error) (cm.data || []).forEach(function (c) { commentCounts[c.record_id] = (commentCounts[c.record_id] || 0) + 1; });
       byId = {};
       records.forEach(function (r) { byId[r.id] = r; });
+      dupesFor = null;
     } catch (e) { fail(e); records = []; rules = []; batches = []; }
     renderToolbar();
     render();
@@ -211,6 +233,7 @@
           var n = p["new"];
           if (byId[n.id]) Object.assign(byId[n.id], n); else { records.push(n); byId[n.id] = n; }
         }
+        dupesFor = null;
         renderSoon();
       }).subscribe();
   }
@@ -284,6 +307,8 @@
       if (F.view === "ignored" && !ign) return false;
       if (F.batch && r.batch_id !== F.batch) return false;
       if (F.step && !C.stepMatches(cur, r, F.step.col, F.step.kind)) return false;
+      if (F.only && F.only.indexOf(r.id) < 0) return false;
+      if (F.special && !specialMatch(r, F.special)) return false;
       if (F.prog !== "all") {
         var b = C.progressBand(cur, r);
         if (F.prog === "0" && b !== 0) return false;
@@ -394,7 +419,7 @@
       chip.innerHTML = "Showing: " + esc(c ? c.label : "") + " - " + { done: "done", no: "No / issue", waiting: "waiting" }[F.step.kind] + ' <button class="btn small" id="chipX">Show all</button>';
       chip.classList.remove("hidden");
       $("chipX").onclick = function () { F.step = null; render(); };
-    } else chip.classList.add("hidden");
+    } else { chip.classList.add("hidden"); renderChip(); }
     if (!on || !prefs.summary) { box.classList.add("hidden"); $("sumBtn").textContent = "Summary ▸"; return; }
     $("sumBtn").textContent = "Summary ▾";
     var active = records.filter(function (r) { return !C.isIgnored(r, rules); });
@@ -418,7 +443,7 @@
   });
 
   // ================================================================= the grid
-  var renderTimer = null, lastGroups = [];
+  var renderTimer = null, lastGroups = [], lastList = [];
   function renderSoon() { clearTimeout(renderTimer); renderTimer = setTimeout(render, 60); }
 
   function stepCell(r, c) {
@@ -448,11 +473,11 @@
       if (exp) v = '<span style="color:' + exp.color + ';font-weight:600" title="' + exp.title + '">' + esc(v) + "</span>";
       else v = esc(v);
     } else v = esc(v);
-    return '<td class="' + cls + (first ? " sticky" : "") + '" style="' + (first ? "left:34px;" : "") + '" data-col="' + esc(c.id) + '" title="' + esc(raw) + '">' + badge + v + "</td>";
+    return '<td class="' + cls + (first ? " sticky" : "") + '" style="' + (first ? "left:" + MENU_W + "px;" : "") + '" data-col="' + esc(c.id) + '" title="' + esc(raw) + '">' + badge + v + "</td>";
   }
   // Policy expiry in the past -> red; within 30 days -> amber
   function dateWarn(c, iso) {
-    if (c.id !== "expiry" || !/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return null;
+    if (!(c.warn || c.id === "expiry") || !/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return null;
     var days = (new Date(iso + "T00:00:00") - new Date(C.todayISO() + "T00:00:00")) / 86400000;
     if (days < 0) return { color: "#b42318", title: "Expired" };
     if (days <= 30) return { color: "#b54708", title: "Expires within 30 days" };
@@ -463,7 +488,10 @@
     var band = C.progressBand(cur, r);
     var bg = band >= 0 ? C.PROGRESS_COLORS[band] : "#fff";
     var firstText = shown.filter(function (c) { return c.kind !== "step"; })[0];
-    return '<tr data-id="' + esc(r.id) + '" style="background:' + bg + '"><td class="menu sticky" style="left:0"><button class="rowmenu" data-act="menu" title="More options">⋯</button></td>' +
+    var cc = commentCounts[r.id] || 0;
+    return '<tr data-id="' + esc(r.id) + '" style="background:' + bg + '"><td class="menu sticky" style="left:0"><input type="checkbox" class="selbox" data-act="sel"' + (selected[r.id] ? " checked" : "") + ' aria-label="Select row">' +
+      '<button class="rowmenu" data-act="menu" title="More options">⋯</button>' +
+      (cc ? '<button class="cmt" data-act="cmt" title="' + cc + ' comment' + (cc > 1 ? "s" : "") + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16v12H8l-4 4z"/></svg>' + cc + "</button>" : "") + "</td>" +
       shown.map(function (c) { return c.kind === "step" ? stepCell(r, c) : textCell(r, c, c === firstText); }).join("") + "</tr>";
   }
 
@@ -477,10 +505,10 @@
     renderSummary();
     var sortCol = prefs.sort && prefs.sort.col;
     var firstShownText = shown.filter(function (c) { return c.kind !== "step"; })[0];
-    var head = "<colgroup><col style=\"width:34px\">" + shown.map(function (c) { return '<col data-col="' + esc(c.id) + '" style="width:' + widthOf(c) + 'px">'; }).join("") + "</colgroup>" +
-      '<thead><tr><th class="menu sticky" style="left:0"></th>' + shown.map(function (c) {
+    var head = "<colgroup><col style=\"width:" + MENU_W + "px\">" + shown.map(function (c) { return '<col data-col="' + esc(c.id) + '" style="width:' + widthOf(c) + 'px">'; }).join("") + "</colgroup>" +
+      '<thead><tr><th class="menu sticky" style="left:0"><input type="checkbox" class="selbox" data-act="selall" title="Select all shown"' + (list.length && list.every(function (r) { return selected[r.id]; }) ? " checked" : "") + '></th>' + shown.map(function (c) {
         var first = c === firstShownText;
-        return '<th data-col="' + esc(c.id) + '" class="' + (sortCol === c.id ? "sorted" + (prefs.sort.desc ? " desc" : "") : "") + (first ? " sticky" : "") + '" style="' + (first ? "left:34px" : "") + '">' +
+        return '<th data-col="' + esc(c.id) + '" class="' + (sortCol === c.id ? "sorted" + (prefs.sort.desc ? " desc" : "") : "") + (first ? " sticky" : "") + '" style="' + (first ? "left:" + MENU_W + "px" : "") + '">' +
           '<span class="lab" data-act="sort" title="Click to sort">' + esc(c.label) + '</span><span class="rz" data-act="resize" title="Drag to resize"></span></th>';
       }).join("") + "</tr></thead>";
     var body = "";
@@ -514,7 +542,9 @@
     }
     var wrap = $("gridwrap"), top = wrap.scrollTop, left = wrap.scrollLeft;
     $("grid").innerHTML = head + "<tbody>" + body + "</tbody>";
-    $("grid").style.width = shown.reduce(function (s, c) { return s + widthOf(c); }, 34) + "px";
+    $("grid").style.width = shown.reduce(function (s, c) { return s + widthOf(c); }, MENU_W) + "px";
+    lastList = list;
+    renderBulkBar(); renderDupBtn(); renderUndo();
     wrap.scrollTop = top; wrap.scrollLeft = left;
   }
 
@@ -534,12 +564,19 @@
       savePrefs(); render(); return;
     }
     if (act === "resize") return;
+    if (act === "selall") {
+      var on = actEl.checked;
+      lastList.forEach(function (r) { if (on) selected[r.id] = true; else delete selected[r.id]; });
+      render(); return;
+    }
     var tr = e.target.closest("tr[data-id]");
     if (!tr) return;
     var rec = byId[tr.getAttribute("data-id")];
     var td = e.target.closest("td[data-col]");
     var col = td && colById(td.getAttribute("data-col"));
     if (act === "menu") { rowMenu(rec, actEl); return; }
+    if (act === "sel") { if (actEl.checked) selected[rec.id] = true; else delete selected[rec.id]; renderBulkBar(); return; }
+    if (act === "cmt") { showComments(rec); return; }
     if (act === "step") { toggleStep(rec, col); return; }
     if (act === "sdate") { datePop(actEl, rec, col, true); return; }
     if (td && col && td.classList.contains("txt")) {
@@ -580,7 +617,7 @@
   });
 
   // ================================================================= saving
-  async function saveField(rec, col, value) {
+  async function saveField(rec, col, value, noUndo) {
     var fields = Object.assign({}, rec.fields);
     if (value) fields[col.id] = value; else delete fields[col.id];
     var mk = col.kind === "key" ? C.makeKey(cur, fields) : null;
@@ -589,6 +626,7 @@
       return;
     }
     var before = rec.fields;
+    if (!noUndo) { var oldV = before[col.id] || ""; pushUndo(col.label + " change", function () { var x = byId[rec.id]; if (x) return saveField(x, col, oldV, true); }); }
     rec.fields = fields; if (mk) rec.match_key = mk;
     render();
     $("saved").textContent = "Saving…";
@@ -597,8 +635,9 @@
     if (r.data && r.data.id) Object.assign(rec, r.data);
     savedNow();
   }
-  async function saveStep(rec, col, state) {
+  async function saveStep(rec, col, state, noUndo) {
     var before = rec.steps;
+    if (!noUndo) { var oldS = before[col.id] || null; pushUndo(col.label, function () { var x = byId[rec.id]; if (x) return saveStep(x, col, oldS, true); }); }
     var steps = Object.assign({}, rec.steps);
     if (state) steps[col.id] = state; else delete steps[col.id];
     rec.steps = steps;
@@ -609,7 +648,11 @@
     if (r.data && r.data.id) Object.assign(rec, r.data);
     savedNow();
   }
-  async function updateRecord(rec, patch) {
+  async function updateRecord(rec, patch, noUndo) {
+    if (!noUndo) {
+      var prev = {}; Object.keys(patch).forEach(function (k) { prev[k] = rec[k]; });
+      pushUndo(patch.ignored === true ? "ignore" : patch.ignored === false ? "stop ignoring" : "change", function () { var x = byId[rec.id]; if (x) return updateRecord(x, prev, true); });
+    }
     var r = await sb.from("records").update(patch).eq("id", rec.id).select().single();
     if (r.error) { fail(r.error); return false; }
     Object.assign(rec, r.data);
@@ -640,6 +683,10 @@
     if (popEl && !popEl.contains(e.target) && !e.target.closest("[data-act]") && !e.target.closest("td.txt")) closePop();
   });
   document.addEventListener("keydown", function (e) {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && view === "section" && !popEl &&
+        !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "") && !document.querySelector(".modal-back")) {
+      e.preventDefault(); doUndo(); return;
+    }
     if (e.key !== "Escape") return;
     if (popEl) { closePop(); return; }
     var m = document.querySelector(".modal-back:last-of-type");
@@ -716,6 +763,7 @@
     byRules.forEach(function (r) { items.push(["info", "Hidden by rule: " + (r.label || r.field + " " + r.mode + " '" + r.value + "'")]); });
     items.push(["-"]);
     if (rec.meta && rec.meta.tenninety) items.push(["ten90", "10ninety details"]);
+    items.push(["comments", "Comments" + (commentCounts[rec.id] ? " (" + commentCounts[rec.id] + ")" : "")]);
     items.push(["history", "Change history"]);
     items.push(["copy", "Copy " + keyCols.map(function (c) { return c.label.toLowerCase(); }).join(" + ")]);
     items.push(["-"]);
@@ -733,14 +781,12 @@
       else if (m === "unignore") updateRecord(rec, { ignored: false });
       else if (m.indexOf("rule:") === 0) { var c = colById(m.slice(5)); addRule(c.id, "equals", rec.fields[c.id]); }
       else if (m === "history") showHistory(rec);
+      else if (m === "comments") showComments(rec);
       else if (m === "ten90") showTen90(rec);
       else if (m === "copy") copyText(keyCols.map(function (c) { return rec.fields[c.id] || ""; }).join(", "));
       else if (m === "delete") confirmBox("Delete this row?", "This removes " + esc(keyCols.map(function (c) { return rec.fields[c.id] || ""; }).join(", ")) +
         " and its ticks for everyone. It can't be undone (the change history keeps a record).", "Delete", async function () {
-          var r = await sb.from("records").delete().eq("id", rec.id);
-          if (r.error) return fail(r.error);
-          records = records.filter(function (x) { return x !== rec; }); delete byId[rec.id];
-          render(); savedNow();
+          await deleteRecords([rec]);
         });
     });
   }
@@ -867,19 +913,33 @@
       Object.assign(cur, r.data);
       m.remove(); renderSidebar(); renderToolbar(); render(); $("sectTitle").textContent = cur.name; savedNow();
     };
-    m.q("#msDel").onclick = function () {
-      var d = modal("Delete " + cur.name + "?", '<p>This permanently deletes the section and all ' + records.length + " " + esc(noun()) +
-        " in it, for everyone. Export to Excel first if you might want them.</p><p>Type the section's name to confirm:</p><input type=\"text\" id=\"delName\" style=\"width:100%\">",
-        '<button class="btn" id="dNo">Cancel</button><button class="btn primary" id="dYes" style="background:#c23a3a;border-color:#c23a3a">Delete for good</button>');
-      d.q("#dNo").onclick = function () { d.remove(); };
-      d.q("#dYes").onclick = async function () {
-        if (d.q("#delName").value.trim() !== cur.name) { d.q("#delName").style.borderColor = "#c23a3a"; return; }
-        var r = await sb.from("sections").delete().eq("id", cur.id);
-        if (r.error) return fail(r.error);
-        d.remove(); m.remove();
-        cur = null; await loadSections();
-        if (sections[0]) openSection(sections[0].id); else { $("sectTitle").textContent = "No sections yet"; $("grid").innerHTML = ""; }
-      };
+    m.q("#msDel").onclick = function () { deleteSection(cur, function () { m.remove(); }); };
+  }
+
+  // ---------- delete a section (admins): typed confirmation, automatic backup first
+  async function deleteSection(sec, after) {
+    var cnt = await sb.from("records").select("id", { count: "exact", head: true }).eq("section_id", sec.id);
+    var n = cnt && cnt.count != null ? cnt.count : (cur && cur.id === sec.id ? records.length : 0);
+    var nounS = (sec.settings && sec.settings.noun) || "rows";
+    var d = modal("Delete " + sec.name + "?", "<p>This deletes the section and all " + n + " " + esc(nounS) +
+      " in it, for everyone. A backup is taken automatically first, so it can be recovered from Settings → Backups if needed.</p><p>Type <b>" + esc(sec.name) + "</b> to confirm:</p><input type=\"text\" id=\"delName\" style=\"width:100%\" autocomplete=\"off\"><p class=\"hint\" id=\"delMsg\"></p>",
+      '<button class="btn" id="dNo">Cancel</button><button class="btn primary" id="dYes" style="background:#c23a3a;border-color:#c23a3a">Delete section</button>');
+    setTimeout(function () { d.q("#delName").focus(); }, 50);
+    d.q("#dNo").onclick = function () { d.remove(); };
+    d.q("#dYes").onclick = async function () {
+      if (d.q("#delName").value.trim().toLowerCase() !== sec.name.trim().toLowerCase()) { d.q("#delName").style.borderColor = "#c23a3a"; d.q("#delMsg").textContent = "The name doesn't match."; return; }
+      var btn = this; btn.disabled = true; d.q("#delMsg").textContent = "Taking a backup…";
+      var bk = await sb.rpc("backup_now");
+      if (bk.error && !confirm("The automatic backup failed (" + friendlyError(bk.error) + "). Delete anyway?")) { btn.disabled = false; d.q("#delMsg").textContent = ""; return; }
+      d.q("#delMsg").textContent = "Deleting…";
+      var r = await sb.from("sections").delete().eq("id", sec.id);
+      if (r.error) { btn.disabled = false; return fail(r.error); }
+      d.remove(); if (after) after();
+      undoStack = undoStack.filter(function (u) { return u.section !== sec.id; });
+      if (cur && cur.id === sec.id) cur = null;
+      await loadSections();
+      toast(sec.name + " deleted" + (bk.error ? "" : " (backup kept in Settings → Backups)"));
+      if (view === "settings") showSettings(); else showHome();
     };
   }
 
@@ -1041,15 +1101,30 @@
     var what = preset === "rtr_10ninety" ? "the 10ninety tenant export (or any Excel/CSV with Tenant and Property columns)" :
       preset === "ins_10ninety" ? "the 10ninety Property Insurance Alerts export" :
       "an Excel or CSV file whose headings match this section's column names (" + cols().filter(function (c) { return c.kind === "key"; }).map(function (c) { return c.label; }).join(", ") + " at least)";
-    var m = modal("Import into " + cur.name, '<p>Choose ' + esc(what) + '. You\'ll see exactly what it will do before anything changes. Existing ticks, dates and notes are never changed by an import.</p>' +
-      '<input type="file" id="impFile" accept=".xls,.xlsx,.xlsm,.csv,.htm,.html"><div id="impOut"></div>' +
-      (me.is_admin && preset !== "generic" ? '<h4>Bring across from the desktop tracker</h4><p class="note">One-off: choose ' +
-        (preset === "rtr_10ninety" ? "<b>rtr_data.json</b> from the RTR Tracker folder" : "<b>insurance_tracker_data.json</b> from the Insurance Tracker folder") +
-        '. Everything comes across: ticks, dates, N/A, notes, columns, ignore rules and import history.</p><input type="file" id="impJson" accept=".json"><div id="jsonOut"></div>' : ""),
+    var bring = me.is_admin && preset !== "generic";
+    var first = bring && !records.length;
+    var bringHTML = bring ? '<div class="dup" style="background:#f3f7ff;border-color:#c9d8f6"><h4 style="margin-top:0">' + (first ? "A. " : "B. ") + "One-off: bring across from the desktop tracker</h4><p class=\"note\">Choose " +
+        (preset === "rtr_10ninety" ? "<b>rtr_data.json</b> from the <i>RTR Tracker</i> folder" : "<b>insurance_tracker_data.json</b> from the <i>Insurance Tracker</i> folder") +
+        ' on your Desktop. Everything comes across: ticks, dates, N/A, notes, columns, ignore rules and import history.</p><input type="file" id="impJson" accept=".json"><div id="jsonOut"></div></div>' : "";
+    var newHTML = '<div class="dup"><h4 style="margin-top:0">' + (first ? "B. " : "A. ") + "Import a new export</h4><p class=\"note\">Choose " + esc(what) +
+      ". You'll see exactly what it will do before anything changes. Existing ticks, dates and notes are never changed by an import.</p>" +
+      '<input type="file" id="impFile" accept=".xls,.xlsx,.xlsm,.xlsb,.csv,.htm,.html,.json"><div id="impOut"></div></div>';
+    var m = modal("Import into " + cur.name, first ? bringHTML + newHTML : newHTML + bringHTML,
       '<button class="btn" id="impClose">Close</button>', true);
     m.q("#impClose").onclick = function () { m.remove(); };
-    m.q("#impFile").addEventListener("change", function () { if (this.files[0]) previewImport(m, this.files[0]); });
-    var j = m.q("#impJson"); if (j) j.addEventListener("change", function () { if (this.files[0]) importOldJson(m, this.files[0]); });
+    m.q("#impFile").addEventListener("change", function () {
+      var f = this.files[0]; if (!f) return;
+      if (/\.json$/i.test(f.name)) {
+        if (!bring) { m.q("#impOut").innerHTML = '<p style="color:#c23a3a">That\'s a desktop tracker data file. Only an admin can bring one across.</p>'; return; }
+        importOldJson(m, f, m.q("#impOut")); return;
+      }
+      previewImport(m, f);
+    });
+    var j = m.q("#impJson"); if (j) j.addEventListener("change", function () {
+      var f = this.files[0]; if (!f) return;
+      if (!/\.json$/i.test(f.name)) { m.q("#jsonOut").innerHTML = '<p style="color:#c23a3a">This box only takes the desktop tracker\'s .json data file. Spreadsheets go in the "Import a new export" box.</p>'; return; }
+      importOldJson(m, f, m.q("#jsonOut"));
+    });
   });
 
   function readRows(file) {
@@ -1076,6 +1151,13 @@
         cur.import_preset === "ins_10ninety" ? C.planInsImport(cur, records, rows2d) : C.planGenericImport(cur, records, rows2d);
     } catch (e) { out.innerHTML = '<p style="color:#c23a3a">' + esc(e.message || e) + "</p>"; return; }
     var items = plan.items, n = {};
+    items.forEach(function (i) {
+      if (i.status !== "new") return;
+      var f = i.fields || (i.row ? { property: i.row.address } : null);
+      if (!f) return;
+      var sim = C.similarTo(cur, records, f);
+      if (sim) { i.reason = (i.reason || "") + " Possible match already in the tracker: " + cols().filter(function (c) { return c.kind === "key"; }).map(function (c) { return sim.rec.fields[c.id] || ""; }).join(" · ") + " (" + sim.why.toLowerCase() + ")."; i.possible = true; }
+    });
     items.forEach(function (i) { n[i.status] = (n[i.status] || 0) + 1; });
     var ins = cur.import_preset === "ins_10ninety";
     var names = ins ? { matched: "match existing", "new": "new", review: "need a human check", duplicate: "duplicates in file" } :
@@ -1094,7 +1176,7 @@
         (n.review ? '<p class="note">Rows that need a check are never added automatically, so nothing gets duplicated. Look at them below and add any genuinely new ones by hand.</p>' : "") : "") +
       '<div style="max-height:45vh;overflow:auto;border:1px solid #eef1f5;border-radius:8px"><table class="plain"><thead><tr><th style="width:130px">Will</th><th>' + (ins ? "Property" : "Row") + "</th><th>Why</th></tr></thead><tbody>" +
       shownItems.map(function (i) {
-        return '<tr><td><span class="pill ' + i.status + '">' + esc(names[i.status] || i.status) + "</span></td><td>" + esc(keyLabel(i)) + "</td><td>" + esc(i.reason || "") +
+        return '<tr><td><span class="pill ' + i.status + '">' + esc(names[i.status] || i.status) + "</span>" + (i.possible ? ' <span class="pill review">check</span>' : "") + "</td><td>" + esc(keyLabel(i)) + "</td><td>" + esc(i.reason || "") +
           (i.candidates ? '<div class="hint">' + i.candidates.map(esc).join("<br>") + "</div>" : "") + "</td></tr>";
       }).join("") + "</tbody></table></div>" +
       '<div style="margin-top:12px;display:flex;justify-content:flex-end"><button class="btn primary" id="impGo">Import</button></div>';
@@ -1172,8 +1254,7 @@
   }
 
   // ---------- one-off: the desktop tracker's JSON file
-  async function importOldJson(m, file) {
-    var out = m.q("#jsonOut");
+  async function importOldJson(m, file, out) {
     var conv;
     try {
       var data = JSON.parse(await file.text());
@@ -1184,10 +1265,10 @@
     out.innerHTML = "<p>Found <b>" + conv.records.length + "</b> " + esc(noun()) + ", <b>" + ticks + "</b> ticks/N/As, " + conv.rules.length + " ignore rules and " + conv.batches.length + " past imports." +
       (conv.restoredNo ? " Also " + conv.restoredNo + " 'No / issue' marks from your original tracker that the desktop app had dropped - they'll be put back." : "") + "</p>" +
       (records.length ? '<p style="color:#c23a3a">This section already has ' + records.length + " " + esc(noun()) + ". Bringing the file across replaces them all.</p>" : "") +
-      '<button class="btn primary" id="jsonGo">Bring it across</button> <span class="hint" id="jsonProg"></span>';
-    m.q("#jsonGo").onclick = async function () {
+      '<button class="btn primary" data-jgo="1">Bring it across</button> <span class="hint" data-jprog="1"></span>';
+    out.querySelector("[data-jgo]").onclick = async function () {
       var btn = this; btn.disabled = true;
-      var prog = m.q("#jsonProg");
+      var prog = out.querySelector("[data-jprog]");
       try {
         prog.textContent = "Clearing…";
         var d1 = await sb.from("records").delete().eq("section_id", cur.id); if (d1.error) throw d1.error;
@@ -1260,6 +1341,513 @@
     XLSX.utils.book_append_sheet(wb, ws, cur.name.slice(0, 31));
     XLSX.writeFile(wb, cur.name + " " + C.todayISO() + ".xlsx");
   });
+
+  // ================================================================= special filters (from Home)
+  function warnCols(sec) { return C.columnsOf(sec).filter(function (c) { return c.kind === "date" && (c.warn || c.id === "expiry"); }); }
+  function daysUntil(iso) { return (new Date(iso + "T00:00:00") - new Date(C.todayISO() + "T00:00:00")) / 86400000; }
+  function specialMatchIn(sec, r, kind) {
+    if (kind === "issues") return Object.keys(r.steps || {}).some(function (k) { return r.steps[k] && r.steps[k].v === "no"; });
+    if (kind === "complete") return C.progressBand(sec, r) === 4;
+    if (kind === "outstanding") return C.progressBand(sec, r) !== 4;
+    if (kind === "expired" || kind === "soon") {
+      return warnCols(sec).some(function (c) {
+        var v = r.fields[c.id];
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(v || "")) return false;
+        var d = daysUntil(v);
+        return kind === "expired" ? d < 0 : d >= 0 && d <= 30;
+      });
+    }
+    return true;
+  }
+  function specialMatch(r, kind) { return specialMatchIn(cur, r, kind); }
+  var SPECIAL_NAMES = { issues: "with a No / issue", complete: "complete", outstanding: "still in progress", expired: "expired", soon: "expiring within 30 days" };
+
+  // ================================================================= undo
+  function pushUndo(label, fn) { undoStack.push({ label: label, fn: fn, section: cur && cur.id }); if (undoStack.length > 40) undoStack.shift(); renderUndo(); }
+  function renderUndo() {
+    var b = $("undoBtn"); if (!b) return;
+    var u = undoStack.filter(function (x) { return cur && x.section === cur.id; });
+    var last = u[u.length - 1];
+    b.classList.toggle("hidden", !last);
+    if (last) b.textContent = "Undo " + last.label;
+  }
+  async function doUndo() {
+    for (var i = undoStack.length - 1; i >= 0; i--) {
+      if (cur && undoStack[i].section === cur.id) {
+        var u = undoStack.splice(i, 1)[0];
+        renderUndo();
+        try { await u.fn(); toast("Undone: " + u.label); } catch (e) { fail(e); }
+        return;
+      }
+    }
+    toast("Nothing to undo here.");
+  }
+  $("undoBtn").addEventListener("click", doUndo);
+
+  async function deleteRecords(list, noUndo) {
+    var copies = list.map(function (r) {
+      return { id: r.id, section_id: r.section_id, match_key: r.match_key, fields: r.fields, steps: r.steps, meta: r.meta,
+               ignored: r.ignored, is_new: r.is_new, batch_id: r.batch_id, created_at: r.created_at };
+    });
+    var ids = list.map(function (r) { return r.id; });
+    for (var i = 0; i < ids.length; i += 100) {
+      var d = await sb.from("records").delete().in("id", ids.slice(i, i + 100));
+      if (d.error) return fail(d.error);
+    }
+    records = records.filter(function (x) { return ids.indexOf(x.id) < 0; });
+    ids.forEach(function (id) { delete byId[id]; delete selected[id]; });
+    if (!noUndo) pushUndo("delete (" + ids.length + ")", async function () {
+      for (var j = 0; j < copies.length; j += 100) {
+        var ins = await sb.from("records").insert(copies.slice(j, j + 100)).select();
+        if (ins.error) throw ins.error;
+        (ins.data || []).forEach(function (r) { if (!byId[r.id]) { records.push(r); byId[r.id] = r; } });
+      }
+      render();
+    });
+    render(); savedNow();
+  }
+
+  // ================================================================= bulk actions
+  function selectedRecs() { return records.filter(function (r) { return selected[r.id]; }); }
+  function renderBulkBar() {
+    var bar = $("bulkBar"), sel = selectedRecs();
+    if (!sel.length) { bar.classList.add("hidden"); bar.innerHTML = ""; return; }
+    var steps = cols().filter(function (c) { return c.kind === "step"; });
+    var allowNo = cur.settings && cur.settings.allow_no;
+    bar.classList.remove("hidden");
+    bar.innerHTML = "<b>" + sel.length + " selected</b>" +
+      (steps.length ? '<span>Set</span><select id="bkStep">' + steps.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.label) + "</option>"; }).join("") + "</select>" +
+        '<select id="bkState"><option value="done">Done (today)</option>' + (allowNo ? '<option value="no">No / issue</option>' : "") + (cur.allow_na ? '<option value="na">N/A</option>' : "") +
+        '<option value="clear">Clear</option></select><button class="btn small primary" id="bkApply">Apply</button>' : "") +
+      '<button class="btn small" id="bkIgn">Ignore</button><button class="btn small" id="bkUnign">Stop ignoring</button>' +
+      '<button class="btn small danger" id="bkDel">Delete…</button><button class="btn small" id="bkClear">Clear selection</button>';
+    var ap = $("bkApply");
+    if (ap) ap.onclick = function () { bulkStep($("bkStep").value, $("bkState").value); };
+    $("bkIgn").onclick = function () { bulkPatch({ ignored: true }, "ignore"); };
+    $("bkUnign").onclick = function () { bulkPatch({ ignored: false }, "stop ignoring"); };
+    $("bkDel").onclick = function () {
+      var s = selectedRecs();
+      confirmBox("Delete " + s.length + " " + noun() + "?", "This removes them and their ticks for everyone. You can undo straight afterwards with the Undo button.", "Delete", function () { deleteRecords(s); });
+    };
+    $("bkClear").onclick = function () { selected = {}; render(); };
+  }
+  async function bulkStep(colId, state) {
+    var col = colById(colId), sel = selectedRecs(), before = {};
+    var st = state === "done" ? { v: true, d: C.todayISO() } : state === "no" ? { v: "no" } : state === "na" ? { v: "na" } : null;
+    $("saved").textContent = "Saving " + sel.length + "…";
+    var errs = await pool(sel.map(function (r) {
+      return async function () {
+        before[r.id] = (r.steps || {})[colId] || null;
+        var keepDate = st && st.v === true && r.steps[colId] && r.steps[colId].v === true && r.steps[colId].d;
+        var res = await sb.rpc("set_record_step", { p_id: r.id, p_key: colId, p_state: keepDate ? r.steps[colId] : st });
+        if (res.error) throw res.error;
+        if (res.data && res.data.id) Object.assign(r, res.data);
+      };
+    }), 6);
+    pushUndo(col.label + " on " + sel.length, function () {
+      return pool(Object.keys(before).map(function (id) {
+        return async function () {
+          var res = await sb.rpc("set_record_step", { p_id: id, p_key: colId, p_state: before[id] });
+          if (res.error) throw res.error;
+          if (byId[id] && res.data) Object.assign(byId[id], res.data);
+        };
+      }), 6).then(function () { render(); });
+    });
+    if (errs.length) fail(errs[0]); else savedNow();
+    render();
+  }
+  async function bulkPatch(patch, label) {
+    var sel = selectedRecs(), ids = sel.map(function (r) { return r.id; }), before = {};
+    sel.forEach(function (r) { before[r.id] = r.ignored; });
+    var res = await sb.from("records").update(patch).in("id", ids);
+    if (res.error) return fail(res.error);
+    sel.forEach(function (r) { Object.assign(r, patch); });
+    pushUndo(label + " (" + ids.length + ")", async function () {
+      var on = ids.filter(function (id) { return before[id]; }), off = ids.filter(function (id) { return !before[id]; });
+      if (on.length) await sb.from("records").update({ ignored: true }).in("id", on);
+      if (off.length) await sb.from("records").update({ ignored: false }).in("id", off);
+      ids.forEach(function (id) { if (byId[id]) byId[id].ignored = before[id]; });
+      render();
+    });
+    savedNow(); render();
+  }
+
+  // ================================================================= possible duplicates
+  function renderDupBtn() {
+    if (dupesFor !== records) { dupes = C.findDuplicates(cur, records.filter(function (r) { return !C.isIgnored(r, rules); })); dupesFor = records; }
+    var b = $("dupBtn");
+    b.classList.toggle("hidden", !dupes.length);
+    b.textContent = "Possible duplicates (" + dupes.length + ")";
+  }
+  function invalidateDupes() { dupesFor = null; }
+  $("dupBtn").addEventListener("click", function () {
+    renderDupBtn();
+    var keyCols = cols().filter(function (c) { return c.kind === "key"; });
+    var extra = cols().filter(function (c) { return c.kind === "text" && !c.kind !== "key"; }).slice(0, 2);
+    function desc(r) {
+      return keyCols.map(function (c) { return "<b>" + esc(r.fields[c.id] || "") + "</b>"; }).join("<br>") +
+        extra.map(function (c) { return r.fields[c.id] ? '<div class="hint">' + esc(c.label) + ": " + esc(r.fields[c.id]) + "</div>" : ""; }).join("") +
+        '<div class="hint">' + C.stepIds(cur).filter(function (id) { var v = C.stepValue(r, id); return v === true || v === "na"; }).length + " of " + C.stepIds(cur).length + " steps done</div>";
+    }
+    var m = modal("Possible duplicates", '<p class="note">These look like the same ' + esc(noun().replace(/ies$/, "y").replace(/s$/, "")) + ' entered twice. Nothing changes until you choose.</p><div id="dupList"></div>', '<button class="btn" id="dpDone">Close</button>', true);
+    function draw() {
+      m.q("#dupList").innerHTML = dupes.length ? dupes.map(function (d, i) {
+        return '<div class="dup" data-i="' + i + '"><div class="hint">' + esc(d.why) + " · " + Math.round(d.score * 100) + '% alike</div><div class="rows"><div>' + desc(d.a) + "</div><div>" + desc(d.b) + "</div></div>" +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-d="show">Show both</button><button class="btn small" data-d="not">Not duplicates</button>' +
+          '<button class="btn small danger" data-d="delA">Delete left</button><button class="btn small danger" data-d="delB">Delete right</button></div></div>';
+      }).join("") : '<p class="hint">No possible duplicates left.</p>';
+    }
+    draw();
+    m.q("#dpDone").onclick = function () { m.remove(); };
+    m.q("#dupList").addEventListener("click", async function (e) {
+      var b = e.target.closest("[data-d]"); if (!b) return;
+      var d = dupes[+b.closest("[data-i]").getAttribute("data-i")], act = b.getAttribute("data-d");
+      if (act === "show") { m.remove(); F.only = [d.a.id, d.b.id]; render(); renderChip(); return; }
+      if (act === "not") {
+        var ma = Object.assign({}, d.a.meta || {}); ma.not_dupe_of = (ma.not_dupe_of || []).concat([d.b.id]);
+        var ok = await updateRecord(d.a, { meta: ma });
+        if (ok) { invalidateDupes(); renderDupBtn(); draw(); }
+        return;
+      }
+      var victim = act === "delA" ? d.a : d.b;
+      confirmBox("Delete this one?", esc(cols().filter(function (c) { return c.kind === "key"; }).map(function (c) { return victim.fields[c.id] || ""; }).join(", ")) +
+        " will be deleted. You can undo straight afterwards.", "Delete", async function () { await deleteRecords([victim]); invalidateDupes(); renderDupBtn(); draw(); });
+    });
+  });
+  function renderChip() {
+    var chip = $("stepChip");
+    if (F.only || F.special) {
+      chip.innerHTML = (F.only ? "Showing the " + F.only.length + " possible duplicates" : "Showing " + noun() + " " + SPECIAL_NAMES[F.special]) + ' <button class="btn small" id="chipX2">Show all</button>';
+      chip.classList.remove("hidden");
+      $("chipX2").onclick = function () { F.only = null; F.special = null; render(); renderChip(); };
+    }
+  }
+
+  // ================================================================= comments
+  async function showComments(rec) {
+    var keyLabel = cols().filter(function (c) { return c.kind === "key"; }).map(function (c) { return rec.fields[c.id] || ""; }).join(" · ");
+    var m = modal("Comments - " + keyLabel, '<div class="thread" id="cmList"><p class="hint">Loading…</p></div>' +
+      '<textarea id="cmNew" style="width:100%;min-height:80px" placeholder="e.g. Chased by phone, landlord sending documents Friday"></textarea>',
+      '<span class="hint" style="margin-right:auto">Ctrl+Enter to add</span><button class="btn" id="cmClose">Close</button><button class="btn primary" id="cmAdd">Add comment</button>', true);
+    var list = [];
+    async function load() {
+      var r = await sb.from("comments").select("*").eq("record_id", rec.id).order("created_at");
+      if (r.error) { m.q("#cmList").innerHTML = "<p>" + esc(friendlyError(r.error)) + "</p>"; return; }
+      list = r.data || [];
+      commentCounts[rec.id] = list.length;
+      m.q("#cmList").innerHTML = list.length ? list.map(function (c) {
+        return '<div class="c"><div class="h"><span><b>' + esc(c.author) + "</b> · " + esc(nowStampFrom(c.created_at)) + "</span>" +
+          (c.author === me.email || me.is_admin ? '<button class="btn small" data-del="' + esc(c.id) + '">Delete</button>' : "") + '</div><div class="b">' + esc(c.body) + "</div></div>";
+      }).join("") : '<p class="hint">No comments yet.</p>';
+      render();
+    }
+    load();
+    async function add() {
+      var body = m.q("#cmNew").value.trim(); if (!body) return;
+      m.q("#cmAdd").disabled = true;
+      var r = await sb.from("comments").insert({ record_id: rec.id, section_id: rec.section_id, body: body, author: me.email });
+      m.q("#cmAdd").disabled = false;
+      if (r.error) return fail(r.error);
+      m.q("#cmNew").value = ""; savedNow(); load();
+    }
+    m.q("#cmAdd").onclick = add;
+    m.q("#cmNew").addEventListener("keydown", function (e) { if (e.key === "Enter" && e.ctrlKey) { e.preventDefault(); add(); } });
+    m.q("#cmClose").onclick = function () { m.remove(); };
+    m.q("#cmList").addEventListener("click", async function (e) {
+      var b = e.target.closest("[data-del]"); if (!b) return;
+      var r = await sb.from("comments").delete().eq("id", b.getAttribute("data-del"));
+      if (r.error) return fail(r.error);
+      load();
+    });
+    setTimeout(function () { m.q("#cmNew").focus(); }, 50);
+  }
+
+  // ================================================================= all data (Home, Audit)
+  async function loadAll() {
+    var out = [], from = 0;
+    for (;;) {
+      var r = await sb.from("records").select("*").order("created_at").range(from, from + 999);
+      if (r.error) throw r.error;
+      out = out.concat(r.data || []);
+      if (!r.data || r.data.length < 1000) break;
+      from += 1000;
+    }
+    var rr = await sb.from("ignore_rules").select("*");
+    if (rr.error) throw rr.error;
+    return { records: out, rules: rr.data || [] };
+  }
+  function sectById(id) { return sections.filter(function (s) { return s.id === id; })[0]; }
+  function recLabel(sec, r) {
+    if (!sec || !r) return "";
+    return C.columnsOf(sec).filter(function (c) { return c.kind === "key"; }).map(function (c) { return r.fields[c.id] || ""; }).join(" · ");
+  }
+
+  // ================================================================= Home
+  async function showHome() {
+    showView("home");
+    var page = $("page");
+    page.innerHTML = '<div class="page"><h1>' + esc((CFG.companyName || "") + " Trackers") + '</h1><p class="sub">Hello' + (me.name ? " " + esc(me.name.split(" ")[0]) : "") + '. Here\'s where everything stands.</p><div class="hgrid" id="hCards"><p class="hint">Loading…</p></div>' +
+      '<h2>Recent changes</h2><div class="panel"><table class="plain" id="hRecent"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div></div>';
+    var all;
+    try { all = await loadAll(); } catch (e) { fail(e); return; }
+    if (view !== "home") return;
+    $("hCards").innerHTML = sections.map(function (s) {
+      var rs = all.records.filter(function (r) { return r.section_id === s.id; });
+      var rl = all.rules.filter(function (r) { return r.section_id === s.id; });
+      var act = rs.filter(function (r) { return !C.isIgnored(r, rl); });
+      var hasSteps = C.stepIds(s).length > 0, hasWarn = warnCols(s).length > 0;
+      var n = function (k) { return act.filter(function (r) { return specialMatchIn(s, r, k); }).length; };
+      var dups = C.findDuplicates(s, act).length;
+      var nounS = (s.settings && s.settings.noun) || (s.import_preset === "rtr_10ninety" ? "tenants" : s.import_preset === "ins_10ninety" ? "properties" : "rows");
+      function stat(kind, val, label, cls) { return '<button class="hstat ' + cls + '" data-s="' + esc(s.id) + '" data-k="' + kind + '"' + (val ? "" : " disabled") + "><b>" + val + "</b>" + label + "</button>"; }
+      return '<div class="hcard"><div class="top" data-s="' + esc(s.id) + '" data-k="">' + (s.icon ? '<img src="assets/' + esc(s.icon) + '" alt="">' : tileHTML(s)) +
+        "<div><b>" + esc(s.name) + '</b><div class="hint">' + act.length + " active " + esc(nounS) + (rs.length - act.length ? " · " + (rs.length - act.length) + " ignored" : "") + "</div></div></div>" +
+        '<div class="hstats">' +
+        (hasSteps ? stat("outstanding", n("outstanding"), "in progress", "warn") + stat("complete", n("complete"), "complete", "good") + stat("issues", n("issues"), "No / issue", "bad") : "") +
+        (hasWarn ? stat("expired", n("expired"), "expired", "bad") + stat("soon", n("soon"), "expiring in 30 days", "warn") : "") +
+        stat("dupes", dups, "possible duplicates", "warn") + "</div></div>";
+    }).join("") || '<p class="hint">No sections yet.</p>';
+    $("hCards").onclick = function (e) {
+      var b = e.target.closest("[data-s]"); if (!b || b.disabled) return;
+      var k = b.getAttribute("data-k");
+      openSection(b.getAttribute("data-s")).then(function () {
+        if (k === "dupes") { $("dupBtn").click(); return; }
+        if (k) { F.special = k; render(); renderChip(); }
+      });
+    };
+    var h = await sb.from("record_history").select("*").order("changed_at", { ascending: false }).limit(12);
+    if (view !== "home") return;
+    var recIdx = {}; all.records.forEach(function (r) { recIdx[r.id] = r; });
+    $("hRecent").innerHTML = h.error ? "<tbody><tr><td>" + esc(friendlyError(h.error)) + "</td></tr></tbody>" :
+      "<thead><tr><th>When</th><th>Who</th><th>Section</th><th>What</th></tr></thead><tbody>" + (h.data.length ? h.data.map(function (x) { return auditRow(x, recIdx); }).join("") :
+      '<tr><td colspan="4" class="hint">Nothing yet.</td></tr>') + "</tbody>";
+  }
+
+  // ================================================================= Audit trail
+  function histValue(v) {
+    if (v == null) return "blank";
+    if (typeof v === "object") return v.v === "na" ? "N/A" : v.v === "no" ? "No / issue" : v.v === true ? "ticked" + (v.d ? " " + C.showDate(v.d) : "") : "not done";
+    if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return C.showDate(v);
+    return "'" + String(v).slice(0, 80) + "'";
+  }
+  function auditWhat(x, recIdx) {
+    var sec = sectById(x.section_id);
+    var cl = function (k) { var c = sec && C.columnsOf(sec).filter(function (y) { return y.id === k; })[0]; return c ? c.label : k; };
+    var kind = x.kind || "records";
+    if (kind === "records") {
+      var name = recIdx[x.record_id] ? recLabel(sec, recIdx[x.record_id]) : String(x.label || "").replace(/\|\|\|/g, " · ");
+      if (x.action === "added") return "Added <b>" + esc(name) + "</b>";
+      if (x.action === "deleted") return "Deleted <b>" + esc(name) + "</b>";
+      return "<b>" + esc(name) + "</b>: " + Object.keys(x.changes || {}).map(function (k) {
+        var ch = x.changes[k];
+        if (k === "ignored") return ch.to ? "ignored" : "stopped ignoring";
+        return esc(cl(k)) + " " + esc(histValue(ch.from)) + " → " + esc(histValue(ch.to));
+      }).join("; ");
+    }
+    var what = { sections: "Section", ignore_rules: "Ignore rule", staff: "Staff member", comments: "Comment" }[kind] || kind;
+    if (kind === "comments") {
+      var on = recIdx[x.record_id] ? " on <b>" + esc(recLabel(sec, recIdx[x.record_id])) + "</b>" : "";
+      return (x.action === "added" ? "Comment added" : "Comment deleted") + on + ': "' + esc(x.label || "") + '"';
+    }
+    var detail = x.action === "changed" ? ": " + Object.keys(x.changes || {}).filter(function (k) { return k !== "columns"; }).map(function (k) { return esc(k.replace(/_/g, " ")); }).join(", ") +
+      ((x.changes || {}).columns ? (Object.keys(x.changes).length > 1 ? ", " : "") + "columns" : "") : "";
+    return what + " " + x.action + " <b>" + esc(x.label || "") + "</b>" + detail;
+  }
+  function auditRow(x, recIdx) {
+    var sec = sectById(x.section_id);
+    return "<tr><td style=\"white-space:nowrap\">" + esc(nowStampFrom(x.changed_at)) + "</td><td>" + esc(x.changed_by || "system") + "</td><td>" + esc(sec ? sec.name : x.kind === "staff" ? "Settings" : "") + "</td><td>" + auditWhat(x, recIdx) + "</td></tr>";
+  }
+  async function showAudit() {
+    showView("audit");
+    var page = $("page");
+    page.innerHTML = '<div class="page"><h1>Audit trail</h1><p class="sub">Every change, by whom and when, across all sections.</p>' +
+      '<div class="filters"><label>Section<select id="auSec"><option value="">All</option>' + sections.map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.name) + "</option>"; }).join("") +
+      '<option value="_admin">Settings, staff &amp; rules</option></select></label><label>Person<select id="auWho"><option value="">Everyone</option></select></label>' +
+      '<label>From<input type="date" id="auFrom"></label><label>To<input type="date" id="auTo"></label><label style="flex:1 1 200px">Search<input type="search" id="auQ" placeholder="Name, address, step…"></label>' +
+      '<button class="btn" id="auExport">Export to Excel</button></div><div class="panel"><table class="plain"><thead><tr><th>When</th><th>Who</th><th>Section</th><th>What changed</th></tr></thead><tbody id="auBody"><tr><td colspan="4" class="hint">Loading…</td></tr></tbody></table></div>' +
+      '<div style="margin-top:10px;display:flex;gap:10px;align-items:center"><button class="btn" id="auMore">Load older</button><span class="hint" id="auCount"></span></div></div>';
+    var rows = [], recIdx = {}, from = 0;
+    try { (await loadAll()).records.forEach(function (r) { recIdx[r.id] = r; }); } catch (e) { /* labels fall back to stored names */ }
+    async function more() {
+      var q = sb.from("record_history").select("*").order("changed_at", { ascending: false });
+      var r = await q.range(from, from + 499);
+      if (r.error) return fail(r.error);
+      rows = rows.concat(r.data || []); from += 500;
+      $("auMore").classList.toggle("hidden", (r.data || []).length < 500);
+      var people = {}; rows.forEach(function (x) { if (x.changed_by) people[x.changed_by] = 1; });
+      var who = $("auWho"), keep = who.value;
+      who.innerHTML = '<option value="">Everyone</option>' + Object.keys(people).sort().map(function (p) { return '<option>' + esc(p) + "</option>"; }).join("");
+      who.value = keep;
+      draw();
+    }
+    function filtered() {
+      var s = $("auSec").value, w = $("auWho").value, f = $("auFrom").value, t = $("auTo").value, q = C.norm($("auQ").value);
+      return rows.filter(function (x) {
+        if (s === "_admin" && x.kind === "records") return false;
+        if (s && s !== "_admin" && x.section_id !== s) return false;
+        if (w && x.changed_by !== w) return false;
+        var day = (x.changed_at || "").slice(0, 10);
+        if (f && day < f) return false;
+        if (t && day > t) return false;
+        if (q && C.norm(auditWhat(x, recIdx).replace(/<[^>]+>/g, "")).indexOf(q) < 0) return false;
+        return true;
+      });
+    }
+    function draw() {
+      var list = filtered();
+      $("auBody").innerHTML = list.length ? list.map(function (x) { return auditRow(x, recIdx); }).join("") : '<tr><td colspan="4" class="hint">Nothing matches.</td></tr>';
+      $("auCount").textContent = "Showing " + list.length + " of " + rows.length + " loaded changes";
+    }
+    ["auSec", "auWho", "auFrom", "auTo"].forEach(function (id) { $(id).addEventListener("change", draw); });
+    $("auQ").addEventListener("input", draw);
+    $("auMore").onclick = more;
+    $("auExport").onclick = function () {
+      var aoa = [["When", "Who", "Section", "What changed"]].concat(filtered().map(function (x) {
+        var sec = sectById(x.section_id);
+        return [nowStampFrom(x.changed_at), x.changed_by || "system", sec ? sec.name : "", auditWhat(x, recIdx).replace(/<[^>]+>/g, "").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")];
+      }));
+      var ws = XLSX.utils.aoa_to_sheet(aoa); ws["!cols"] = [{ wch: 17 }, { wch: 28 }, { wch: 20 }, { wch: 90 }];
+      var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Audit trail");
+      XLSX.writeFile(wb, "Audit trail " + C.todayISO() + ".xlsx");
+    };
+    more();
+  }
+
+  // ================================================================= Settings (admins)
+  async function showSettings() {
+    if (!me.is_admin) return showHome();
+    showView("settings");
+    $("page").innerHTML = '<div class="page"><h1>Settings</h1><p class="sub">Only admins can see this page.</p>' +
+      '<h2>Staff</h2><p class="note">Only people on this list can see the trackers. Admins can also change columns, sections, rules and these settings.</p>' +
+      '<div class="panel"><table class="plain"><thead><tr><th>Email</th><th>Name</th><th>Admin</th><th></th></tr></thead><tbody id="stBody"><tr><td colspan="4" class="hint">Loading…</td></tr></tbody></table></div>' +
+      '<div class="filters" style="margin-top:10px"><label style="flex:1 1 220px">Email<input type="email" id="stEmail" placeholder="name@grovewell.co.uk"></label><label style="flex:1 1 160px">Name<input type="text" id="stName"></label>' +
+      '<label class="chk" style="flex-direction:row;align-self:center"><input type="checkbox" id="stAdmin"> Admin</label><button class="btn primary" id="stAdd">Add and send invite</button></div><div class="hint" id="stMsg"></div>' +
+      '<h2>Sections</h2><div class="panel"><table class="plain"><thead><tr><th>Order</th><th>Section</th><th>Rows</th><th></th></tr></thead><tbody id="scBody"></tbody></table></div>' +
+      '<div style="margin-top:10px"><button class="btn" id="scNew">+ New section</button></div>' +
+      '<h2>Backups</h2><p class="note">A full copy of everything is taken automatically every night (the last 30 are kept). You can also take one now and download it. Keep downloaded backups somewhere safe, such as OneDrive.</p>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="bkNow">Back up now and download</button><button class="btn" id="bkXls">Download everything as Excel</button></div>' +
+      '<div class="panel" style="margin-top:10px"><table class="plain"><thead><tr><th>Taken</th><th>Type</th><th>By</th><th>Rows</th><th></th></tr></thead><tbody id="bkBody"><tr><td colspan="5" class="hint">Loading…</td></tr></tbody></table></div></div>';
+    loadStaff(); drawSections(); loadBackups();
+
+    async function loadStaff() {
+      var r = await sb.from("staff").select("*").order("email");
+      if (r.error) { $("stBody").innerHTML = '<tr><td colspan="4">' + esc(friendlyError(r.error)) + "</td></tr>"; return; }
+      $("stBody").innerHTML = r.data.map(function (s) {
+        var self = s.email === me.email;
+        return '<tr data-e="' + esc(s.email) + '"><td>' + esc(s.email) + (self ? ' <span class="hint">(you)</span>' : "") + '</td><td><input type="text" data-f="name" value="' + esc(s.name || "") + '"></td>' +
+          '<td><input type="checkbox" data-f="admin"' + (s.is_admin ? " checked" : "") + (self ? " disabled" : "") + '></td><td style="white-space:nowrap"><button class="btn small" data-f="invite">Resend invite</button> ' +
+          (self ? "" : '<button class="btn small danger" data-f="remove">Remove</button>') + "</td></tr>";
+      }).join("");
+    }
+    $("stBody").addEventListener("change", async function (e) {
+      var tr = e.target.closest("[data-e]"); if (!tr) return;
+      var email = tr.getAttribute("data-e"), f = e.target.getAttribute("data-f");
+      var patch = f === "admin" ? { is_admin: e.target.checked } : { name: e.target.value.trim() || null };
+      var r = await sb.from("staff").update(patch).eq("email", email);
+      if (r.error) fail(r.error); else savedNow();
+    });
+    $("stBody").addEventListener("click", function (e) {
+      var b = e.target.closest("button[data-f]"); if (!b) return;
+      var tr = b.closest("[data-e]"), email = tr.getAttribute("data-e");
+      if (b.getAttribute("data-f") === "invite") { invite(email, tr.querySelector('[data-f="name"]').value, tr.querySelector('[data-f="admin"]').checked); return; }
+      confirmBox("Remove " + email + "?", "They won't be able to see the trackers any more. Their past changes stay in the audit trail.", "Remove", async function () {
+        var r = await sb.from("staff").delete().eq("email", email);
+        if (r.error) return fail(r.error);
+        loadStaff(); toast(email + " removed");
+      });
+    });
+    async function invite(email, name, isAdmin) {
+      $("stMsg").textContent = "Sending…";
+      var res = null;
+      try { res = await sb.functions.invoke("invite-staff", { body: { email: email, name: name, is_admin: isAdmin, redirectTo: location.origin + location.pathname } }); }
+      catch (e) { res = { error: e }; }
+      if (res && !res.error && res.data && res.data.ok) { $("stMsg").textContent = res.data.message; loadStaff(); return; }
+      var msg = res && res.data && res.data.error;
+      if (!msg && res && res.error && res.error.context && res.error.context.json) { try { msg = (await res.error.context.json()).error; } catch (x) { /* ignore */ } }
+      // The invite function isn't set up: still add them to the list, and explain the invite step.
+      var up = await sb.from("staff").upsert({ email: email, name: name || null, is_admin: isAdmin }, { onConflict: "email" });
+      loadStaff();
+      $("stMsg").innerHTML = up.error ? esc(friendlyError(up.error)) : esc(msg || "Added to the staff list.") +
+        " To email them an invite, open Supabase → Authentication → Users → Add user → Send invitation.";
+    }
+    $("stAdd").onclick = function () {
+      var email = $("stEmail").value.trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { $("stMsg").textContent = "Type their email address first."; return; }
+      invite(email, $("stName").value.trim(), $("stAdmin").checked);
+      $("stEmail").value = ""; $("stName").value = ""; $("stAdmin").checked = false;
+    };
+
+    async function drawSections() {
+      var counts = {};
+      var r = await sb.from("records").select("section_id");
+      if (!r.error) r.data.forEach(function (x) { counts[x.section_id] = (counts[x.section_id] || 0) + 1; });
+      $("scBody").innerHTML = sections.map(function (s, i) {
+        return '<tr data-s="' + esc(s.id) + '"><td style="white-space:nowrap"><button class="btn small" data-f="up"' + (i ? "" : " disabled") + '>↑</button> <button class="btn small" data-f="down"' + (i < sections.length - 1 ? "" : " disabled") + ">↓</button></td>" +
+          '<td><span style="display:inline-flex;gap:8px;align-items:center">' + tileHTML(s) + esc(s.name) + "</span></td><td>" + (counts[s.id] || 0) + '</td><td style="white-space:nowrap"><button class="btn small" data-f="edit">Columns and settings</button> <button class="btn small danger" data-f="del">Delete…</button></td></tr>';
+      }).join("");
+    }
+    $("scBody").addEventListener("click", async function (e) {
+      var b = e.target.closest("button[data-f]"); if (!b) return;
+      var id = b.closest("[data-s]").getAttribute("data-s"), f = b.getAttribute("data-f");
+      if (f === "edit") { await openSection(id); manageColumns(); return; }
+      if (f === "del") { deleteSection(sectById(id)); return; }
+      var i = sections.findIndex(function (s) { return s.id === id; }), j = f === "up" ? i - 1 : i + 1;
+      if (j < 0 || j >= sections.length) return;
+      var a = sections[i], c = sections[j];
+      var r1 = await sb.from("sections").update({ position: j + 1 }).eq("id", a.id);
+      var r2 = await sb.from("sections").update({ position: i + 1 }).eq("id", c.id);
+      if (r1.error || r2.error) return fail(r1.error || r2.error);
+      await loadSections(); drawSections(); savedNow();
+    });
+    $("scNew").onclick = function () { $("newSectBtn").click(); };
+
+    async function loadBackups() {
+      var r = await sb.from("backups").select("id,taken_at,kind,taken_by,row_count").order("taken_at", { ascending: false }).limit(40);
+      if (r.error) { $("bkBody").innerHTML = '<tr><td colspan="5" class="hint">Backups aren\'t set up yet (run the upgrade in Supabase). "Download everything as Excel" still works.</td></tr>'; return; }
+      $("bkBody").innerHTML = r.data.length ? r.data.map(function (b) {
+        return "<tr><td>" + esc(nowStampFrom(b.taken_at)) + "</td><td>" + (b.kind === "nightly" ? "Automatic" : "Manual") + "</td><td>" + esc(b.taken_by || "automatic") + "</td><td>" + (b.row_count || 0) +
+          '</td><td><button class="btn small" data-b="' + b.id + '">Download</button></td></tr>';
+      }).join("") : '<tr><td colspan="5" class="hint">No backups yet. The first automatic one runs tonight.</td></tr>';
+    }
+    async function downloadBackup(id) {
+      var r = await sb.from("backups").select("data,taken_at").eq("id", id).single();
+      if (r.error) return fail(r.error);
+      var blob = new Blob([JSON.stringify(r.data.data, null, 1)], { type: "application/json" });
+      var a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+      a.download = "Grovewell Trackers backup " + String(r.data.taken_at).slice(0, 16).replace("T", " ").replace(":", "-") + ".json";
+      document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }
+    $("bkBody").addEventListener("click", function (e) { var b = e.target.closest("[data-b]"); if (b) downloadBackup(b.getAttribute("data-b")); });
+    $("bkNow").onclick = async function () {
+      this.disabled = true;
+      var r = await sb.rpc("backup_now");
+      this.disabled = false;
+      if (r.error) return fail(r.error);
+      await loadBackups(); downloadBackup(r.data); toast("Backup taken");
+    };
+    $("bkXls").onclick = async function () {
+      var all;
+      try { all = await loadAll(); } catch (e) { return fail(e); }
+      var wb = XLSX.utils.book_new();
+      sections.forEach(function (s) {
+        var cs = C.columnsOf(s), head = [];
+        cs.forEach(function (c) { if (c.kind === "step") head.push(c.label, c.label + " date"); else head.push(c.label); });
+        head.push("Ignored");
+        var rl = all.rules.filter(function (r) { return r.section_id === s.id; });
+        var aoa = [head].concat(all.records.filter(function (r) { return r.section_id === s.id; }).map(function (r) {
+          var row = [];
+          cs.forEach(function (c) {
+            if (c.kind === "step") { var st = r.steps[c.id]; row.push(st ? (st.v === "na" ? "N/A" : st.v === "no" ? "No" : "Yes") : "", st && st.d ? C.showDate(st.d) : ""); }
+            else row.push(c.kind === "date" ? C.showDate(r.fields[c.id]) : (r.fields[c.id] || ""));
+          });
+          row.push(C.isIgnored(r, rl) ? "Yes" : "");
+          return row;
+        }));
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), s.name.slice(0, 31));
+      });
+      XLSX.writeFile(wb, "Grovewell Trackers " + C.todayISO() + ".xlsx");
+    };
+  }
 
   window.__app = { render: function () { render(); }, state: function () { return { cur: cur, records: records, rules: rules, prefs: prefs, F: F }; } };
   boot().catch(function (e) { console.error(e); authView("login", friendlyError(e), true); });

@@ -75,6 +75,37 @@ label.chk{display:inline-flex;gap:6px;align-items:center;cursor:pointer;white-sp
 .sn.waiting b{color:#b54708}.sn.no b{color:#b42318}.sn.done b{color:#1f6b3d}
 .sn.sel{background:#dbe6fb;outline:2px solid var(--accent)}
 #stepChip{display:flex;gap:8px;align-items:center;font-size:13px;background:#dbe6fb;border-radius:8px;padding:4px 6px 4px 10px}
+.view{display:flex;flex-direction:column;flex:1;min-height:0}
+#pageView{overflow:auto;background:var(--bg)}
+.page{padding:22px max(4vw,16px) 40px;max-width:1300px}
+.page h1{font-size:28px;margin:0 0 4px;letter-spacing:-.01em}
+.page h2{font-size:18px;margin:26px 0 10px}
+.page .sub{color:var(--muted);margin:0 0 16px}
+.hgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.hcard{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.hcard .top{display:flex;gap:12px;align-items:center;cursor:pointer}
+.hcard .top img,.hcard .top .tile{width:40px;height:40px;border-radius:8px}
+.hcard .top b{font-size:17px}
+.hstats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.hstat{border:1px solid var(--line2);background:#f8fafc;border-radius:9px;padding:6px 9px;text-align:left;font-size:12px;color:var(--muted)}
+.hstat b{display:block;font-size:20px;color:var(--ink)}
+.hstat:hover:not([disabled]){border-color:var(--accent)}.hstat[disabled]{cursor:default;opacity:.55}
+.hstat.bad b{color:#b42318}.hstat.warn b{color:#b54708}.hstat.good b{color:#1f6b3d}
+.panel{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:auto}
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px}
+.filters label{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--muted)}
+.tile.navico{border:0;background:none;color:#cfd8e6}
+#bulkBar{flex-basis:100%;display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#fff7e6;border:1px solid #f5d48a;border-radius:9px;padding:6px 10px;font-size:13px}
+#bulkBar.hidden{display:none}
+.cmt{display:inline-flex;align-items:center;gap:2px;border:0;background:none;color:var(--accent);font-size:11px;font-weight:700;padding:0 2px;cursor:pointer}
+.grid td.menu .selbox{width:15px;height:15px;vertical-align:-3px;margin:0 2px;cursor:pointer}
+.thread{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
+.thread .c{border:1px solid var(--line2);border-radius:10px;padding:8px 10px;background:#f8fafc}
+.thread .c .h{font-size:12px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}
+.thread .c .b{white-space:pre-wrap;margin-top:3px}
+.dup{border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px}
+.dup .rows{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin:6px 0}
+.dup .rows div{background:#f8fafc;border-radius:8px;padding:6px 8px;font-size:13px}
 #gridwrap{flex:1;overflow:auto;background:var(--surface);position:relative}
 #status{display:flex;justify-content:space-between;gap:10px;padding:6px 18px;font-size:12px;color:var(--muted);background:var(--bg);border-top:1px solid var(--line)}
 
@@ -93,7 +124,7 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed}
 .grid td.key{font-weight:600}
 .grid .sticky{position:sticky;left:0;z-index:2}
 .grid th.sticky{z-index:5}
-.grid td.menu,.grid th.menu{width:34px;padding:4px;text-align:center;text-overflow:clip}
+.grid td.menu,.grid th.menu{width:64px;padding:4px 2px;text-align:left;text-overflow:clip;white-space:nowrap}
 .rowmenu{border:0;background:none;border-radius:5px;width:26px;height:26px;color:var(--muted);font-weight:700}
 .rowmenu:hover{background:rgba(0,0,0,.07)}
 .badge{display:inline-block;font-size:10px;font-weight:700;color:#fff;background:var(--new);border-radius:4px;padding:1px 5px;margin-right:6px;vertical-align:1px}
@@ -179,13 +210,17 @@ table.plain th{background:#f6f8fb;position:sticky;top:0}
 <div id="app" class="hidden">
   <nav id="side">
     <div class="brand" id="brand">Grovewell Trackers</div>
+    <button class="sect" id="navHome"><span class="tile navico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg></span><span>Home</span></button>
     <div id="sectList"></div>
     <button class="sect hidden" id="newSectBtn"><span class="tile" style="border-color:#5d6b80;color:#cfd8e6">+</span><span>New section</span></button>
+    <button class="sect" id="navAudit"><span class="tile navico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span>Audit trail</span></button>
+    <button class="sect hidden" id="navSettings"><span class="tile navico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span><span>Settings</span></button>
     <div class="grow"></div>
     <div class="me" id="meBox"></div>
     <button class="btn dark small" id="signOutBtn">Sign out</button>
   </nav>
   <main id="main">
+   <div id="secView" class="view">
     <div class="bar">
       <span id="barLogo"></span>
       <div><h2 id="sectTitle">Loading…</h2><div class="sub" id="sectSub"></div></div>
@@ -212,12 +247,16 @@ table.plain th{background:#f6f8fb;position:sticky;top:0}
           <button class="btn small" id="foldAll">Fold all</button><button class="btn small" id="unfoldAll">Unfold all</button>
         </div></div>
       <div class="f"><span>&nbsp;</span><button class="btn small hidden" id="sumBtn">Summary ▸</button></div>
+      <div class="f"><span>&nbsp;</span><button class="btn small hidden" id="dupBtn">Possible duplicates</button></div>
       <div class="legend" id="legend"></div>
       <div id="stepChip" class="hidden"></div>
+      <div id="bulkBar" class="hidden"></div>
     </div>
     <div id="summary" class="hidden"></div>
     <div id="gridwrap"><table class="grid" id="grid"></table></div>
-    <div id="status"><span id="shown"></span><span id="saved"></span></div>
+    <div id="status"><span id="shown"></span><span style="display:flex;gap:10px;align-items:center"><button class="btn small hidden" id="undoBtn" title="Ctrl+Z">Undo</button><span id="saved"></span></span></div>
+   </div>
+   <div id="pageView" class="view hidden"><div id="page"></div></div>
   </main>
 </div>
 

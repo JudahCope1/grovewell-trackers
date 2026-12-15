@@ -222,6 +222,10 @@ table.plain th{background:#f6f8fb;position:sticky;top:0}
   #grid.tight .step .dt{display:none}
   #grid.tight .step{justify-content:center}
   tr.grp .alldone{margin-left:10px;color:#1f6b3d;font-size:12px;font-weight:600}
+  .renewbar{background:#eef6ff;border:1px solid #bcd6f5;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:13px}
+  .badge.renew{background:#e3efff;color:#1f4f9a}
+  .startbar{background:#f3f7ef;border:1px solid #cfe3c4;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:13px}
+  .startbar select{margin:0 6px}
   mark.hl{background:#ffe066;color:inherit;border-radius:2px;padding:0 1px}
   #matchIn{color:#5b6472;margin-left:10px}
 </style>
@@ -289,7 +293,7 @@ table.plain th{background:#f6f8fb;position:sticky;top:0}
       <label class="f"><span>View</span>
         <select id="fView"><option value="active">Active</option><option value="ignored">Ignored</option><option value="all">All</option></select></label>
       <label class="f"><span>Progress</span>
-        <select id="fProg"><option value="all">All</option><option value="open">Not completed</option><option value="0">Nothing done</option><option value="mid">In progress</option><option value="4">Complete</option></select></label>
+        <select id="fProg"><option value="all">All</option><option value="open">Not completed</option><option value="0">Nothing done</option><option value="mid">In progress</option><option value="4">Complete</option><option value="exp">Expired - needs renewing</option></select></label>
       <label class="f"><span>Imported on</span><select id="fBatch"></select></label>
       <label class="f search"><span>Search</span><input id="fSearch" type="search" placeholder="Name, address, email, notes…"></label>
       <label class="f"><span>Search in</span><select id="fSearchIn" title="Which column the search looks in"></select></label>

@@ -90,6 +90,35 @@
 
   // Pink (nothing done) -> green (confirmed / everything done)
   var PROGRESS_COLORS = ["#fde2e4", "#fde8d7", "#fdf3cf", "#eaf4d8", "#dbf0e3"];
+  var EXPIRED_COLOR = "#f6c6c9";
+  // ---- Renewals: a finished row that comes round again starts a new round.
+  // The old round (ticks, dates, expiry) is kept in meta.rounds; notes and details stay.
+  function lastStepDate(rec) {
+    var d = ""; Object.keys(rec.steps || {}).forEach(function (k) { var s = rec.steps[k]; if (s && s.d && s.d > d) d = s.d; });
+    return d;
+  }
+  function isFinished(section, rec) { return progressBand(section, rec) === 4; }
+  // Due again = finished, and either its expiry has passed or it was finished more than 90 days ago.
+  function dueAgain(section, rec, today) {
+    if (!isFinished(section, rec)) return false;
+    today = today || todayISO();
+    if (isExpired(section, rec, today)) return true;
+    var last = lastStepDate(rec);
+    if (!last) return true;
+    return (new Date(today + "T00:00:00") - new Date(last + "T00:00:00")) / 86400000 > 90;
+  }
+  function renewalPatch(section, rec, nowIso, why) {
+    var meta = JSON.parse(JSON.stringify(rec.meta || {}));
+    var exp = {}; expiryCols(section).forEach(function (c) { if ((rec.fields || {})[c.id]) exp[c.id] = rec.fields[c.id]; });
+    meta.rounds = (Array.isArray(meta.rounds) ? meta.rounds : []).concat([{ ended: nowIso.slice(0, 10), why: why || "", steps: rec.steps || {}, expiry: exp }]);
+    meta.renewal = meta.rounds.length + 1;
+    return { steps: {}, meta: meta, is_new: true };
+  }   // was complete, but its expiry date has passed - needs renewing
+  function expiryCols(section) { return columnsOf(section).filter(function (c) { return c.kind === "date" && (c.warn || c.id === "expiry"); }); }
+  function isExpired(section, rec, today) {
+    today = today || todayISO();
+    return expiryCols(section).some(function (c) { var v = (rec.fields || {})[c.id]; return /^\d{4}-\d{2}-\d{2}$/.test(v || "") && v < today; });
+  }
   // Steps that count towards progress: not "chasers" (follow-ups, escalation), and - when a
   // list of the columns a person can see is given - only those, so hidden columns don't change the colour.
   function progressIds(section, onlyIds) {
@@ -841,7 +870,7 @@
   var Core = {
     norm: norm, cellText: cellText, parseDate: parseDate, showDate: showDate, todayISO: todayISO,
     columnsOf: columnsOf, stepIds: stepIds, makeKey: makeKey, slugId: slugId,
-    stepValue: stepValue, nextStepState: nextStepState, isDone: isDone, stepSummary: stepSummary, PROGRESS_COLORS: PROGRESS_COLORS, progressBand: progressBand, progressIds: progressIds,
+    stepValue: stepValue, nextStepState: nextStepState, isDone: isDone, stepSummary: stepSummary, PROGRESS_COLORS: PROGRESS_COLORS, EXPIRED_COLOR: EXPIRED_COLOR, isExpired: isExpired, dueAgain: dueAgain, renewalPatch: renewalPatch, lastStepDate: lastStepDate, progressBand: progressBand, progressIds: progressIds,
     ruleMatches: ruleMatches, matchingRules: matchingRules, isIgnored: isIgnored,
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,

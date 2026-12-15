@@ -425,7 +425,10 @@
     $("groupLabel").textContent = cur.import_preset === "ins_10ninety" ? "Group by landlord" : gcol ? "Group by " + gcol.label : "";
     var conf = cur.confirmed_col && colById(cur.confirmed_col);
     var names = ["Nothing done", "Started", "About halfway", "Most steps done", conf ? conf.label : "Complete"];
-    $("legend").innerHTML = hasSteps ? C.PROGRESS_COLORS.map(function (c, i) { return "<span><i style=\"background:" + c + '"></i>' + esc(names[i]) + "</span>"; }).join("") : "";
+    $("legend").innerHTML = hasSteps ? C.PROGRESS_COLORS.map(function (c, i) { return "<span><i style=\"background:" + c + '"></i>' + esc(names[i]) + "</span>"; }).join("") +
+      (warnCols(cur).length ? '<span><i style="background:' + C.EXPIRED_COLOR + '"></i>Done, but expired - needs renewing</span>' : "") : "";
+    var expOpt = $("fProg").querySelector('option[value="exp"]');
+    if (expOpt) expOpt.hidden = !warnCols(cur).length;
   }
   function nowStampFrom(iso) {
     var d = new Date(iso); if (isNaN(d)) return "";
@@ -453,7 +456,8 @@
   $("fDoneLast").addEventListener("change", function () { prefs.doneLast = this.checked; savePrefs(); render(); });
   function doneLast() { return prefs.doneLast !== false && C.stepIds(cur).length > 0; }
   function visStepIds() { return cols().filter(function (c) { return c.kind === "step" && isShown(c); }).map(function (c) { return c.id; }); }
-  function bandOf(r) { return C.progressBand(cur, r, visStepIds()); }
+  // 5 = was complete, but the expiry date has passed (needs renewing) - shown in red and moved up.
+  function bandOf(r) { var b = C.progressBand(cur, r, visStepIds()); return b === 4 && C.isExpired(cur, r) ? 5 : b; }
   function isComplete(r) { return bandOf(r) === 4; }
   function allComplete(rows) { return rows.length > 0 && rows.every(isComplete); }
   $("fGroup").addEventListener("change", function () { prefs.group = this.checked; savePrefs(); render(); });
@@ -493,8 +497,9 @@
         var b = bandOf(r);
         if (F.prog === "0" && b !== 0) return false;
         if (F.prog === "4" && b !== 4) return false;
+        if (F.prog === "exp" && b !== 5) return false;
         if (F.prog === "open" && b === 4) return false;
-        if (F.prog === "mid" && (b === 0 || b === 4)) return false;
+        if (F.prog === "mid" && (b === 0 || b === 4 || b === 5)) return false;
       }
       if (words.length) {
         var hay = C.norm(searchKeys().map(function (k) { return searchVal(r, k); }).join(" "));
@@ -535,15 +540,22 @@
       var s = r.steps && r.steps[c.id];
       return s ? (s.v === true ? "2" + (s.d || "") : "1") : "0";
     }
-    return (r.fields && r.fields[c.id]) || "";
+    var v = (r.fields && r.fields[c.id]) || "";
+    return c.kind === "date" ? v : sortText(v);
   }
+  // Alphabetical order ignores titles: "Mr John Smith", "Mrs & Mr Ann Lee" sort under J and A.
+  var TITLE_RE = /^(?:(?:mr|mrs|ms|miss|mx|dr|prof|rev|sir|lady|master|messrs)\.?(?:\s*(?:&|and|\/)\s*)?\s+)+/i;
+  function sortText(v) { return String(v || "").trim().replace(TITLE_RE, "").trim() || String(v || "").trim(); }
   function sortRecords(list) {
     var c = prefs.sort && colById(prefs.sort.col);
     if (!c) c = cols().filter(function (x) { return x.kind === "key"; })[0] || cols()[0];
     var dir = prefs.sort && prefs.sort.desc ? -1 : 1, dl = doneLast();
     return list.slice().sort(function (a, b) {
       if (prefs.newTop && a.is_new !== b.is_new) return a.is_new ? -1 : 1;
-      if (dl) { var ca = isComplete(a), cb = isComplete(b); if (ca !== cb) return ca ? 1 : -1; }
+      if (dl) {
+        var ea = bandOf(a) === 5, eb = bandOf(b) === 5; if (ea !== eb) return ea ? -1 : 1;   // expired after completion: top
+        var ca = isComplete(a), cb = isComplete(b); if (ca !== cb) return ca ? 1 : -1;
+      }
       var va = sortValue(a, c), vb = sortValue(b, c);
       if (!va && vb) return 1;      // blanks last
       if (va && !vb) return -1;
@@ -603,14 +615,14 @@
         return { key: g + "|" + k, label: label, rows: subs[k] };
       }).sort(function (a, b) {
         if (doneLast()) { var x = allComplete(a.rows), y = allComplete(b.rows); if (x !== y) return x ? 1 : -1; }
-        return collator.compare(a.label, b.label);
+        return collator.compare(sortText(a.label), sortText(b.label));
       });
       var title = main || (subList[0] ? subList[0].label : "(no landlord details)");
       return { key: g, label: title, extra: others.length ? "also " + others.join(", ") : "", noEmail: !main, subs: subList, rows: rs };
     }).sort(function (a, b) {
       if (a.noEmail !== b.noEmail) return a.noEmail ? 1 : -1;
       if (doneLast()) { var x = allComplete(a.rows), y = allComplete(b.rows); if (x !== y) return x ? 1 : -1; }
-      return collator.compare(a.label, b.label);
+      return collator.compare(sortText(a.label), sortText(b.label));
     });
   }
   function simpleGroups(list, colId) {
@@ -619,7 +631,7 @@
     return Object.keys(g).map(function (k) { return { key: "g:" + k, label: g[k].label, extra: "", subs: [], rows: g[k].rows }; })
       .sort(function (a, b) {
         if (doneLast()) { var x = allComplete(a.rows), y = allComplete(b.rows); if (x !== y) return x ? 1 : -1; }
-        return collator.compare(a.label, b.label);
+        return collator.compare(sortText(a.label), sortText(b.label));
       });
   }
 
@@ -680,7 +692,8 @@
     var cls = "txt" + (c.kind === "key" ? " key" : "") + (c.kind === "longtext" ? " long" : "");
     var badge = "";
     if (first) {
-      if (r.is_new) badge += '<span class="badge">NEW</span>';
+      if (r.meta && r.meta.renewal && !Object.keys(r.steps || {}).length) badge += '<span class="badge renew" title="Started again for renewal - previous rounds are in Change history">RENEWAL' + (r.meta.renewal > 2 ? " " + r.meta.renewal : "") + "</span>";
+      else if (r.is_new) badge += '<span class="badge">NEW</span>';
       if (F.view !== "active" && C.isIgnored(r, rules)) badge += '<span class="badge ign">IGNORED</span>';
     }
     if (c.kind === "date") {
@@ -701,7 +714,7 @@
 
   function rowHTML(r, shown) {
     var band = bandOf(r);
-    var bg = band >= 0 ? C.PROGRESS_COLORS[band] : "#fff";
+    var bg = band === 5 ? C.EXPIRED_COLOR : band >= 0 ? C.PROGRESS_COLORS[band] : "#fff";
     var firstText = shown.filter(function (c) { return c.kind !== "step"; })[0];
     var cc = commentCounts[r.id] || 0;
     return '<tr data-id="' + esc(r.id) + '"' + (r.__kept ? ' class="kept" title="Kept on screen after your change - it no longer matches the filter and will go when you change the filter"' : "") + ' style="background:' + bg + '"><td class="menu sticky" style="left:0"><input type="checkbox" class="selbox" data-act="sel"' + (selected[r.id] ? " checked" : "") + ' aria-label="Select row">' +
@@ -1096,6 +1109,7 @@
     items.push(["-"]);
     if (rec.meta && rec.meta.tenninety) items.push(["ten90", "10ninety details"]);
     items.push(["comments", "Comments" + (commentCounts[rec.id] ? " (" + commentCounts[rec.id] + ")" : "")]);
+    if (C.progressBand(cur, rec) === 4) items.push(["renew", "Start renewal (restart the steps)"]);
     items.push(["history", "Change history"]);
     items.push(["copy", "Copy " + keyCols.map(function (c) { return c.label.toLowerCase(); }).join(" + ")]);
     items.push(["-"]);
@@ -1113,6 +1127,7 @@
       else if (m === "unignore") updateRecord(rec, { ignored: false });
       else if (m.indexOf("rule:") === 0) { var c = colById(m.slice(5)); addRule(c.id, "equals", rec.fields[c.id]); }
       else if (m === "history") showHistory(rec);
+      else if (m === "renew") startRenewals([rec]);
       else if (m === "comments") showComments(rec);
       else if (m === "ten90") showTen90(rec);
       else if (m === "copy") copyText(keyCols.map(function (c) { return rec.fields[c.id] || ""; }).join(", "));
@@ -1413,20 +1428,28 @@
     m.q("#hDone").onclick = function () { m.remove(); };
     var r = await sb.from("record_history").select("*").eq("record_id", rec.id).order("changed_at", { ascending: false }).limit(200);
     if (r.error) { m.q(".body").innerHTML = "<p>" + esc(friendlyError(r.error)) + "</p>"; return; }
+    var rounds = (rec.meta && rec.meta.rounds) || [];
+    var roundsHTML = rounds.length ? "<h4>Previous rounds</h4><table class=\"plain\"><thead><tr><th>Round</th><th>Ended</th><th>Steps done then</th><th>Expiry then</th></tr></thead><tbody>" +
+      rounds.map(function (rd, i) {
+        var st = cols().filter(function (c) { return c.kind === "step" && rd.steps && rd.steps[c.id]; }).map(function (c) {
+          var s = rd.steps[c.id]; return esc(c.label) + (s.v === "na" ? " (N/A)" : s.v === "no" ? " (No)" : s.d ? " " + C.showDate(s.d) : ""); }).join("<br>");
+        return "<tr><td>" + (i + 1) + "</td><td>" + esc(C.showDate(rd.ended)) + (rd.why ? '<div class="hint">' + esc(rd.why) + "</div>" : "") + "</td><td>" + (st || "-") + "</td><td>" +
+          Object.keys(rd.expiry || {}).map(function (k) { return esc(C.showDate(rd.expiry[k])); }).join(", ") + "</td></tr>";
+      }).reverse().join("") + "</tbody></table><h4>All changes</h4>" : "";
     function val(v) {
       if (v == null) return "blank";
       if (typeof v === "object") return v.v === "na" ? "N/A" : v.v === "no" ? "No / issue" : v.v === true ? "ticked" + (v.d ? " " + C.showDate(v.d) : "") : "not done";
       if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return C.showDate(v);
       return "'" + v + "'";
     }
-    m.q(".body").innerHTML = r.data.length ? '<table class="plain"><thead><tr><th>When</th><th>Who</th><th>What changed</th></tr></thead><tbody>' + r.data.map(function (h) {
+    m.q(".body").innerHTML = roundsHTML + (r.data.length ? '<table class="plain"><thead><tr><th>When</th><th>Who</th><th>What changed</th></tr></thead><tbody>' + r.data.map(function (h) {
       var what = h.action === "added" ? "Added" : h.action === "deleted" ? "Deleted" : Object.keys(h.changes || {}).map(function (k) {
         var c = colById(k), ch = h.changes[k];
         if (k === "ignored") return ch.to ? "Ignored" : "Stopped ignoring";
         return esc(c ? c.label : k) + ": " + esc(val(ch.from)) + " → " + esc(val(ch.to));
       }).join("<br>");
       return "<tr><td>" + esc(nowStampFrom(h.changed_at)) + "</td><td>" + esc(h.changed_by || "") + "</td><td>" + what + "</td></tr>";
-    }).join("") + "</tbody></table>" : '<p class="hint">No changes recorded yet.</p>';
+    }).join("") + "</tbody></table>" : '<p class="hint">No changes recorded yet.</p>');
   }
   function showTen90(rec) {
     var t = rec.meta.tenninety || {};
@@ -1558,6 +1581,13 @@
     n = {}; items.forEach(function (i) { n[i.status] = (n[i.status] || 0) + 1; });
     var nDiff = items.filter(function (i) { return i.diffs && Object.keys(i.diffs).length; }).length;
     var nAsk = items.filter(function (i) { return i.status === "review" || i.status === "check"; }).length;
+    var nRenew = 0;
+    items.forEach(function (i) {
+      if (i.target && (i.status === "matched" || i.status === "update" || i.status === "differs" || i.status === "same") && C.dueAgain(cur, i.target)) {
+        i.renew = true; nRenew++;
+        i.reason = "Finished last round and due again - the steps will restart (RENEWAL). " + (i.reason || "");
+      }
+    });
     var keyLabel = function (i) {
       if (ins) return i.row.address + (i.row.landlord ? " · " + i.row.landlord : "");
       return cols().filter(function (c) { return c.kind === "key"; }).map(function (c) { return i.fields[c.id] || ""; }).join(" · ");
@@ -1575,6 +1605,10 @@
 
         (nDiff ? '<label class="chk"><input type="checkbox" id="optDiffs"> Also replace the different values in ' + nDiff + ' row' + (nDiff > 1 ? "s" : "") + " with the file's (e.g. a renewed expiry date)</label>" : "") +
         "</div>") +
+      ((n["new"] || 0) && C.progressIds(cur).length ? '<div class="startbar">New ' + esc(noun()) + ' start as: <select id="optStart"><option value="">Nothing done (to work through)</option>' +
+        '<option value="done">Already complete / valid (e.g. a full portfolio list)</option></select> <span class="hint">Choose "Already complete" when importing everything you have, so only future alerts come up as renewals.</span></div>' : "") +
+      (nRenew ? '<div class="renewbar"><label class="chk"><input type="checkbox" id="optRenew" checked> <b>' + nRenew + " finished " + esc(nRenew === 1 ? noun().replace(/ies$/, "y").replace(/s$/, "") : noun()) +
+        (nRenew === 1 ? " is" : " are") + " due again</b> - restart the steps for renewal (the last round's ticks and dates are kept in history; notes stay)</label></div>" : "") +
       (nAsk ? '<div class="askbar"><b>' + nAsk + " row" + (nAsk > 1 ? "s need" : " needs") + " your decision</b> - choose what to do with each one in the list (they're skipped unless you choose)." +
         ' <span style="white-space:nowrap">Set all to: <button class="btn small" data-allask="">Skip</button> <button class="btn small" data-allask="new">Add as new</button>' +
         ' <button class="btn small" data-allask="first">Same as the suggested match</button></span></div>' : "") +
@@ -1605,7 +1639,8 @@
       var q = function (id) { var e = m.q(id); return !!(e && e.checked); };
       var choices = {};
       m.q("#impOut").querySelectorAll("[data-choice]").forEach(function (s) { if (s.value) choices[s.getAttribute("data-choice")] = s.value; });
-      applyImport(m, file.name, plan, ins ? { matched: q("#optMatched"), add: q("#optNew"), choices: choices } : { add: q("#optNew"), diffs: q("#optDiffs"), choices: choices });
+      var startDone = !!(m.q("#optStart") && m.q("#optStart").value === "done");
+      applyImport(m, file.name, plan, ins ? { matched: q("#optMatched"), add: q("#optNew"), choices: choices, renew: q("#optRenew"), startDone: startDone } : { add: q("#optNew"), diffs: q("#optDiffs"), choices: choices, renew: q("#optRenew"), startDone: startDone });
     };
   }
 
@@ -1629,6 +1664,8 @@
     if (reset.error) return fail(reset.error);
     var updates = [], inserts = [], log = [], stats = { total_rows: plan.items.length, matched: 0, "new": 0, updated: 0, review: 0, duplicates: 0, skipped: 0, expiry_updates: 0 };
     var choices = opt.choices || {};
+    var doneSteps = {};
+    if (opt.startDone) C.progressIds(cur).forEach(function (id) { doneSteps[id] = { v: true }; });   // no date: it was done before the tracker
     plan.items.forEach(function (it, idx) {
       var choice = choices[idx] || "";
       if (choice && (it.status === "review" || it.status === "check")) {
@@ -1654,12 +1691,18 @@
         if (res.fields.expiry) stats.expiry_updates++;
         if (it.status === "matched") {
           stats.matched++;
-          var t = it.target;
-          updates.push({ rec: t, patch: { fields: Object.assign({}, t.fields, res.fields), meta: res.meta } });
+          var t = it.target, patchI = { fields: Object.assign({}, t.fields, res.fields), meta: res.meta };
+          if (it.renew && opt.renew) {
+            var rpI = C.renewalPatch(cur, t, nowIso, "Due again in import: " + fileName);
+            patchI.meta = Object.assign({}, res.meta, { rounds: rpI.meta.rounds, renewal: rpI.meta.renewal });
+            patchI.steps = {}; patchI.is_new = true; stats.renewed = (stats.renewed || 0) + 1;
+          }
+          updates.push({ rec: t, patch: patchI });
           log.push({ address: it.row.address, outcome: "Matched by " + it.method, reason: [it.reason, res.note].filter(Boolean).join(" ") });
         } else {
           stats["new"]++;
-          inserts.push({ section_id: cur.id, match_key: C.makeKey(cur, res.fields), fields: res.fields, meta: res.meta, is_new: true, batch_id: batchId });
+          inserts.push({ section_id: cur.id, match_key: C.makeKey(cur, res.fields), fields: res.fields, steps: opt.startDone ? doneSteps : {},
+                         meta: opt.startDone ? Object.assign({}, res.meta, { started_complete: true }) : res.meta, is_new: !opt.startDone, batch_id: batchId });
           log.push({ address: it.row.address, outcome: "New property added", reason: res.note });
         }
       } else {
@@ -1667,11 +1710,18 @@
           var ch = Object.assign({}, it.changes || {});
           if (opt.diffs && it.diffs) Object.keys(it.diffs).forEach(function (f) { ch[f] = it.diffs[f].to; });
           if (Object.keys(ch).length) stats.updated++;
-          updates.push({ rec: it.target, patch: { fields: Object.assign({}, it.target.fields, ch), meta: Object.assign({}, it.target.meta, { last_seen_in_import: nowIso, last_import_source: fileName }) } });
+          var patchG = { fields: Object.assign({}, it.target.fields, ch), meta: Object.assign({}, it.target.meta, { last_seen_in_import: nowIso, last_import_source: fileName }) };
+          if (it.renew && opt.renew) {
+            var rpG = C.renewalPatch(cur, it.target, nowIso, "Due again in import: " + fileName);
+            patchG.meta.rounds = rpG.meta.rounds; patchG.meta.renewal = rpG.meta.renewal;
+            patchG.steps = {}; patchG.is_new = true; stats.renewed = (stats.renewed || 0) + 1;
+          }
+          updates.push({ rec: it.target, patch: patchG });
         } else if (it.status === "new" && (opt.add !== false || choice === "new")) {
           stats["new"]++;
-          inserts.push({ section_id: cur.id, match_key: it.key, fields: it.fields, steps: it.steps || {}, meta: { last_seen_in_import: nowIso, last_import_source: fileName },
-                         is_new: true, batch_id: batchId });
+          inserts.push({ section_id: cur.id, match_key: it.key, fields: it.fields, steps: opt.startDone ? Object.assign({}, doneSteps, it.steps || {}) : (it.steps || {}),
+                         meta: { last_seen_in_import: nowIso, last_import_source: fileName, started_complete: opt.startDone || undefined },
+                         is_new: !opt.startDone, batch_id: batchId });
         } else if (it.status === "skip") stats.skipped++;
         log.push({ row: cols().filter(function (c) { return c.kind === "key"; }).map(function (c) { return (it.fields || {})[c.id] || ""; }).join(" · "), outcome: it.status, reason: it.reason });
       }
@@ -1692,6 +1742,7 @@
     var msg = ins ? stats.matched + " matched, " + stats["new"] + " new, " + stats.review + " to check, " + stats.expiry_updates + " expiry dates updated" :
       stats["new"] + " new, " + stats.updated + " updated (nothing overwritten" + (opt.diffs ? " except the values you chose" : "") + ")";
     refreshImportStatus();
+    if (stats.renewed) msg += ", " + stats.renewed + " restarted for renewal";
     toast("Import done: " + msg + (stats["new"] ? ". Showing just the new ones; choose All imports to see everyone." : "."));
   }
 
@@ -1789,7 +1840,7 @@
   function daysUntil(iso) { return (new Date(iso + "T00:00:00") - new Date(C.todayISO() + "T00:00:00")) / 86400000; }
   function specialMatchIn(sec, r, kind) {
     if (kind === "issues") return Object.keys(r.steps || {}).some(function (k) { return r.steps[k] && r.steps[k].v === "no"; });
-    if (kind === "complete") return C.progressBand(sec, r) === 4;
+    if (kind === "complete") return C.progressBand(sec, r) === 4 && !C.isExpired(sec, r);
     if (kind === "outstanding") return C.progressBand(sec, r) !== 4;
     if (kind === "expired" || kind === "soon") {
       return warnCols(sec).some(function (c) {
@@ -1861,17 +1912,42 @@
       (steps.length ? '<span>Set</span><select id="bkStep">' + steps.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.label) + "</option>"; }).join("") + "</select>" +
         '<select id="bkState"><option value="done">Done (today)</option>' + (allowNo ? '<option value="no">No / issue</option>' : "") + (cur.allow_na ? '<option value="na">N/A</option>' : "") +
         '<option value="clear">Clear</option></select><button class="btn small primary" id="bkApply">Apply</button>' : "") +
+      (steps.length ? '<button class="btn small" id="bkRenew" title="Restart the steps on finished rows - the old round is kept in history">Start renewal</button>' : "") +
       '<button class="btn small" id="bkIgn">Ignore</button><button class="btn small" id="bkUnign">Stop ignoring</button>' +
       '<button class="btn small danger" id="bkDel">Delete…</button><button class="btn small" id="bkClear">Clear selection</button>';
     var ap = $("bkApply");
     if (ap) ap.onclick = function () { bulkStep($("bkStep").value, $("bkState").value); };
     $("bkIgn").onclick = function () { bulkPatch({ ignored: true }, "ignore"); };
     $("bkUnign").onclick = function () { bulkPatch({ ignored: false }, "stop ignoring"); };
+    if ($("bkRenew")) $("bkRenew").onclick = function () { startRenewals(selectedRecs()); };
     $("bkDel").onclick = function () {
       var s = selectedRecs();
       confirmBox("Delete " + s.length + " " + noun() + "?", "This removes them and their ticks for everyone. You can undo straight afterwards with the Undo button.", "Delete", function () { deleteRecords(s); });
     };
     $("bkClear").onclick = function () { selected = {}; render(); };
+  }
+  async function startRenewals(list) {
+    var done = list.filter(function (r) { return C.progressBand(cur, r) === 4; });
+    if (!done.length) { toast("Only finished rows can be renewed - none of these are finished.", true); return; }
+    confirmBox("Start renewal for " + done.length + " " + (done.length === 1 ? noun().replace(/ies$/, "y").replace(/s$/, "") : noun()) + "?",
+      "The ticks are cleared so the steps start again, and each is marked RENEWAL. The previous round (ticks, dates, expiry) is kept in its Change history, and notes stay. You can undo straight afterwards.",
+      "Start renewal", async function () {
+        var nowIso = new Date().toISOString(), before = {};
+        done.forEach(function (r) { before[r.id] = { steps: r.steps, meta: r.meta, is_new: r.is_new }; keep(r); });
+        var errs = await pool(done.map(function (r) {
+          return async function () {
+            var p = C.renewalPatch(cur, r, nowIso, "Started by hand");
+            var x = await sb.from("records").update(p).eq("id", r.id);
+            if (x.error) throw x.error;
+            Object.assign(r, p);
+          };
+        }), 6);
+        pushUndo("renewal (" + done.length + ")", function () {
+          return pool(Object.keys(before).map(function (id) { return async function () { var x = await sb.from("records").update(before[id]).eq("id", id); if (!x.error && byId[id]) Object.assign(byId[id], before[id]); }; }), 6).then(render);
+        });
+        if (errs.length) fail(errs[0]); else { savedNow(); toast("Renewal started for " + done.length); }
+        selected = {}; render();
+      });
   }
   async function bulkStep(colId, state) {
     var col = colById(colId), sel = selectedRecs(), before = {};

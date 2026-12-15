@@ -1462,7 +1462,7 @@
       var f = i.fields || (i.row ? { property: i.row.address } : null);
       if (!f) return;
       var sim = C.similarTo(cur, records, f);
-      if (sim) { i.reason = (i.reason || "") + " Possible match already in the tracker: " + cols().filter(function (c) { return c.kind === "key"; }).map(function (c) { return sim.rec.fields[c.id] || ""; }).join(" · ") + " (" + sim.why.toLowerCase() + ")."; i.possible = true; }
+      if (sim) { i.cands = [sim.rec]; i.reason = (i.reason || "") + " Possible match already in the tracker: " + cols().filter(function (c) { return c.kind === "key"; }).map(function (c) { return sim.rec.fields[c.id] || ""; }).join(" · ") + " (" + sim.why.toLowerCase() + ")."; i.possible = true; }
     });
     var fresh = items.filter(function (i) { return i.status === "new" && !i.possible && (i.fields || i.row); });
     if (fresh.length && fresh.length <= 300) {
@@ -1480,7 +1480,7 @@
               if (!hit) continue;
               var g = C.aiGate(cur, { fields: ff[k] }, hit, r.data[j].similarity);
               if (g) {
-                i.possible = true; i.ai = true;
+                i.possible = true; i.ai = true; i.cands = (i.cands || []).concat([hit]);
                 i.reason = (i.reason || "") + " Possible match already in the tracker: " + aiText(cur, hit.fields) + " (" + g.why + ", " + Math.round(g.score * 100) + "% alike).";
                 break;
               }
@@ -1500,6 +1500,7 @@
     });
     n = {}; items.forEach(function (i) { n[i.status] = (n[i.status] || 0) + 1; });
     var nDiff = items.filter(function (i) { return i.diffs && Object.keys(i.diffs).length; }).length;
+    var nAsk = items.filter(function (i) { return i.status === "review" || i.status === "check"; }).length;
     var keyLabel = function (i) {
       if (ins) return i.row.address + (i.row.landlord ? " · " + i.row.landlord : "");
       return cols().filter(function (c) { return c.kind === "key"; }).map(function (c) { return i.fields[c.id] || ""; }).join(" · ");
@@ -1511,22 +1512,43 @@
     }).join("") + "</div>" +
       (ins ? '<div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:10px"><label class="chk"><input type="checkbox" id="optMatched" checked> Update matched properties (10ninety details and expiry date)</label>' +
         '<label class="chk"><input type="checkbox" id="optNew" checked> Add new properties</label></div>' +
-        (n.review ? '<p class="note">Rows that need a check are never added automatically, so nothing gets duplicated. Look at them below and add any genuinely new ones by hand.</p>' : "") :
+        (n.review ? '<p class="note">Rows that need a check are never added automatically, so nothing gets duplicated. Choose what to do with each one in the list below.</p>' : "") :
         '<p class="note">Nothing you\'ve entered is overwritten: ticks, notes and dates stay as they are, and only empty boxes are filled in.</p>' +
         '<div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:10px"><label class="chk"><input type="checkbox" id="optNew" checked> Add new rows</label>' +
-        (n.check ? '<label class="chk"><input type="checkbox" id="optCheck"> Also add the ' + n.check + ' marked "possible match" (they look like rows you already have)</label>' : "") +
+
         (nDiff ? '<label class="chk"><input type="checkbox" id="optDiffs"> Also replace the different values in ' + nDiff + ' row' + (nDiff > 1 ? "s" : "") + " with the file's (e.g. a renewed expiry date)</label>" : "") +
         "</div>") +
+      (nAsk ? '<div class="askbar"><b>' + nAsk + " row" + (nAsk > 1 ? "s need" : " needs") + " your decision</b> - choose what to do with each one in the list (they're skipped unless you choose)." +
+        ' <span style="white-space:nowrap">Set all to: <button class="btn small" data-allask="">Skip</button> <button class="btn small" data-allask="new">Add as new</button>' +
+        ' <button class="btn small" data-allask="first">Same as the suggested match</button></span></div>' : "") +
       '<div style="max-height:45vh;overflow:auto;border:1px solid #eef1f5;border-radius:8px"><table class="plain"><thead><tr><th style="width:130px">Will</th><th>' + (ins ? "Property" : "Row") + "</th><th>Why</th></tr></thead><tbody>" +
       shownItems.map(function (i) {
-        return '<tr><td><span class="pill ' + i.status + '">' + esc(names[i.status] || i.status) + "</span>" + (i.possible && i.status !== "check" ? ' <span class="pill review">check</span>' : "") + "</td><td>" + esc(keyLabel(i)) + "</td><td>" + esc(i.reason || "") +
-          (i.candidates ? '<div class="hint">' + i.candidates.map(esc).join("<br>") + "</div>" : "") + "</td></tr>";
+        var ask = i.status === "review" || i.status === "check";
+        var idx = items.indexOf(i), cands = (i.cands || []).filter(function (c, k, a) { return c && a.indexOf(c) === k; });
+        var choose = ask ? '<div class="choose"><select data-choice="' + idx + '"><option value="">Skip for now</option>' +
+          cands.map(function (c) {
+            var done = C.stepIds(cur).filter(function (sid) { var v = C.stepValue(c, sid); return v === true || v === "na"; }).length;
+            var extra = [c.fields.company, c.fields.email, C.stepIds(cur).length ? done + "/" + C.stepIds(cur).length + " steps done" : ""].filter(Boolean).join(" · ");
+            return '<option value="same:' + esc(c.id) + '">Same as: ' + esc(aiText(cur, c.fields).slice(0, 60)) + (extra ? " (" + esc(extra.slice(0, 70)) + ")" : "") + "</option>"; }).join("") +
+          '<option value="new">Add as a new ' + esc(ins ? "property" : noun().replace(/ies$/, "y").replace(/s$/, "")) + "</option></select></div>" : "";
+        return '<tr' + (ask ? ' class="askrow"' : "") + '><td><span class="pill ' + i.status + '">' + esc(names[i.status] || i.status) + "</span>" + (i.possible && !ask ? ' <span class="pill review">check</span>' : "") + "</td><td>" + esc(keyLabel(i)) + "</td><td>" + esc(i.reason || "") +
+          (i.candidates && !ask ? '<div class="hint">' + i.candidates.map(esc).join("<br>") + "</div>" : "") + choose + "</td></tr>";
       }).join("") + "</tbody></table></div>" +
       '<div style="margin-top:12px;display:flex;justify-content:flex-end"><button class="btn primary" id="impGo">Import</button></div>';
+    m.q("#impOut").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-allask]"); if (!b) return;
+      var v = b.getAttribute("data-allask");
+      m.q("#impOut").querySelectorAll("[data-choice]").forEach(function (s) {
+        if (v === "first") { var o = [].filter.call(s.options, function (x) { return /^same:/.test(x.value); })[0]; s.value = o ? o.value : ""; }
+        else s.value = v;
+      });
+    });
     m.q("#impGo").onclick = function () {
       this.disabled = true; this.textContent = "Importing…";
       var q = function (id) { var e = m.q(id); return !!(e && e.checked); };
-      applyImport(m, file.name, plan, ins ? { matched: q("#optMatched"), add: q("#optNew") } : { add: q("#optNew"), check: q("#optCheck"), diffs: q("#optDiffs") });
+      var choices = {};
+      m.q("#impOut").querySelectorAll("[data-choice]").forEach(function (s) { if (s.value) choices[s.getAttribute("data-choice")] = s.value; });
+      applyImport(m, file.name, plan, ins ? { matched: q("#optMatched"), add: q("#optNew"), choices: choices } : { add: q("#optNew"), diffs: q("#optDiffs"), choices: choices });
     };
   }
 
@@ -1549,9 +1571,25 @@
     var reset = await sb.from("records").update({ is_new: false }).eq("section_id", cur.id).eq("is_new", true);
     if (reset.error) return fail(reset.error);
     var updates = [], inserts = [], log = [], stats = { total_rows: plan.items.length, matched: 0, "new": 0, updated: 0, review: 0, duplicates: 0, skipped: 0, expiry_updates: 0 };
-    plan.items.forEach(function (it) {
+    var choices = opt.choices || {};
+    plan.items.forEach(function (it, idx) {
+      var choice = choices[idx] || "";
+      if (choice && (it.status === "review" || it.status === "check")) {
+        var same = /^same:/.test(choice) ? byId[choice.slice(5)] : null;
+        if (same && ins) { it = Object.assign({}, it, { status: "matched", target: same, method: "your choice", reason: "You chose: same as " + (same.fields.property || "") + "." }); }
+        else if (same) {
+          var fills = {}; Object.keys(it.fields || {}).forEach(function (f) { if (it.fields[f] && !same.fields[f]) fills[f] = it.fields[f]; });
+          if (Object.keys(fills).length) stats.updated++;
+          updates.push({ rec: same, patch: { fields: Object.assign({}, same.fields, fills), meta: Object.assign({}, same.meta, { last_seen_in_import: nowIso, last_import_source: fileName }) } });
+          log.push({ row: aiText(cur, it.fields || {}), outcome: "same as existing (your choice)", reason: aiText(cur, same.fields) });
+          return;
+        } else if (choice === "new") {
+          it = Object.assign({}, it, { status: "new", key: it.key || C.makeKey(cur, it.fields || {}) });
+          if (ins) it.reason = "You chose: add as new.";
+        }
+      }
       if (ins) {
-        var chosen = (it.status === "matched" && opt.matched) || (it.status === "new" && opt.add);
+        var chosen = (it.status === "matched" && (opt.matched || /^same:/.test(choice))) || (it.status === "new" && (opt.add || choice === "new"));
         if (it.status === "review") stats.review++;
         if (it.status === "duplicate") stats.duplicates++;
         if (!chosen) { log.push({ address: it.row.address, outcome: it.status, reason: it.status === "matched" || it.status === "new" ? "Not selected in import options" : it.reason, candidates: it.candidates || [] }); return; }
@@ -1573,7 +1611,7 @@
           if (opt.diffs && it.diffs) Object.keys(it.diffs).forEach(function (f) { ch[f] = it.diffs[f].to; });
           if (Object.keys(ch).length) stats.updated++;
           updates.push({ rec: it.target, patch: { fields: Object.assign({}, it.target.fields, ch), meta: Object.assign({}, it.target.meta, { last_seen_in_import: nowIso, last_import_source: fileName }) } });
-        } else if ((it.status === "new" && opt.add !== false) || (it.status === "check" && opt.check)) {
+        } else if (it.status === "new" && (opt.add !== false || choice === "new")) {
           stats["new"]++;
           inserts.push({ section_id: cur.id, match_key: it.key, fields: it.fields, steps: it.steps || {}, meta: { last_seen_in_import: nowIso, last_import_source: fileName },
                          is_new: true, batch_id: batchId });

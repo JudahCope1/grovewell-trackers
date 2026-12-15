@@ -351,15 +351,15 @@
           reserved[c[0].id] = 1;
           items.push({ row: row, status: "matched", method: "10ninety ID", target: c[0], reason: "Exact 10ninety ID match." });
         } else if (c.length === 1) {
-          items.push({ row: row, status: "review", reason: taken });
+          items.push({ row: row, status: "review", reason: taken, cands: [c[0]] });
         } else {
-          items.push({ row: row, status: "review", reason: "The 10ninety ID is attached to " + c.length + " existing tracker records.", candidates: c.map(describe) });
+          items.push({ row: row, status: "review", reason: "The 10ninety ID is attached to " + c.length + " existing tracker records.", candidates: c.map(describe), cands: c });
         }
         return;
       }
       c = ref ? (byRef[ref] || []) : [];
       if (c.length === 1) {
-        if (reserved[c[0].id]) items.push({ row: row, status: "review", reason: taken });
+        if (reserved[c[0].id]) items.push({ row: row, status: "review", reason: taken, cands: [c[0]] });
         else {
           reserved[c[0].id] = 1;
           items.push({ row: row, status: "matched", method: "property reference", target: c[0], reason: "Exact 10ninety property-reference match." });
@@ -367,7 +367,7 @@
         return;
       }
       if (c.length > 1) {
-        items.push({ row: row, status: "review", reason: "The property reference is attached to " + c.length + " existing tracker records.", candidates: c.map(describe) });
+        items.push({ row: row, status: "review", reason: "The property reference is attached to " + c.length + " existing tracker records.", candidates: c.map(describe), cands: c });
         return;
       }
       var ip = addressParts(row.address), exact = [], possible = [];
@@ -388,18 +388,18 @@
         }
       });
       if (exact.length === 1) {
-        if (reserved[exact[0].id]) items.push({ row: row, status: "review", reason: taken });
+        if (reserved[exact[0].id]) items.push({ row: row, status: "review", reason: taken, cands: [exact[0]] });
         else {
           reserved[exact[0].id] = 1;
           items.push({ row: row, status: "matched", method: "address + postcode", target: exact[0],
                        reason: "Unique address match. The existing landlord/company and your ticks will be kept." });
         }
       } else if (exact.length > 1) {
-        items.push({ row: row, status: "review", reason: exact.length + " existing records have the same address. No duplicate will be created.", candidates: exact.map(describe) });
+        items.push({ row: row, status: "review", reason: exact.length + " existing records have the same address. No duplicate will be created.", candidates: exact.map(describe), cands: exact });
       } else if (possible.length) {
         var uniq = {}; possible.forEach(function (p) { uniq[p.id] = p; });
         items.push({ row: row, status: "review", reason: "Similar existing address(es) share this postcode; needs a human check before deciding whether it is new.",
-                     candidates: Object.keys(uniq).map(function (k) { return describe(uniq[k]); }) });
+                     candidates: Object.keys(uniq).map(function (k) { return describe(uniq[k]); }), cands: Object.keys(uniq).map(function (k) { return uniq[k]; }) });
       } else {
         items.push({ row: row, status: "new", reason: "No existing record matched by 10ninety ID, reference or address." });
       }

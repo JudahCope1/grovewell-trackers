@@ -90,14 +90,22 @@
 
   // Pink (nothing done) -> green (confirmed / everything done)
   var PROGRESS_COLORS = ["#fde2e4", "#fde8d7", "#fdf3cf", "#eaf4d8", "#dbf0e3"];
-  function progressBand(section, rec) {
-    var ids = stepIds(section);
+  // Steps that count towards progress: not "chasers" (follow-ups, escalation), and - when a
+  // list of the columns a person can see is given - only those, so hidden columns don't change the colour.
+  function progressIds(section, onlyIds) {
+    return columnsOf(section).filter(function (c) {
+      return c.kind === "step" && !c.chaser && (!onlyIds || onlyIds.indexOf(c.id) >= 0);
+    }).map(function (c) { return c.id; });
+  }
+  function progressBand(section, rec, onlyIds) {
+    var ids = progressIds(section, onlyIds);
     if (!ids.length) return -1;
-    if (section.confirmed_col && stepValue(rec, section.confirmed_col) === true) return 4;
+    if (section.confirmed_col && ids.indexOf(section.confirmed_col) >= 0 && stepValue(rec, section.confirmed_col) === true) return 4;
     var done = ids.filter(function (id) { return isDone(stepValue(rec, id)); }).length;
     if (done === 0) return 0;
     if (done === ids.length) return 4;
-    return Math.min(Math.floor(done / ids.length * 4) + 1, 3);
+    // 1 step done = Started; the last step before everything = Most steps done.
+    return Math.min(1 + Math.floor((done - 1) / Math.max(ids.length - 1, 1) * 3), 3);
   }
 
   // ------------------------------------------------------------------ ignore rules
@@ -833,7 +841,7 @@
   var Core = {
     norm: norm, cellText: cellText, parseDate: parseDate, showDate: showDate, todayISO: todayISO,
     columnsOf: columnsOf, stepIds: stepIds, makeKey: makeKey, slugId: slugId,
-    stepValue: stepValue, nextStepState: nextStepState, isDone: isDone, stepSummary: stepSummary, PROGRESS_COLORS: PROGRESS_COLORS, progressBand: progressBand,
+    stepValue: stepValue, nextStepState: nextStepState, isDone: isDone, stepSummary: stepSummary, PROGRESS_COLORS: PROGRESS_COLORS, progressBand: progressBand, progressIds: progressIds,
     ruleMatches: ruleMatches, matchingRules: matchingRules, isIgnored: isIgnored,
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,

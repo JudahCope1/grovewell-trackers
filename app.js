@@ -452,7 +452,9 @@
   $("fNewTop").addEventListener("change", function () { prefs.newTop = this.checked; savePrefs(); render(); });
   $("fDoneLast").addEventListener("change", function () { prefs.doneLast = this.checked; savePrefs(); render(); });
   function doneLast() { return prefs.doneLast !== false && C.stepIds(cur).length > 0; }
-  function isComplete(r) { return C.progressBand(cur, r) === 4; }
+  function visStepIds() { return cols().filter(function (c) { return c.kind === "step" && isShown(c); }).map(function (c) { return c.id; }); }
+  function bandOf(r) { return C.progressBand(cur, r, visStepIds()); }
+  function isComplete(r) { return bandOf(r) === 4; }
   function allComplete(rows) { return rows.length > 0 && rows.every(isComplete); }
   $("fGroup").addEventListener("change", function () { prefs.group = this.checked; savePrefs(); render(); });
   $("foldAll").addEventListener("click", function () {
@@ -488,7 +490,7 @@
       if (F.only && F.only.indexOf(r.id) < 0) return false;
       if (F.special && !specialMatch(r, F.special)) return false;
       if (F.prog !== "all") {
-        var b = C.progressBand(cur, r);
+        var b = bandOf(r);
         if (F.prog === "0" && b !== 0) return false;
         if (F.prog === "4" && b !== 4) return false;
         if (F.prog === "open" && b === 4) return false;
@@ -698,7 +700,7 @@
   }
 
   function rowHTML(r, shown) {
-    var band = C.progressBand(cur, r);
+    var band = bandOf(r);
     var bg = band >= 0 ? C.PROGRESS_COLORS[band] : "#fff";
     var firstText = shown.filter(function (c) { return c.kind !== "step"; })[0];
     var cc = commentCounts[r.id] || 0;
@@ -1196,6 +1198,7 @@
         return '<div class="colrow" data-i="' + i + '"><label class="chk" title="Shown to everyone unless they hide it"><input type="checkbox" data-f="vis"' + (c.visible !== false ? " checked" : "") + "></label>" +
           '<input type="text" data-f="label" value="' + esc(c.label) + '">' +
           '<span class="kind">' + kindName(c.kind) + "</span>" +
+          (c.kind === "step" ? '<label class="chk" title="A chaser (follow-up, escalation) is recorded but doesn\'t count towards the row\'s progress colour"><input type="checkbox" data-f="chaser"' + (c.chaser ? " checked" : "") + "> chaser</label>" : "") +
           '<button class="btn small" data-f="up" ' + (i === 0 ? "disabled" : "") + ' title="Move left">↑</button>' +
           '<button class="btn small" data-f="down" ' + (i === work.length - 1 ? "disabled" : "") + ' title="Move right">↓</button>' +
           (locked ? '<span class="hint">used to match rows</span>' : '<button class="btn small danger" data-f="del">Delete</button>') + "<span></span></div>";
@@ -1210,6 +1213,7 @@
     m.q("#mcList").addEventListener("change", function (e) {
       var row = e.target.closest("[data-i]"); if (!row) return;
       if (e.target.getAttribute("data-f") === "vis") work[+row.getAttribute("data-i")].visible = e.target.checked;
+      if (e.target.getAttribute("data-f") === "chaser") { var cc = work[+row.getAttribute("data-i")]; if (e.target.checked) cc.chaser = true; else delete cc.chaser; }
     });
     m.q("#mcList").addEventListener("click", function (e) {
       var b = e.target.closest("button[data-f]"); if (!b) return;

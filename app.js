@@ -263,6 +263,9 @@
     renderSidebar();
     loadPrefs();
     F.batch = ""; F.search = ""; F.step = null; $("fSearch").value = "";
+    // Every visit starts fresh: top of the list, default filters, landlord groups folded up.
+    F.view = "active"; F.prog = "all"; $("fView").value = "active"; $("fProg").value = "all";
+    freshView = true; $("gridwrap").scrollTop = 0; $("gridwrap").scrollLeft = 0;
     fillSearchIn();
     $("sectTitle").textContent = cur.name;
     $("barLogo").innerHTML = cur.icon ? '<img class="logo" src="assets/' + esc(cur.icon) + '" alt="">' : tileHTML(cur, true);
@@ -668,7 +671,7 @@
       shown.map(function (c) { return c.kind === "step" ? stepCell(r, c) : textCell(r, c, c === firstText); }).join("") + "</tr>";
   }
 
-  var aiSearch = { key: "", ids: null };
+  var aiSearch = { key: "", ids: null }, freshView = false;
   async function runAiSearch(key, q) {
     aiSearch = { key: key, ids: null };
     var sec = cur, vec = await aiEmbed([q]);
@@ -724,7 +727,7 @@
       var groups = cur.import_preset === "ins_10ninety" ? landlordGroups(list) : simpleGroups(list, cur.group_col);
       groups.forEach(function (g) {
         lastGroups.push(g);
-        var folded = !!prefs.folded[g.key];
+        var folded = !!prefs.folded[g.key] && !F.search;   // searching opens the groups so matches are visible
         var oneSub = g.subs.length <= 1;
         var title = esc(g.label) + (oneSub && g.subs[0] && !g.noEmail && g.subs[0].label !== g.label ? "  ·  " + esc(g.subs[0].label) : "");
         var fc = {};
@@ -742,7 +745,7 @@
         if (oneSub) { sortRecords(g.rows).forEach(function (r) { body += rowHTML(r, shown); }); return; }
         g.subs.forEach(function (s) {
           lastGroups.push(s);
-          var sf = !!prefs.folded[s.key];
+          var sf = !!prefs.folded[s.key] && !F.search;
           body += '<tr class="grp sub" data-grp="' + esc(s.key) + '"><td colspan="' + span + '"><span class="caret">' + (sf ? "▸" : "▾") + "</span>" + esc(s.label) +
             '<span class="cnt">' + s.rows.length + "</span></td></tr>";
           if (!sf) sortRecords(s.rows).forEach(function (r) { body += rowHTML(r, shown); });
@@ -757,6 +760,15 @@
     lastList = list;
     renderBulkBar(); renderDupBtn(); renderUndo();
     wrap.scrollTop = top; wrap.scrollLeft = left;
+    if (freshView && records.length) {
+      freshView = false;
+      wrap.scrollTop = 0; wrap.scrollLeft = 0;
+      if (prefs.group && lastGroups.length > 1) {
+        var want = {};
+        lastGroups.forEach(function (g) { want[g.key] = true; });
+        if (Object.keys(want).some(function (k) { return !prefs.folded[k]; })) { prefs.folded = want; savePrefs(); render(); }
+      }
+    }
   }
 
   // ---------- folder name for a whole landlord (set from the group heading)

@@ -672,6 +672,30 @@
   }
 
   var aiSearch = { key: "", ids: null }, freshView = false;
+  // Typo-tolerant search: every word you typed must be close to a word in the row (e.g. "clarety windws" -> Clarity Windows).
+  function fuzzyIds(q) {
+    var words = C.norm(q).split(/[^a-z0-9]+/).filter(function (w) { return w.length >= 2; });
+    if (!words.length) return [];
+    var scored = [];
+    records.forEach(function (r) {
+      var toks = C.norm(searchKeys().map(function (k) { return searchVal(r, k); }).join(" ")).split(/[^a-z0-9]+/).filter(Boolean);
+      if (!toks.length) return;
+      var total = 0;
+      for (var i = 0; i < words.length; i++) {
+        var w = words[i], best = 0;
+        for (var j = 0; j < toks.length; j++) {
+          var x = toks[j];
+          var s = x === w ? 1 : (/^\d/.test(w) || /^\d/.test(x)) ? 0 : x.indexOf(w) === 0 && w.length >= 3 ? 0.95 : C.seqRatio(w, x);
+          if (s > best) best = s;
+          if (best === 1) break;
+        }
+        if (best < (w.length <= 4 ? 0.8 : 0.72)) return;   // numbers must match exactly; other words can have small typos
+        total += best;
+      }
+      scored.push({ id: r.id, s: total / words.length });
+    });
+    return scored.sort(function (a, b) { return b.s - a.s; }).slice(0, 10).map(function (x) { return x.id; });
+  }
   async function runAiSearch(key, q) {
     aiSearch = { key: key, ids: null };
     var sec = cur, vec = await aiEmbed([q]);
@@ -696,11 +720,15 @@
     var aiNote = "";
     if (!list.length && F.search && F.search.replace(/\s/g, "").length >= 3) {
       var key = cur.id + "|" + F.search + "|" + (prefs.searchIn || "");
-      if (aiSearch.key === key && aiSearch.ids) {
-        list = aiSearch.ids.map(function (id) { return byId[id]; }).filter(function (r) { return r && (F.view !== "active" || !C.isIgnored(r, rules)); });
-        aiNote = list.length ? "No exact matches - showing the " + (list.length === 1 ? "closest match" : list.length + " closest matches") + " (smart search)" : "No matches, even with smart search";
-      } else if (aiSearch.key !== key) { runAiSearch(key, F.search); aiNote = "No exact matches - trying smart search…"; }
-      else aiNote = "No exact matches - trying smart search…";
+      // 1. spelling-tolerant matches straight away (catches typos), 2. AI matches when they arrive (catches different wording)
+      var fz = fuzzyIds(F.search);
+      if (aiSearch.key !== key) runAiSearch(key, F.search);
+      var ids = fz.slice();
+      (aiSearch.key === key && aiSearch.ids ? aiSearch.ids : []).forEach(function (id) { if (ids.indexOf(id) < 0) ids.push(id); });
+      list = ids.slice(0, 10).map(function (id) { return byId[id]; }).filter(function (r) { return r && (F.view !== "active" || !C.isIgnored(r, rules)); });
+      var waiting = !(aiSearch.key === key && aiSearch.ids);
+      aiNote = list.length ? "No exact matches - showing the " + (list.length === 1 ? "closest match" : list.length + " closest matches") + " (smart search)" + (waiting ? "…" : "")
+        : waiting ? "No exact matches - trying smart search…" : "No matches, even with smart search";
     }
     var total = records.length, ignoredN = records.filter(function (r) { return C.isIgnored(r, rules); }).length;
     $("sectSub").textContent = cur.show_counts ? total + " " + noun() + " · " + (total - ignoredN) + " active · " + ignoredN + " ignored" : "";
@@ -1367,11 +1395,11 @@
     var first = bring && !records.length;
     var bringHTML = bring ? '<div class="dup" style="background:#f3f7ff;border-color:#c9d8f6"><h4 style="margin-top:0">' + (first ? "A. " : "B. ") + "One-off: bring across from the desktop tracker</h4><p class=\"note\">Choose " +
         (preset === "rtr_10ninety" ? "<b>rtr_data.json</b> from the <i>RTR Tracker</i> folder" : "<b>insurance_tracker_data.json</b> from the <i>Insurance Tracker</i> folder") +
-        ' on your Desktop. Everything comes across: ticks, dates, N/A, notes, columns, ignore rules and import history.</p><input type="file" id="impJson" accept=".json"><div id="jsonOut"></div></div>' : "";
+        ' on your Desktop. Everything comes across: ticks, dates, N/A, notes, columns, ignore rules and import history.</p><label class="dropzone" for="impJson"><b>Drag the .json file here</b> or click to choose it<input type="file" id="impJson" accept=".json"></label><div id="jsonOut"></div></div>' : "";
     var newHTML = '<div class="dup"><h4 style="margin-top:0">' + (first ? "B. " : "A. ") + "Import a new export</h4><p class=\"note\">Choose " + esc(what) +
       ". You'll see exactly what it will do before anything changes. Existing ticks, dates and notes are never changed by an import.</p>" +
       '<details class="guidebox"><summary>How to get this file from 10ninety</summary>' + guideHTML(cur) + "</details>" +
-      '<input type="file" id="impFile" accept=".xls,.xlsx,.xlsm,.xlsb,.csv,.htm,.html,.json"><div id="impOut"></div></div>';
+      '<label class="dropzone" for="impFile"><b>Drag the file here</b> or click to choose it<input type="file" id="impFile" accept=".xls,.xlsx,.xlsm,.xlsb,.csv,.htm,.html,.json"></label><div id="impOut"></div></div>';
     var m = modal("Import into " + cur.name, first ? bringHTML + newHTML : newHTML + bringHTML,
       '<button class="btn" id="impClose">Close</button>', true);
     m.q("#impClose").onclick = function () { m.remove(); };
@@ -1387,6 +1415,21 @@
       var f = this.files[0]; if (!f) return;
       if (!/\.json$/i.test(f.name)) { m.q("#jsonOut").innerHTML = '<p style="color:#c23a3a">This box only takes the desktop tracker\'s .json data file. Spreadsheets go in the "Import a new export" box.</p>'; return; }
       importOldJson(m, f, m.q("#jsonOut"));
+    });
+    // Drag and drop: drop a file on either box (or anywhere in this window - it goes to the right box).
+    function feed(input, file) {
+      var dt = new DataTransfer(); dt.items.add(file); input.files = dt.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    var dlg = m.q(".modal");
+    dlg.addEventListener("dragover", function (e) { if (e.dataTransfer && [].indexOf.call(e.dataTransfer.types, "Files") >= 0) { e.preventDefault(); dlg.classList.add("dragging"); } });
+    dlg.addEventListener("dragleave", function (e) { if (!dlg.contains(e.relatedTarget)) dlg.classList.remove("dragging"); });
+    dlg.addEventListener("drop", function (e) {
+      e.preventDefault(); dlg.classList.remove("dragging");
+      var f = e.dataTransfer.files && e.dataTransfer.files[0]; if (!f) return;
+      var zone = e.target.closest(".dropzone"), inp = zone && zone.querySelector("input[type=file]");
+      if (!inp) inp = /\.json$/i.test(f.name) && m.q("#impJson") ? m.q("#impJson") : m.q("#impFile");
+      feed(inp, f);
     });
   });
 

@@ -311,9 +311,23 @@
   $("unfoldAll").addEventListener("click", function () { prefs.folded = {}; savePrefs(); render(); });
 
   // ================================================================= which rows, in what order
+  // Rows you change stay on screen until you change the filters yourself,
+  // even if the change means they no longer match (e.g. you tick the last step while filtered to "in progress").
+  var stickyIds = {}, stickySig = "";
+  function keep(rec) { if (rec && rec.id) stickyIds[rec.id] = true; }
+  function filterSig() { return JSON.stringify([cur && cur.id, F.view, F.prog, F.batch, F.search, F.step, F.only, F.special, prefs && prefs.searchIn]); }
   function visibleRecords() {
-    var words = F.search ? F.search.split(" ") : [];
+    var sig = filterSig();
+    if (sig !== stickySig) { stickyIds = {}; stickySig = sig; }
     return records.filter(function (r) {
+      var ok = matchesFilters(r);
+      r.__kept = !ok && !!stickyIds[r.id];
+      return ok || r.__kept;
+    });
+  }
+  function matchesFilters(r) {
+    var words = F.search ? F.search.split(" ") : [];
+    return (function () {
       var ign = C.isIgnored(r, rules);
       if (F.view === "active" && ign) return false;
       if (F.view === "ignored" && !ign) return false;
@@ -332,7 +346,7 @@
         for (var i = 0; i < words.length; i++) if (hay.indexOf(words[i]) < 0) return false;
       }
       return true;
-    });
+    })();
   }
   function searchKeys() {
     if (prefs && prefs.searchIn) return [prefs.searchIn];
@@ -527,7 +541,7 @@
     var bg = band >= 0 ? C.PROGRESS_COLORS[band] : "#fff";
     var firstText = shown.filter(function (c) { return c.kind !== "step"; })[0];
     var cc = commentCounts[r.id] || 0;
-    return '<tr data-id="' + esc(r.id) + '" style="background:' + bg + '"><td class="menu sticky" style="left:0"><input type="checkbox" class="selbox" data-act="sel"' + (selected[r.id] ? " checked" : "") + ' aria-label="Select row">' +
+    return '<tr data-id="' + esc(r.id) + '"' + (r.__kept ? ' class="kept" title="Kept on screen after your change - it no longer matches the filter and will go when you change the filter"' : "") + ' style="background:' + bg + '"><td class="menu sticky" style="left:0"><input type="checkbox" class="selbox" data-act="sel"' + (selected[r.id] ? " checked" : "") + ' aria-label="Select row">' +
       '<button class="rowmenu" data-act="menu" title="More options">⋯</button>' +
       (cc ? '<button class="cmt" data-act="cmt" title="' + cc + ' comment' + (cc > 1 ? "s" : "") + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16v12H8l-4 4z"/></svg>' + cc + "</button>" : "") + "</td>" +
       shown.map(function (c) { return c.kind === "step" ? stepCell(r, c) : textCell(r, c, c === firstText); }).join("") + "</tr>";
@@ -539,7 +553,9 @@
     var list = sortRecords(visibleRecords());
     var total = records.length, ignoredN = records.filter(function (r) { return C.isIgnored(r, rules); }).length;
     $("sectSub").textContent = cur.show_counts ? total + " " + noun() + " · " + (total - ignoredN) + " active · " + ignoredN + " ignored" : "";
-    $("shown").innerHTML = esc("Showing " + list.length + " of " + total + " " + noun()) + '<span id="matchIn">' + esc(matchSummary(list)) + "</span>";
+    var nk = list.filter(function (r) { return r.__kept; }).length;
+    $("shown").innerHTML = esc("Showing " + list.length + " of " + total + " " + noun()) +
+      (nk ? ' <span class="keptnote">· ' + nk + " kept on screen after your changes</span>" : "") + '<span id="matchIn">' + esc(matchSummary(list)) + "</span>";
     renderSummary();
     var sortCol = prefs.sort && prefs.sort.col;
     var firstShownText = shown.filter(function (c) { return c.kind !== "step"; })[0];
@@ -565,7 +581,11 @@
         var fc = {};
         g.rows.forEach(function (r) { var f = String((r.fields || {}).folder || "").trim(); if (f) fc[f] = (fc[f] || 0) + 1; });
         var fl = Object.keys(fc).sort(function (x, y) { return fc[y] - fc[x]; });
-        if (fl.length) title += '<span class="fold" title="Folder name' + (fl.length > 1 ? "s" : "") + '">📁 ' + esc(fl.join(" · ")) + "</span>";
+        if (colById("folder")) {
+          title += fl.length
+            ? '<button class="fold" data-gfolder="' + esc(g.key) + '" title="Folder name - click to change it for all of this landlord\'s properties">📁 ' + esc(fl.join(" · ")) + " ✎</button>"
+            : '<button class="fold add" data-gfolder="' + esc(g.key) + '" title="Add a folder name for all of this landlord\'s properties">+ Add folder</button>';
+        }
         body += '<tr class="grp" data-grp="' + esc(g.key) + '"><td colspan="' + span + '"><span class="caret">' + (folded ? "▸" : "▾") + "</span>" + title +
           '<span class="cnt">' + g.rows.length + " " + (g.rows.length === 1 ? noun().replace(/ies$/, "y").replace(/s$/, "") : noun()) +
           (g.extra ? " · " + esc(g.extra) : "") + "</span></td></tr>";
@@ -590,8 +610,44 @@
     wrap.scrollTop = top; wrap.scrollLeft = left;
   }
 
+  // ---------- folder name for a whole landlord (set from the group heading)
+  function editGroupFolder(key) {
+    var g = lastGroups.filter(function (x) { return x.key === key; })[0];
+    var col = colById("folder");
+    if (!g || !col) return;
+    var fc = {};
+    g.rows.forEach(function (r) { var f = String(r.fields.folder || "").trim(); if (f) fc[f] = (fc[f] || 0) + 1; });
+    var names = Object.keys(fc).sort(function (a, b) { return fc[b] - fc[a]; });
+    var m = modal("Folder name - " + g.label,
+      "<p>This sets the folder name on all " + g.rows.length + " of this landlord's " + esc(noun()) + ".</p>" +
+      (names.length > 1 ? '<p class="note">At the moment they have different folder names: ' + names.map(function (n) { return "<b>" + esc(n) + "</b> (" + fc[n] + ")"; }).join(", ") + ".</p>" : "") +
+      '<label class="f" style="display:block"><span>Folder name</span><input type="text" id="gfName" style="width:100%" value="' + esc(names[0] || "") + '" placeholder="e.g. DAVID LITKE"></label>' +
+      '<label class="chk" style="margin-top:10px"><input type="checkbox" id="gfBlankOnly"' + (names.length ? "" : " checked") + "> Only fill in properties that have no folder name yet</label>",
+      '<button class="btn" id="gfNo">Cancel</button><button class="btn primary" id="gfYes">Save</button>');
+    setTimeout(function () { var i = m.q("#gfName"); i.focus(); i.select(); }, 50);
+    m.q("#gfNo").onclick = function () { m.remove(); };
+    m.q("#gfName").addEventListener("keydown", function (e) { if (e.key === "Enter") m.q("#gfYes").click(); });
+    m.q("#gfYes").onclick = async function () {
+      var v = m.q("#gfName").value.trim(), blankOnly = m.q("#gfBlankOnly").checked;
+      var todo = g.rows.filter(function (r) { var have = String(r.fields.folder || "").trim(); return have !== v && (!blankOnly || !have); });
+      if (!todo.length) { m.remove(); return; }
+      this.disabled = true;
+      var before = {};
+      todo.forEach(function (r) { before[r.id] = r.fields.folder || ""; });
+      var errs = await pool(todo.map(function (r) { return function () { return saveField(r, col, v, true); }; }), 6);
+      m.remove();
+      pushUndo("folder name (" + todo.length + ")", function () {
+        return pool(Object.keys(before).map(function (id) { return function () { var x = byId[id]; if (x) return saveField(x, col, before[id], true); }; }), 6).then(function () { render(); });
+      });
+      if (errs && errs.length) fail(errs[0]); else toast("Folder name " + (v ? "set to " + v : "cleared") + " on " + todo.length + " " + noun());
+      render();
+    };
+  }
+
   // ---------- clicks in the grid
   $("grid").addEventListener("click", function (e) {
+    var gf = e.target.closest("[data-gfolder]");
+    if (gf) { editGroupFolder(gf.getAttribute("data-gfolder")); return; }
     var grp = e.target.closest("tr.grp");
     if (grp) {
       var k = grp.getAttribute("data-grp");
@@ -660,6 +716,7 @@
 
   // ================================================================= saving
   async function saveField(rec, col, value, noUndo) {
+    keep(rec);
     var fields = Object.assign({}, rec.fields);
     if (value) fields[col.id] = value; else delete fields[col.id];
     var mk = col.kind === "key" ? C.makeKey(cur, fields) : null;
@@ -678,6 +735,7 @@
     savedNow();
   }
   async function saveStep(rec, col, state, noUndo) {
+    keep(rec);
     var before = rec.steps;
     if (!noUndo) { var oldS = before[col.id] || null; pushUndo(col.label, function () { var x = byId[rec.id]; if (x) return saveStep(x, col, oldS, true); }); }
     var steps = Object.assign({}, rec.steps);
@@ -691,6 +749,7 @@
     savedNow();
   }
   async function updateRecord(rec, patch, noUndo) {
+    keep(rec);
     if (!noUndo) {
       var prev = {}; Object.keys(patch).forEach(function (k) { prev[k] = rec[k]; });
       pushUndo(patch.ignored === true ? "ignore" : patch.ignored === false ? "stop ignoring" : "change", function () { var x = byId[rec.id]; if (x) return updateRecord(x, prev, true); });
@@ -1486,6 +1545,7 @@
   }
   async function bulkStep(colId, state) {
     var col = colById(colId), sel = selectedRecs(), before = {};
+    sel.forEach(keep);
     var st = state === "done" ? { v: true, d: C.todayISO() } : state === "no" ? { v: "no" } : state === "na" ? { v: "na" } : null;
     $("saved").textContent = "Saving " + sel.length + "…";
     var errs = await pool(sel.map(function (r) {
@@ -1511,6 +1571,7 @@
   }
   async function bulkPatch(patch, label) {
     var sel = selectedRecs(), ids = sel.map(function (r) { return r.id; }), before = {};
+    sel.forEach(keep);
     sel.forEach(function (r) { before[r.id] = r.ignored; });
     var res = await sb.from("records").update(patch).in("id", ids);
     if (res.error) return fail(res.error);

@@ -155,7 +155,19 @@
       var f = RTR_HEADER_MAP[norm(k)];
       if (f) out[f] = rtrCleanValue(raw[k], f);
     });
+    if (out.phone) out.phone = fixPhone(out.phone);
     return out;
+  }
+  // Excel stores phone numbers as numbers and drops the leading 0 / +: put them back.
+  function fixPhone(p) {
+    var s = String(p).trim();
+    if (/^7\d{9}$/.test(s)) return "0" + s;
+    if (/^44\d{10}$/.test(s)) return "+" + s;
+    return s;
+  }
+  function samePhone(a, b) {
+    var d = function (x) { return String(x || "").replace(/\D/g, "").replace(/^44/, "").replace(/^0/, ""); };
+    return d(a) === d(b);
   }
 
   function findHeaderRow(rows2d, test) {
@@ -182,15 +194,31 @@
       var key = makeKey(section, { name: name, property: prop });
       if (seen[key]) return;
       seen[key] = 1;
-      var target = byKey[key];
-      if (target) {
-        var changes = {};
-        RTR_CONTACT_FIELDS.forEach(function (f) {
-          var nv = row[f] || "";
-          if (nv && nv !== (target.fields[f] || "")) changes[f] = nv;
+      var target = byKey[key], how = "";
+      if (!target) {
+        // Same tenant written differently (e.g. without "Mr"/"Miss", or a small spelling difference)?
+        var probe = { fields: { name: name, property: prop } }, best = null;
+        records.forEach(function (r) {
+          var c = compareRows(section, probe, r);
+          if (c && c.score >= 0.86 && (!best || c.score > best.score)) best = { rec: r, score: c.score };
         });
-        items.push({ status: Object.keys(changes).length ? "update" : "same", target: target, changes: changes,
-                     fields: row, reason: Object.keys(changes).length ? "Contact details refreshed." : "No changes." });
+        if (best) { target = best.rec; how = "Matched to " + (target.fields.name || "") + ". "; }
+      }
+      if (target) {
+        // Never overwrite: only blank details are filled in; different values are listed and kept.
+        var fills = {}, diffs = {};
+        RTR_CONTACT_FIELDS.forEach(function (f) {
+          var nv = row[f] || "", have = target.fields[f] || "";
+          if (!nv) return;
+          if (!have) fills[f] = nv;
+          else if (f === "phone" ? !samePhone(nv, have) : norm(nv) !== norm(have)) diffs[f] = { from: have, to: nv };
+        });
+        var nf = Object.keys(fills).length, nd = Object.keys(diffs).length, why = [];
+        if (nf) why.push("Fills in blank " + Object.keys(fills).map(function (f) { return f.replace(/_/g, " "); }).join(", ") + ".");
+        if (nd) why.push("Different in the file (kept as they are unless you choose otherwise): " + Object.keys(diffs).map(function (f) {
+          return f.replace(/_/g, " ") + " '" + diffs[f].from + "' → '" + diffs[f].to + "'"; }).join("; ") + ".");
+        items.push({ status: nf ? "update" : nd ? "differs" : "same", target: target, changes: fills, diffs: diffs,
+                     fields: row, reason: how + (why.join(" ") || "No changes.") });
       } else {
         var fields = { name: name, property: prop };
         RTR_CONTACT_FIELDS.forEach(function (f) { if (row[f]) fields[f] = row[f]; });

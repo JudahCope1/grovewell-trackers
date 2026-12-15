@@ -63,6 +63,10 @@
     if (!CFG.supabaseUrl || !CFG.supabaseAnonKey) { authView("setup"); return; }
     if (CFG.companyName) { $("brand").textContent = CFG.companyName + " Trackers"; $("authTitle").textContent = CFG.companyName + " Trackers"; document.title = CFG.companyName + " Trackers"; }
     var special = /type=(recovery|invite|signup)/.test(location.hash);
+    if (!window.__makeSupabaseClient && !(window.supabase && window.supabase.createClient)) {
+      authView("login", "Part of the page didn't load (lib/supabase.js). Press Ctrl+F5 to reload. If it keeps happening, your web filter may be blocking judahcope1.github.io.", true);
+      return;
+    }
     var make = window.__makeSupabaseClient || function (u, k, o) { return window.supabase.createClient(u, k, o); };
     sb = make(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
     sb.auth.onAuthStateChange(function (ev) {

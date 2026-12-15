@@ -1639,7 +1639,7 @@
   async function showHome() {
     showView("home");
     var page = $("page");
-    page.innerHTML = '<div class="page"><h1>' + esc((CFG.companyName || "") + " Trackers") + '</h1><p class="sub">Hello' + (me.name ? " " + esc(me.name.split(" ")[0]) : "") + '. Here\'s where everything stands.</p><div class="hgrid" id="hCards"><p class="hint">Loading…</p></div>' +
+    page.innerHTML = '<div class="page"><h1 style="display:flex;align-items:center;gap:12px"><img src="assets/gwt-128.png" alt="" style="width:40px;height:40px">' + esc((CFG.companyName || "") + " Trackers") + '</h1><p class="sub">Hello' + (me.name ? " " + esc(me.name.split(" ")[0]) : "") + '. Here\'s where everything stands.</p><div class="hgrid" id="hCards"><p class="hint">Loading…</p></div>' +
       '<h2>Recent changes</h2><div class="panel"><table class="plain" id="hRecent"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div></div>';
     var all;
     try { all = await loadAll(); } catch (e) { fail(e); return; }

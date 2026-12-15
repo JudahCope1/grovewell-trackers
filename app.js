@@ -374,6 +374,8 @@
     prefs = Object.assign({ vis: {}, widths: {}, sort: null, newTop: !!(cur.settings && cur.settings.new_on_top),
                             group: !!cur.group_col, folded: {} }, p || {});
     $("fNewTop").checked = !!prefs.newTop;
+    $("fDoneLast").checked = prefs.doneLast !== false;
+    $("doneLastBox").classList.toggle("hidden", !C.stepIds(cur).length);
     $("fGroup").checked = !!prefs.group;
   }
   function savePrefs() { try { localStorage.setItem(prefKey(), JSON.stringify(prefs)); } catch (e) { /* storage full or blocked */ } }
@@ -448,6 +450,10 @@
   }
   $("fSearchIn").addEventListener("change", function () { prefs.searchIn = this.value; savePrefs(); render(); });
   $("fNewTop").addEventListener("change", function () { prefs.newTop = this.checked; savePrefs(); render(); });
+  $("fDoneLast").addEventListener("change", function () { prefs.doneLast = this.checked; savePrefs(); render(); });
+  function doneLast() { return prefs.doneLast !== false && C.stepIds(cur).length > 0; }
+  function isComplete(r) { return C.progressBand(cur, r) === 4; }
+  function allComplete(rows) { return rows.length > 0 && rows.every(isComplete); }
   $("fGroup").addEventListener("change", function () { prefs.group = this.checked; savePrefs(); render(); });
   $("foldAll").addEventListener("click", function () {
     prefs.folded = {};
@@ -485,6 +491,7 @@
         var b = C.progressBand(cur, r);
         if (F.prog === "0" && b !== 0) return false;
         if (F.prog === "4" && b !== 4) return false;
+        if (F.prog === "open" && b === 4) return false;
         if (F.prog === "mid" && (b === 0 || b === 4)) return false;
       }
       if (words.length) {
@@ -531,9 +538,10 @@
   function sortRecords(list) {
     var c = prefs.sort && colById(prefs.sort.col);
     if (!c) c = cols().filter(function (x) { return x.kind === "key"; })[0] || cols()[0];
-    var dir = prefs.sort && prefs.sort.desc ? -1 : 1;
+    var dir = prefs.sort && prefs.sort.desc ? -1 : 1, dl = doneLast();
     return list.slice().sort(function (a, b) {
       if (prefs.newTop && a.is_new !== b.is_new) return a.is_new ? -1 : 1;
+      if (dl) { var ca = isComplete(a), cb = isComplete(b); if (ca !== cb) return ca ? 1 : -1; }
       var va = sortValue(a, c), vb = sortValue(b, c);
       if (!va && vb) return 1;      // blanks last
       if (va && !vb) return -1;
@@ -591,11 +599,15 @@
       var subList = Object.keys(subs).map(function (k) {
         var label = mostCommon(subs[k].map(function (r) { return (r.fields.company || "").trim(); })) || "(no company name)";
         return { key: g + "|" + k, label: label, rows: subs[k] };
-      }).sort(function (a, b) { return collator.compare(a.label, b.label); });
+      }).sort(function (a, b) {
+        if (doneLast()) { var x = allComplete(a.rows), y = allComplete(b.rows); if (x !== y) return x ? 1 : -1; }
+        return collator.compare(a.label, b.label);
+      });
       var title = main || (subList[0] ? subList[0].label : "(no landlord details)");
       return { key: g, label: title, extra: others.length ? "also " + others.join(", ") : "", noEmail: !main, subs: subList, rows: rs };
     }).sort(function (a, b) {
       if (a.noEmail !== b.noEmail) return a.noEmail ? 1 : -1;
+      if (doneLast()) { var x = allComplete(a.rows), y = allComplete(b.rows); if (x !== y) return x ? 1 : -1; }
       return collator.compare(a.label, b.label);
     });
   }
@@ -603,7 +615,10 @@
     var g = {};
     list.forEach(function (r) { var v = (r.fields[colId] || "").trim(); var k = C.norm(v) || "~"; (g[k] = g[k] || { label: v || "(blank)", rows: [] }).rows.push(r); });
     return Object.keys(g).map(function (k) { return { key: "g:" + k, label: g[k].label, extra: "", subs: [], rows: g[k].rows }; })
-      .sort(function (a, b) { return collator.compare(a.label, b.label); });
+      .sort(function (a, b) {
+        if (doneLast()) { var x = allComplete(a.rows), y = allComplete(b.rows); if (x !== y) return x ? 1 : -1; }
+        return collator.compare(a.label, b.label);
+      });
   }
 
   // ================================================================= summary panel
@@ -790,6 +805,7 @@
             : '<button class="fold add" data-gfolder="' + esc(g.key) + '" title="Add a folder name for all of this landlord\'s properties">+ Add folder</button>';
         }
         body += '<tr class="grp" data-grp="' + esc(g.key) + '"><td colspan="' + span + '"><span class="caret">' + (folded ? "▸" : "▾") + "</span>" + title +
+          (C.stepIds(cur).length && allComplete(g.rows) ? '<span class="alldone">✓ all done</span>' : "") +
           '<span class="cnt">' + g.rows.length + " " + (g.rows.length === 1 ? noun().replace(/ies$/, "y").replace(/s$/, "") : noun()) +
           (g.extra ? " · " + esc(g.extra) : "") + "</span></td></tr>";
         if (folded) return;
@@ -1337,7 +1353,7 @@
       '<table class="plain"><thead><tr><th>Rule</th><th>Hides</th><th></th></tr></thead><tbody id="rlBody"></tbody></table>' +
       '<h4>Add a rule</h4><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">Ignore if <select id="rlField">' +
       textCols.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.label) + "</option>"; }).join("") +
-      '</select><select id="rlMode"><option value="contains">contains</option><option value="equals">is exactly</option></select><input type="text" id="rlVal" style="flex:1 1 180px"><button class="btn primary" id="rlAdd">Add rule</button></div>',
+      '</select><select id="rlMode"><option value="contains">contains</option><option value="equals">is exactly</option></select><input type="text" id="rlVal" style="flex:1 1 180px" placeholder="e.g. garage"><button class="btn primary" id="rlAdd">Add rule</button></div><div id="rlPrev" class="hint" style="margin-top:8px"></div>',
       '<button class="btn" id="rlDone">Done</button>', true);
     function draw() {
       m.q("#rlBody").innerHTML = rules.length ? rules.map(function (r) {
@@ -1356,10 +1372,23 @@
       rules = rules.filter(function (x) { return x.id !== id; });
       draw(); render(); savedNow();
     });
+    function preview() {
+      var v = m.q("#rlVal").value.trim(), box = m.q("#rlPrev");
+      if (!v) { box.innerHTML = ""; return; }
+      var test = { field: m.q("#rlField").value, mode: m.q("#rlMode").value, value: v };
+      var hits = records.filter(function (x) { return C.ruleMatches(x, test); });
+      var c = colById(test.field);
+      box.innerHTML = hits.length
+        ? "This would hide <b>" + hits.length + " " + esc(hits.length === 1 ? noun().replace(/ies$/, "y").replace(/s$/, "") : noun()) + "</b>, for example: " +
+          hits.slice(0, 5).map(function (x) { return "<i>" + esc(x.fields[test.field] || "") + "</i>"; }).join("; ") + (hits.length > 5 ? " …" : "") + "."
+        : "Nothing currently matches - the rule would still apply to future imports.";
+    }
+    ["rlVal", "rlField", "rlMode"].forEach(function (id) { m.q("#" + id).addEventListener(id === "rlVal" ? "input" : "change", preview); });
+    m.q("#rlVal").addEventListener("keydown", function (e) { if (e.key === "Enter") m.q("#rlAdd").click(); });
     m.q("#rlAdd").onclick = async function () {
       var v = m.q("#rlVal").value.trim(); if (!v) return;
       await addRule(m.q("#rlField").value, m.q("#rlMode").value, v);
-      m.q("#rlVal").value = ""; draw();
+      m.q("#rlVal").value = ""; preview(); draw();
     };
     m.q("#rlDone").onclick = function () { m.remove(); };
   }

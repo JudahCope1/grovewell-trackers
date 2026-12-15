@@ -221,6 +221,7 @@ table.plain th{background:#f6f8fb;position:sticky;top:0}
   .choose select{max-width:100%;font-size:13px;padding:3px 6px;border-color:#e0b85a}
   #grid.tight .step .dt{display:none}
   #grid.tight .step{justify-content:center}
+  tr.grp .alldone{margin-left:10px;color:#1f6b3d;font-size:12px;font-weight:600}
   mark.hl{background:#ffe066;color:inherit;border-radius:2px;padding:0 1px}
   #matchIn{color:#5b6472;margin-left:10px}
 </style>
@@ -288,11 +289,12 @@ table.plain th{background:#f6f8fb;position:sticky;top:0}
       <label class="f"><span>View</span>
         <select id="fView"><option value="active">Active</option><option value="ignored">Ignored</option><option value="all">All</option></select></label>
       <label class="f"><span>Progress</span>
-        <select id="fProg"><option value="all">All</option><option value="0">Nothing done</option><option value="mid">In progress</option><option value="4">Complete</option></select></label>
+        <select id="fProg"><option value="all">All</option><option value="open">Not completed</option><option value="0">Nothing done</option><option value="mid">In progress</option><option value="4">Complete</option></select></label>
       <label class="f"><span>Imported on</span><select id="fBatch"></select></label>
       <label class="f search"><span>Search</span><input id="fSearch" type="search" placeholder="Name, address, email, notes…"></label>
       <label class="f"><span>Search in</span><select id="fSearchIn" title="Which column the search looks in"></select></label>
       <div class="f"><span>&nbsp;</span><label class="chk"><input type="checkbox" id="fNewTop"> NEW on top</label></div>
+      <div class="f" id="doneLastBox"><span>&nbsp;</span><label class="chk" title="Rows with every step done go to the bottom"><input type="checkbox" id="fDoneLast" checked> Completed last</label></div>
       <div class="f hidden" id="groupBox"><span>&nbsp;</span>
         <div style="display:flex;gap:6px;align-items:center">
           <label class="chk"><input type="checkbox" id="fGroup"> <span id="groupLabel">Group by landlord</span></label>

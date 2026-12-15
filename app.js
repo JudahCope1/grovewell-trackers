@@ -133,6 +133,7 @@
     document.querySelectorAll(".adminonly").forEach(function (el) { el.classList.toggle("hidden", !me.is_admin); });
     $("newSectBtn").classList.toggle("hidden", !me.is_admin);
     $("navSettings").classList.toggle("hidden", !me.is_admin);
+    sb.from("staff").select("email,name").then(function (r) { (r.data || []).forEach(function (x) { if (x.name) staffNames[x.email] = x.name; }); });
     await loadSections();
     showHome();
   }
@@ -143,14 +144,47 @@
     if (r.error) { fail(r.error); return; }
     sections = r.data || [];
     renderSidebar();
+    refreshImportStatus();
   }
+
+  // ---------- when each section last had a fresh 10ninety import, and when the next is due
+  var lastImport = {};   // section id -> {at, label}
+  function isRealImport(b) { return !/before import tracking/i.test(b.label || ""); }
+  async function refreshImportStatus() {
+    var r = await sb.from("import_batches").select("section_id,created_at,label,stats").order("created_at", { ascending: false }).limit(1000);
+    if (r.error) return;
+    lastImport = {};
+    (r.data || []).forEach(function (b) { if (isRealImport(b) && !lastImport[b.section_id]) lastImport[b.section_id] = { at: b.created_at, label: b.label, stats: b.stats || {} }; });
+    renderSidebar();
+  }
+  function importEvery(s) {
+    var v = s.settings && s.settings.import_every_days;
+    if (v === 0 || v === "0") return 0;
+    if (v) return +v;
+    return s.import_preset !== "generic" || lastImport[s.id] ? 14 : 0;   // default: every 2 weeks for 10ninety sections
+  }
+  function importStatus(s) {
+    var every = importEvery(s), li = lastImport[s.id];
+    if (!every) return { tracked: false };
+    var days = li ? daysSince(li.at) : null;
+    var dueIn = li ? every - days : 0;
+    return { tracked: true, every: every, last: li, days: days, dueIn: dueIn, overdue: !li || dueIn < 0, today: li && dueIn === 0 };
+  }
+  function daysSince(at) {
+    var a = new Date(at), b = new Date();
+    a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0);
+    return Math.round((b - a) / 86400000);
+  }
+  function dayWord(n) { return n === 1 ? "1 day" : n + " days"; }
   function tileHTML(s, big) {
     if (s.icon) return '<span class="tile' + (big ? " big" : "") + '" style="border:0;background:none"><img src="assets/' + esc(s.icon) + '" alt=""></span>';
     return '<span class="tile' + (big ? " big" : "") + '" style="border-color:' + esc(s.color) + ';color:' + esc(s.color) + '">' + esc(s.short_code || s.name.slice(0, 3)) + "</span>";
   }
   function renderSidebar() {
     $("sectList").innerHTML = sections.map(function (s) {
-      return '<button class="sect' + (view === "section" && cur && cur.id === s.id ? " on" : "") + '" data-sect="' + esc(s.id) + '">' + tileHTML(s) + "<span>" + esc(s.name) + "</span></button>";
+      var st = importStatus(s);
+      var dot = st.tracked && (st.overdue || st.today) ? '<span class="duedot" title="Due a fresh 10ninety export">' + "</span>" : "";
+      return '<button class="sect' + (view === "section" && cur && cur.id === s.id ? " on" : "") + '" data-sect="' + esc(s.id) + '">' + tileHTML(s) + "<span>" + esc(s.name) + "</span>" + dot + "</button>";
     }).join("");
   }
   function markNav() {
@@ -1373,6 +1407,7 @@
     $("fBatch").value = F.batch; render();
     var msg = ins ? stats.matched + " matched, " + stats["new"] + " new, " + stats.review + " to check, " + stats.expiry_updates + " expiry dates updated" :
       stats["new"] + " new, " + stats.updated + " updated (nothing overwritten" + (opt.diffs ? " except the values you chose" : "") + ")";
+    refreshImportStatus();
     toast("Import done: " + msg + (stats["new"] ? ". Showing just the new ones; choose All imports to see everyone." : "."));
   }
 
@@ -1711,16 +1746,17 @@
   async function showHome() {
     showView("home");
     var page = $("page");
-    var hr = new Date().getHours();
-    var first = (me.name || me.email.split("@")[0]).split(/[ ._]/)[0];
-    first = first.charAt(0).toUpperCase() + first.slice(1);
-    var hello = (hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening") + ", " + first;
-    page.innerHTML = '<div class="page"><h1>' + esc(hello) + '</h1><p class="sub" id="hStatus">Checking the trackers…</p><div class="hgrid" id="hCards"><p class="hint">Loading…</p></div>' +
+    var seenKey = "gw:seen:" + me.email, prevSeen = null;
+    try { prevSeen = localStorage.getItem(seenKey); localStorage.setItem(seenKey, new Date().toISOString()); } catch (e) { /* ignore */ }
+    var hello = pickGreeting(prevSeen);
+    page.innerHTML = '<div class="page"><h1>' + esc(hello) + '</h1><p class="sub" id="hStatus">&nbsp;</p><div class="hgrid" id="hCards"><p class="hint">Loading…</p></div>' +
+      '<h2>10ninety exports</h2><p class="note" style="margin-top:-6px">When each section last had a fresh export imported, and when the next one is due.' + (me.is_admin ? " Change how often in the How often column." : "") + '</p>' +
+      '<div class="panel"><table class="plain" id="hImports"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
       '<h2>Recent changes</h2><div class="panel"><table class="plain" id="hRecent"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div></div>';
     var all;
     try { all = await loadAll(); } catch (e) { fail(e); return; }
     if (view !== "home") return;
-    var tot = { expired: 0, soon: 0, dupes: 0 };
+    var info = [];
     $("hCards").innerHTML = sections.map(function (s) {
       var rs = all.records.filter(function (r) { return r.section_id === s.id; });
       var rl = all.rules.filter(function (r) { return r.section_id === s.id; });
@@ -1728,8 +1764,7 @@
       var hasSteps = C.stepIds(s).length > 0, hasWarn = warnCols(s).length > 0;
       var n = function (k) { return act.filter(function (r) { return specialMatchIn(s, r, k); }).length; };
       var dups = C.findDuplicates(s, act).length;
-      if (warnCols(s).length) { tot.expired += n("expired"); tot.soon += n("soon"); }
-      tot.dupes += dups;
+      info.push({ s: s, act: act, dups: dups, nounS: nounS });
       var nounS = (s.settings && s.settings.noun) || (s.import_preset === "rtr_10ninety" ? "tenants" : s.import_preset === "ins_10ninety" ? "properties" : "rows");
       function stat(kind, val, label, cls) { return '<button class="hstat ' + cls + '" data-s="' + esc(s.id) + '" data-k="' + kind + '"' + (val ? "" : " disabled") + "><b>" + val + "</b>" + label + "</button>"; }
       return '<div class="hcard"><div class="top" data-s="' + esc(s.id) + '" data-k="">' + (s.icon ? '<img src="assets/' + esc(s.icon) + '" alt="">' : tileHTML(s)) +
@@ -1739,13 +1774,9 @@
         (hasWarn ? stat("expired", n("expired"), "expired", "bad") + stat("soon", n("soon"), "expiring in 30 days", "warn") : "") +
         stat("dupes", dups, "possible duplicates", "warn") + "</div></div>";
     }).join("") || '<p class="hint">No sections yet.</p>';
-    var parts = [];
-    if (tot.expired) parts.push(tot.expired + " expired");
-    if (tot.soon) parts.push(tot.soon + " expiring in the next 30 days");
-    if (tot.dupes) parts.push(tot.dupes + " possible duplicate" + (tot.dupes > 1 ? "s" : ""));
-    $("hStatus").textContent = parts.length
-      ? (parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] : parts[0]) + " to look at - click a number below to see " + (tot.expired + tot.soon + tot.dupes === 1 ? "it." : "them.")
-      : "Everything is up to date.";
+    await refreshImportStatus();
+    if (view !== "home") return;
+    drawImports();
     $("hCards").onclick = function (e) {
       var b = e.target.closest("[data-s]"); if (!b || b.disabled) return;
       var k = b.getAttribute("data-k");
@@ -1756,10 +1787,115 @@
     };
     var h = await sb.from("record_history").select("*").order("changed_at", { ascending: false }).limit(200);
     if (view !== "home") return;
+    $("hStatus").textContent = situationLine(prevSeen, h.data || []);
     var recIdx = {}; all.records.forEach(function (r) { recIdx[r.id] = r; });
     $("hRecent").innerHTML = h.error ? "<tbody><tr><td>" + esc(friendlyError(h.error)) + "</td></tr></tbody>" :
       "<thead><tr><th>When</th><th>Who</th><th>Section</th><th>What</th></tr></thead><tbody>" + (h.data.length ? auditRowsHTML(h.data, recIdx, null, 12).replace(/ <span class="hint">click to see each one<\/span>/g, "") :
       '<tr><td colspan="4" class="hint">Nothing yet.</td></tr>') + "</tbody>";
+  }
+
+  // ---------- Home: a greeting that changes, and a rotating line of things worth knowing
+  function firstName() {
+    var f = (me.name || me.email.split("@")[0]).split(/[ ._]/)[0];
+    return f.charAt(0).toUpperCase() + f.slice(1);
+  }
+  function pickGreeting(prevSeen) {
+    var n = firstName(), d = new Date(), hr = d.getHours(), day = d.getDay();
+    var prev = prevSeen ? new Date(prevSeen) : null;
+    var gapH = prev ? (d - prev) / 3600000 : null;
+    var sameDay = prev && prev.toDateString() === d.toDateString();
+    var pick = function (a) {
+      var last = ""; try { last = localStorage.getItem("gw:lastGreeting") || ""; } catch (e) { /* ignore */ }
+      var pool = a.filter(function (o) { return o !== last; }); var g = pool[Math.floor(Math.random() * pool.length)] || a[0];
+      try { localStorage.setItem("gw:lastGreeting", g); } catch (e) { /* ignore */ }
+      return g;
+    };
+    if (!prev) return "Welcome to Grovewell Trackers, " + n;
+    if (sameDay && gapH < 0.25) return pick(["Back again, " + n, "Hello again, " + n, "Here you are again, " + n]);
+    if (sameDay) return pick(["Welcome back, " + n, "Hello again, " + n, "Good to see you back, " + n,
+      (hr < 12 ? "Morning again, " : hr < 17 ? "Afternoon again, " : "Evening again, ") + n]);
+    if (gapH > 24 * 5) return pick(["Good to have you back, " + n, "Welcome back, " + n + " - it's been a few days", "Hello " + n + ", nice to see you again"]);
+    var opts;
+    if (hr < 5) opts = ["Burning the midnight oil, " + n + "?", "Late one tonight, " + n + "?"];
+    else if (hr < 12) opts = ["Good morning, " + n, "Morning, " + n, "Hi " + n + ", hope the morning's going well", "Morning " + n + " - let's get going"];
+    else if (hr < 17) opts = ["Good afternoon, " + n, "Afternoon, " + n, "Hi " + n + ", hope the day's going well", "Hello " + n];
+    else if (hr < 20) opts = ["Good evening, " + n, "Evening, " + n, "Hi " + n + ", winding down for the day?"];
+    else opts = ["Working late, " + n + "?", "Good evening, " + n, "Evening " + n + " - don't stay too late"];
+    if (hr >= 5 && hr < 12 && day === 1) opts.push("Happy Monday, " + n, "New week, " + n);
+    if (hr >= 5 && day === 5) opts.push("Friday already, " + n);
+    return pick(opts);
+  }
+  var staffNames = {};
+  function personName(email) {
+    if (email === me.email) return "you";
+    var n = staffNames[email] || (email || "someone").split("@")[0];
+    n = n.split(/[ ._]/)[0];
+    return n.charAt(0).toUpperCase() + n.slice(1);
+  }
+  function whenText(d) {
+    var now = new Date(), y = new Date(now); y.setDate(now.getDate() - 1);
+    var hm = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
+    if (d.toDateString() === now.toDateString()) return "earlier today at " + hm;
+    if (d.toDateString() === y.toDateString()) return "yesterday at " + hm;
+    return ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d.getDay()] + " " + d.getDate() + "/" + (d.getMonth() + 1);
+  }
+  function listNames(a) { return a.length > 1 ? a.slice(0, -1).join(", ") + " and " + a[a.length - 1] : a[0]; }
+  // One calm line about what matters right now: imports that are due, then what others changed since your last visit.
+  function situationLine(prevSeen, hist) {
+    var bits = [];
+    var overdue = sections.filter(function (s) { var st = importStatus(s); return st.tracked && (st.overdue || st.today); });
+    var soon = sections.filter(function (s) { var st = importStatus(s); return st.tracked && !st.overdue && !st.today && st.dueIn <= 2; });
+    if (overdue.length) bits.push(listNames(overdue.map(function (s) { return s.name; })) + (overdue.length > 1 ? " are" : " is") + " due a fresh 10ninety export.");
+    else if (soon.length) bits.push(listNames(soon.map(function (s) { return s.name; })) + " export" + (soon.length > 1 ? "s are" : " is") + " due " + (importStatus(soon[0]).dueIn === 1 ? "tomorrow." : "in 2 days."));
+    if (prevSeen) {
+      var since = new Date(prevSeen), by = {};
+      hist.forEach(function (x) {
+        if (x.kind === "auth" || !x.changed_by || x.changed_by === me.email) return;
+        if (new Date(x.changed_at) > since) by[x.changed_by] = (by[x.changed_by] || 0) + 1;
+      });
+      var who = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; });
+      if (who.length) {
+        bits.push("Since you were last in (" + whenText(since) + "), " + listNames(who.map(function (e) { return personName(e) + " made " + by[e] + " change" + (by[e] > 1 ? "s" : ""); })) + ".");
+      }
+    }
+    if (!bits.length) {
+      var calm = ["Nothing needs you right now.", "All quiet - nothing waiting on you.", "Everything's in hand.", "Nothing new since you were last here."];
+      return prevSeen ? calm[Math.floor(Math.random() * calm.length)] : "Everything's set up and ready.";
+    }
+    return bits.join(" ");
+  }
+  function drawImports() {
+    var rows = sections.map(function (s) {
+      var st = importStatus(s), li = lastImport[s.id], every = importEvery(s);
+      var last = li ? esc(nowStampFrom(li.at).slice(0, 10)) + ' <span class="hint">(' + (daysSince(li.at) === 0 ? "today" : daysSince(li.at) === 1 ? "yesterday" : dayWord(daysSince(li.at)) + " ago") + ")</span>" +
+        '<div class="hint" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(li.label || "") + '">' + esc((li.label || "").replace(/^\S+ \S+ \(|\)$/g, "")) + "</div>" : '<span class="hint">No import yet</span>';
+      var opts = [0, 7, 14, 21, 28, 30, 60];
+      if (opts.indexOf(every) < 0) opts.push(every);
+      var everyHTML = me.is_admin
+        ? '<select data-every="' + esc(s.id) + '">' + opts.sort(function (a, b) { return a - b; }).map(function (o) { return '<option value="' + o + '"' + (o === every ? " selected" : "") + ">" + (o ? "Every " + (o % 7 === 0 ? (o / 7 === 1 ? "week" : o / 7 + " weeks") : o + " days") : "Not tracked") + "</option>"; }).join("") + "</select>"
+        : (every ? "Every " + (every % 7 === 0 ? (every / 7 === 1 ? "week" : every / 7 + " weeks") : every + " days") : "Not tracked");
+      var due = !st.tracked ? '<span class="hint">-</span>'
+        : !li ? '<span class="pill review">Not imported yet</span>'
+        : st.dueIn < 0 ? '<span class="pill review">Overdue by ' + dayWord(-st.dueIn) + "</span>"
+        : st.dueIn === 0 ? '<span class="pill differs">Due today</span>'
+        : st.dueIn <= 2 ? '<span class="pill differs">Due in ' + dayWord(st.dueIn) + "</span>"
+        : '<span class="pill same">Due in ' + dayWord(st.dueIn) + "</span>";
+      return '<tr><td style="white-space:nowrap"><span style="display:inline-flex;align-items:center;gap:8px">' + tileHTML(s) + esc(s.name) + "</span></td><td>" + last + "</td><td>" + everyHTML + "</td><td>" + due +
+        '</td><td style="text-align:right"><button class="btn small" data-impnow="' + esc(s.id) + '">Import now</button></td></tr>';
+    }).join("");
+    $("hImports").innerHTML = "<thead><tr><th>Section</th><th>Last import</th><th>How often</th><th>Next one</th><th></th></tr></thead><tbody>" + rows + "</tbody>";
+    $("hImports").onchange = async function (e) {
+      var sel = e.target.closest("[data-every]"); if (!sel) return;
+      var s = sectById(sel.getAttribute("data-every"));
+      var settings = Object.assign({}, s.settings || {}, { import_every_days: +sel.value });
+      var r = await sb.from("sections").update({ settings: settings }).eq("id", s.id);
+      if (r.error) return fail(r.error);
+      s.settings = settings; savedNow(); drawImports(); renderSidebar();
+    };
+    $("hImports").onclick = function (e) {
+      var b = e.target.closest("[data-impnow]"); if (!b) return;
+      openSection(b.getAttribute("data-impnow")).then(function () { $("importBtn").click(); });
+    };
   }
 
   // ================================================================= Audit trail

@@ -197,6 +197,16 @@ table.plain th{background:#f6f8fb;position:sticky;top:0}
   tr.agrp .caret{display:inline-block;width:12px;color:#5b6472}
   tr.achild td{background:#fbfcfe;font-size:13px}
   tr.achild td:last-child{padding-left:28px}
+  .pulse{min-height:52px;margin:2px 0 18px;display:flex;flex-direction:column;gap:6px}
+  .pulse-text{color:#3d4656;font-size:15px;animation:pulseIn .45s ease}
+  .pulse-text.link{cursor:pointer}
+  .pulse-text.link:hover{color:#1f3a8a}
+  .pulse-dots{display:flex;gap:5px}
+  .pulse-dots button{width:7px;height:7px;border-radius:50%;border:0;padding:0;background:#cfd5df;cursor:pointer}
+  .pulse-dots button.on{background:#4b5bd6}
+  @keyframes pulseIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+  .duedot{width:8px;height:8px;border-radius:50%;background:#e5484d;margin-left:auto;flex:none;box-shadow:0 0 0 3px rgba(229,72,77,.18)}
+  #hImports select{padding:3px 6px}
   mark.hl{background:#ffe066;color:inherit;border-radius:2px;padding:0 1px}
   #matchIn{color:#5b6472;margin-left:10px}
 </style>

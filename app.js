@@ -383,7 +383,29 @@
   function isShown(c) { return c.id in prefs.vis ? !!prefs.vis[c.id] : c.visible !== false; }
   function shownCols() { return cols().filter(isShown); }
   var DEFAULT_W = { key: 220, text: 160, longtext: 240, step: 132, date: 112 };
-  function widthOf(c) { return prefs.widths[c.id] || (c.id === "property" ? 260 : c.id === "email" ? 210 : DEFAULT_W[c.kind] || 150); }
+  function baseW(c) { return c.id === "property" ? 260 : c.id === "email" ? 210 : DEFAULT_W[c.kind] || 150; }
+  function minW(c) { return c.kind === "step" ? 54 : c.kind === "date" ? 86 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
+  // Columns you haven't sized yourself share out the screen width so there's no sideways scroll (when it can fit).
+  var fitW = {}, fitTimer = null;
+  window.addEventListener("resize", function () { clearTimeout(fitTimer); fitTimer = setTimeout(function () { if (view === "section" && cur) render(); }, 200); });
+  function computeFit(shown) {
+    fitW = {};
+    var wrap = $("gridwrap"), avail = (wrap && wrap.clientWidth ? wrap.clientWidth : window.innerWidth - 240) - MENU_W - 4;
+    var free = shown.filter(function (c) { return !prefs.widths[c.id]; });
+    if (!free.length) return;
+    var fixed = shown.reduce(function (s, c) { return s + (prefs.widths[c.id] || 0); }, 0), space = avail - fixed;
+    var base = free.reduce(function (s, c) { return s + baseW(c); }, 0);
+    var mins = free.reduce(function (s, c) { return s + minW(c); }, 0);
+    if (space >= base) {   // room to spare: widen text columns, keep tick columns modest
+      var textCols = free.filter(function (c) { return c.kind !== "step" && c.kind !== "date"; });
+      var extra = space - base, tw = textCols.reduce(function (s, c) { return s + baseW(c); }, 0) || 1;
+      free.forEach(function (c) { fitW[c.id] = Math.floor(baseW(c) + (textCols.indexOf(c) >= 0 ? extra * baseW(c) / tw : 0)); });
+    } else if (space >= mins) {   // squeeze everything proportionally between its normal and smallest width
+      var k = (space - mins) / (base - mins);
+      free.forEach(function (c) { fitW[c.id] = Math.floor(minW(c) + (baseW(c) - minW(c)) * k); });
+    } else free.forEach(function (c) { fitW[c.id] = minW(c); });
+  }
+  function widthOf(c) { return prefs.widths[c.id] || fitW[c.id] || baseW(c); }
 
   // ================================================================= toolbar
   function renderToolbar() {
@@ -716,6 +738,7 @@
   function render() {
     if (!cur) return;
     var shown = shownCols();
+    computeFit(shown);
     var list = sortRecords(visibleRecords());
     var aiNote = "";
     if (!list.length && F.search && F.search.replace(/\s/g, "").length >= 3) {
@@ -784,6 +807,7 @@
     }
     var wrap = $("gridwrap"), top = wrap.scrollTop, left = wrap.scrollLeft;
     $("grid").innerHTML = head + "<tbody>" + body + "</tbody>";
+    $("grid").classList.toggle("tight", shown.some(function (c) { return c.kind === "step" && widthOf(c) < 104; }));
     $("grid").style.width = shown.reduce(function (s, c) { return s + widthOf(c); }, MENU_W) + "px";
     lastList = list;
     renderBulkBar(); renderDupBtn(); renderUndo();

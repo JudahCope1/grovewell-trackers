@@ -189,7 +189,7 @@
     var seen = {}, items = [];
     rowsToObjects(rows2d, hi).forEach(function (raw) {
       var row = rtrNormaliseRow(raw);
-      var name = (row.name || "").trim(), prop = (row.property || "").trim();
+      var name = (row.name || "").trim(), prop = simplifyAddress((row.property || "").trim());
       if (!name || !prop) { items.push({ status: "skip", fields: row, reason: "No tenant name or property." }); return; }
       var key = makeKey(section, { name: name, property: prop });
       if (seen[key]) return;
@@ -442,7 +442,8 @@
     }
     meta.last_seen_in_import = nowIso;
     if (!existing) {
-      fields.property = row.address;
+      fields.property = simplifyAddress(row.address);
+      if (fields.property !== String(row.address || "").trim()) meta.full_address = row.address;
       if (row.landlord_email) fields.email = row.landlord_email;
       if (row.landlord) fields.company = row.landlord;
     }
@@ -495,6 +496,7 @@
           fields[c.id] = cellText(v);
         }
       });
+      if (fields.property) fields.property = simplifyAddress(fields.property);
       if (keys.some(function (k) { return !fields[k]; })) { items.push({ status: "skip", fields: fields, reason: "Missing " + keys.join(" / ") + "." }); return; }
       var key = makeKey(section, fields);
       if (seen[key]) return;
@@ -739,6 +741,25 @@
     if (ns < 0.85) return null;
     return { score: ns, why: "Very similar " + (k === "name" ? "name" : k) };
   }
+  // Shorten an address to "flat/unit, building/street, POSTCODE", dropping area, town and county.
+  // e.g. "242 Clock Face Road, Clock Face, St. Helens, Merseyside WA9 4LX" -> "242 Clock Face Road, WA9 4LX"
+  var PC_END = /\b([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})\s*$/i;
+  var UNIT_START = /^(flat|apartment|apt|unit|studio|room|garage|block|suite|maisonette|plot)\b/i;
+  function simplifyAddress(s) {
+    var raw = String(s || "").replace(/\s+/g, " ").trim();
+    if (!raw) return raw;
+    var m = raw.match(PC_END);
+    if (!m) return raw;                                   // no postcode: leave it alone
+    var pc = (m[1] + " " + m[2]).toUpperCase();
+    var parts = raw.slice(0, m.index).split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+    if (!parts.length) return pc;
+    var keep = [], i = 0;
+    while (i < parts.length && UNIT_START.test(parts[i]) && !/\b(road|street|lane|avenue|drive|close|way|court|place|crescent|grove|terrace|walk)\b/i.test(parts[i].replace(UNIT_START, ""))) keep.push(parts[i++]);
+    if (i < parts.length) keep.push(parts[i++]);           // the main line (house + street, or building name)
+    while (i < parts.length && /^\d/.test(parts[i])) keep.push(parts[i++]);   // "Fusion 1, 18 Middlewood Street"
+    return keep.join(", ") + ", " + pc;
+  }
+
   // The AI ("meaning fingerprint") is good at spotting the same supplier written differently,
   // but it thinks Flat 1 and Flat 4 at one address are the same. So an AI suggestion only counts
   // if these strict checks also pass.
@@ -816,7 +837,7 @@
     ruleMatches: ruleMatches, matchingRules: matchingRules, isIgnored: isIgnored,
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,
-    stepMatches: stepMatches, convertOldRtr: convertOldRtr, findDuplicates: findDuplicates, similarTo: similarTo, compareRows: compareRows, aiGate: aiGate, addrInfo: addrInfo, convertOldIns: convertOldIns
+    stepMatches: stepMatches, convertOldRtr: convertOldRtr, findDuplicates: findDuplicates, similarTo: similarTo, compareRows: compareRows, aiGate: aiGate, addrInfo: addrInfo, simplifyAddress: simplifyAddress, convertOldIns: convertOldIns
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Core;
   else root.Core = Core;

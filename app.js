@@ -84,7 +84,8 @@
     authView("login", "Signing in…");
     var r = await sb.auth.signInWithPassword({ email: $("loginEmail").value.trim(), password: $("loginPass").value });
     if (r.error) { authView("login", /invalid/i.test(r.error.message) ? "That email and password don't match." : friendlyError(r.error), true); return; }
-    start(r.data.session);
+    await start(r.data.session);
+    logAuth("signed in");
   });
   $("forgotBtn").addEventListener("click", async function () {
     var email = $("loginEmail").value.trim();
@@ -103,7 +104,13 @@
     var s = await sb.auth.getSession();
     start(s.data.session);
   });
+  function logAuth(ev) {
+    var ua = navigator.userAgent, dev = /Mobi|Android|iPhone|iPad/.test(ua) ? "phone/tablet" : "computer";
+    var br = /Edg\//.test(ua) ? "Edge" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "browser";
+    try { return sb.rpc("log_auth_event", { p_event: ev, p_detail: br + " on " + dev }).then(function () {}, function () {}); } catch (e) { return Promise.resolve(); }
+  }
   $("signOutBtn").addEventListener("click", async function () {
+    await logAuth("signed out");
     if (channel) { sb.removeChannel(channel); channel = null; }
     await sb.auth.signOut();
     setFavicon();
@@ -1704,11 +1711,16 @@
   async function showHome() {
     showView("home");
     var page = $("page");
-    page.innerHTML = '<div class="page"><h1 style="display:flex;align-items:center;gap:12px"><img src="assets/gwt-128.png" alt="" style="width:40px;height:40px">' + esc((CFG.companyName || "") + " Trackers") + '</h1><p class="sub">Hello' + (me.name ? " " + esc(me.name.split(" ")[0]) : "") + '. Here\'s where everything stands.</p><div class="hgrid" id="hCards"><p class="hint">Loading…</p></div>' +
+    var hr = new Date().getHours();
+    var first = (me.name || me.email.split("@")[0]).split(/[ ._]/)[0];
+    first = first.charAt(0).toUpperCase() + first.slice(1);
+    var hello = (hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening") + ", " + first;
+    page.innerHTML = '<div class="page"><h1>' + esc(hello) + '</h1><p class="sub" id="hStatus">Checking the trackers…</p><div class="hgrid" id="hCards"><p class="hint">Loading…</p></div>' +
       '<h2>Recent changes</h2><div class="panel"><table class="plain" id="hRecent"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div></div>';
     var all;
     try { all = await loadAll(); } catch (e) { fail(e); return; }
     if (view !== "home") return;
+    var tot = { expired: 0, soon: 0, dupes: 0 };
     $("hCards").innerHTML = sections.map(function (s) {
       var rs = all.records.filter(function (r) { return r.section_id === s.id; });
       var rl = all.rules.filter(function (r) { return r.section_id === s.id; });
@@ -1716,6 +1728,8 @@
       var hasSteps = C.stepIds(s).length > 0, hasWarn = warnCols(s).length > 0;
       var n = function (k) { return act.filter(function (r) { return specialMatchIn(s, r, k); }).length; };
       var dups = C.findDuplicates(s, act).length;
+      if (warnCols(s).length) { tot.expired += n("expired"); tot.soon += n("soon"); }
+      tot.dupes += dups;
       var nounS = (s.settings && s.settings.noun) || (s.import_preset === "rtr_10ninety" ? "tenants" : s.import_preset === "ins_10ninety" ? "properties" : "rows");
       function stat(kind, val, label, cls) { return '<button class="hstat ' + cls + '" data-s="' + esc(s.id) + '" data-k="' + kind + '"' + (val ? "" : " disabled") + "><b>" + val + "</b>" + label + "</button>"; }
       return '<div class="hcard"><div class="top" data-s="' + esc(s.id) + '" data-k="">' + (s.icon ? '<img src="assets/' + esc(s.icon) + '" alt="">' : tileHTML(s)) +
@@ -1725,6 +1739,13 @@
         (hasWarn ? stat("expired", n("expired"), "expired", "bad") + stat("soon", n("soon"), "expiring in 30 days", "warn") : "") +
         stat("dupes", dups, "possible duplicates", "warn") + "</div></div>";
     }).join("") || '<p class="hint">No sections yet.</p>';
+    var parts = [];
+    if (tot.expired) parts.push(tot.expired + " expired");
+    if (tot.soon) parts.push(tot.soon + " expiring in the next 30 days");
+    if (tot.dupes) parts.push(tot.dupes + " possible duplicate" + (tot.dupes > 1 ? "s" : ""));
+    $("hStatus").textContent = parts.length
+      ? (parts.length > 1 ? parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1] : parts[0]) + " to look at - click a number below to see " + (tot.expired + tot.soon + tot.dupes === 1 ? "it." : "them.")
+      : "Everything is up to date.";
     $("hCards").onclick = function (e) {
       var b = e.target.closest("[data-s]"); if (!b || b.disabled) return;
       var k = b.getAttribute("data-k");
@@ -1733,11 +1754,11 @@
         if (k) { F.special = k; render(); renderChip(); }
       });
     };
-    var h = await sb.from("record_history").select("*").order("changed_at", { ascending: false }).limit(12);
+    var h = await sb.from("record_history").select("*").order("changed_at", { ascending: false }).limit(200);
     if (view !== "home") return;
     var recIdx = {}; all.records.forEach(function (r) { recIdx[r.id] = r; });
     $("hRecent").innerHTML = h.error ? "<tbody><tr><td>" + esc(friendlyError(h.error)) + "</td></tr></tbody>" :
-      "<thead><tr><th>When</th><th>Who</th><th>Section</th><th>What</th></tr></thead><tbody>" + (h.data.length ? h.data.map(function (x) { return auditRow(x, recIdx); }).join("") :
+      "<thead><tr><th>When</th><th>Who</th><th>Section</th><th>What</th></tr></thead><tbody>" + (h.data.length ? auditRowsHTML(h.data, recIdx, null, 12).replace(/ <span class="hint">click to see each one<\/span>/g, "") :
       '<tr><td colspan="4" class="hint">Nothing yet.</td></tr>') + "</tbody>";
   }
 
@@ -1762,6 +1783,10 @@
         return esc(cl(k)) + " " + esc(histValue(ch.from)) + " → " + esc(histValue(ch.to));
       }).join("; ");
     }
+    if (kind === "auth") {
+      var det = (x.changes && x.changes.detail) ? ' <span class="hint">(' + esc(x.changes.detail) + ")</span>" : "";
+      return (x.action === "signed in" ? '<span class="pill matched">Signed in</span>' : '<span class="pill same">Signed out</span>') + det;
+    }
     var what = { sections: "Section", ignore_rules: "Ignore rule", staff: "Staff member", comments: "Comment" }[kind] || kind;
     if (kind === "comments") {
       var on = recIdx[x.record_id] ? " on <b>" + esc(recLabel(sec, recIdx[x.record_id])) + "</b>" : "";
@@ -1773,18 +1798,64 @@
   }
   function auditRow(x, recIdx) {
     var sec = sectById(x.section_id);
-    return "<tr><td style=\"white-space:nowrap\">" + esc(nowStampFrom(x.changed_at)) + "</td><td>" + esc(x.changed_by || "system") + "</td><td>" + esc(sec ? sec.name : x.kind === "staff" ? "Settings" : "") + "</td><td>" + auditWhat(x, recIdx) + "</td></tr>";
+    return "<tr><td style=\"white-space:nowrap\">" + esc(nowStampFrom(x.changed_at)) + "</td><td>" + esc(x.changed_by || "system") + "</td><td>" + esc(sec ? sec.name : x.kind === "staff" ? "Settings" : x.kind === "auth" ? "Sign-in" : "") + "</td><td>" + auditWhat(x, recIdx) + "</td></tr>";
+  }
+  // Bulk actions (one person changing many rows the same way within a minute, or an import)
+  // are shown as one line that can be opened to see each row.
+  function auditSig(x) {
+    if ((x.kind || "records") !== "records") return null;
+    if (x.action !== "changed") return x.action;
+    return Object.keys(x.changes || {}).sort().map(function (k) {
+      var to = x.changes[k] && x.changes[k].to;
+      return k + "=" + (to && typeof to === "object" ? String(to.v) : k === "ignored" ? String(to) : "*");
+    }).join("&");
+  }
+  function groupAudit(list) {
+    var out = [];
+    list.forEach(function (x) {
+      var g = out[out.length - 1], sig = auditSig(x);
+      if (g && sig && g.sig === sig && g.who === x.changed_by && g.sec === x.section_id &&
+          Math.abs(new Date(g.last) - new Date(x.changed_at)) <= 90000) { g.rows.push(x); g.last = x.changed_at; return; }
+      out.push({ sig: sig, who: x.changed_by, sec: x.section_id, last: x.changed_at, rows: [x] });
+    });
+    return out;
+  }
+  function auditGroupSummary(g) {
+    var x = g.rows[0], sec = sectById(x.section_id), n = g.rows.length;
+    var nounS = (sec && sec.settings && sec.settings.noun) || (sec && sec.import_preset === "rtr_10ninety" ? "tenants" : sec && sec.import_preset === "ins_10ninety" ? "properties" : "rows");
+    var cl = function (k) { var c = sec && C.columnsOf(sec).filter(function (y) { return y.id === k; })[0]; return c ? c.label : k.replace(/_/g, " "); };
+    if (x.action === "added") return "<b>Added " + n + " " + esc(nounS) + "</b>";
+    if (x.action === "deleted") return "<b>Deleted " + n + " " + esc(nounS) + "</b>";
+    return "<b>" + Object.keys(x.changes || {}).map(function (k) {
+      var to = x.changes[k].to;
+      if (k === "ignored") return to ? "Ignored" : "Stopped ignoring";
+      return esc(cl(k)) + (to && typeof to === "object" ? " → " + esc(histValue(to).replace(/ \d\d\/\d\d\/\d{4}$/, "")) : " changed");
+    }).join(", ") + " on " + n + " " + esc(nounS) + "</b>";
+  }
+  function auditRowsHTML(list, recIdx, open, maxGroups) {
+    var groups = groupAudit(list);
+    if (maxGroups) groups = groups.slice(0, maxGroups);
+    return groups.map(function (g, i) {
+      if (g.rows.length < 3) return g.rows.map(function (x) { return auditRow(x, recIdx); }).join("");
+      var x = g.rows[0], sec = sectById(x.section_id), isOpen = open && open[x.id];
+      var first = g.rows[g.rows.length - 1];
+      return '<tr class="agrp" data-ag="' + x.id + '"><td style="white-space:nowrap">' + esc(nowStampFrom(x.changed_at)) +
+        (nowStampFrom(first.changed_at) !== nowStampFrom(x.changed_at) ? '<div class="hint">from ' + esc(nowStampFrom(first.changed_at).slice(-5)) + "</div>" : "") +
+        "</td><td>" + esc(x.changed_by || "system") + "</td><td>" + esc(sec ? sec.name : "") + '</td><td><span class="caret">' + (isOpen ? "▾" : "▸") + "</span> " +
+        auditGroupSummary(g) + ' <span class="hint">' + (isOpen ? "click to close" : "click to see each one") + "</span></td></tr>" +
+        (isOpen ? g.rows.map(function (y) { return auditRow(y, recIdx).replace("<tr>", '<tr class="achild">'); }).join("") : "");
+    }).join("");
   }
   async function showAudit() {
     showView("audit");
     var page = $("page");
     page.innerHTML = '<div class="page"><h1>Audit trail</h1><p class="sub">Every change, by whom and when, across all sections.</p>' +
       '<div class="filters"><label>Section<select id="auSec"><option value="">All</option>' + sections.map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.name) + "</option>"; }).join("") +
-      '<option value="_admin">Settings, staff &amp; rules</option></select></label><label>Person<select id="auWho"><option value="">Everyone</option></select></label>' +
+      '<option value="_admin">Settings, staff &amp; rules</option><option value="_auth">Sign-ins</option></select></label><label>Person<select id="auWho"><option value="">Everyone</option></select></label>' +
       '<label>From<input type="date" id="auFrom"></label><label>To<input type="date" id="auTo"></label><label style="flex:1 1 200px">Search<input type="search" id="auQ" placeholder="Name, address, step…"></label>' +
       '<button class="btn" id="auExport">Export to Excel</button></div><div class="panel"><table class="plain"><thead><tr><th>When</th><th>Who</th><th>Section</th><th>What changed</th></tr></thead><tbody id="auBody"><tr><td colspan="4" class="hint">Loading…</td></tr></tbody></table></div>' +
       '<div style="margin-top:10px;display:flex;gap:10px;align-items:center"><button class="btn" id="auMore">Load older</button><span class="hint" id="auCount"></span></div></div>';
-    var rows = [], recIdx = {}, from = 0;
+    var rows = [], recIdx = {}, from = 0, openGroups = {};
     try { (await loadAll()).records.forEach(function (r) { recIdx[r.id] = r; }); } catch (e) { /* labels fall back to stored names */ }
     async function more() {
       var q = sb.from("record_history").select("*").order("changed_at", { ascending: false });
@@ -1801,8 +1872,9 @@
     function filtered() {
       var s = $("auSec").value, w = $("auWho").value, f = $("auFrom").value, t = $("auTo").value, q = C.norm($("auQ").value);
       return rows.filter(function (x) {
-        if (s === "_admin" && x.kind === "records") return false;
-        if (s && s !== "_admin" && x.section_id !== s) return false;
+        if (s === "_admin" && (x.kind === "records" || x.kind === "auth")) return false;
+        if (s === "_auth" && x.kind !== "auth") return false;
+        if (s && s !== "_admin" && s !== "_auth" && x.section_id !== s) return false;
         if (w && x.changed_by !== w) return false;
         var day = (x.changed_at || "").slice(0, 10);
         if (f && day < f) return false;
@@ -1813,11 +1885,16 @@
     }
     function draw() {
       var list = filtered();
-      $("auBody").innerHTML = list.length ? list.map(function (x) { return auditRow(x, recIdx); }).join("") : '<tr><td colspan="4" class="hint">Nothing matches.</td></tr>';
+      $("auBody").innerHTML = list.length ? auditRowsHTML(list, recIdx, openGroups) : '<tr><td colspan="4" class="hint">Nothing matches.</td></tr>';
       $("auCount").textContent = "Showing " + list.length + " of " + rows.length + " loaded changes";
     }
     ["auSec", "auWho", "auFrom", "auTo"].forEach(function (id) { $(id).addEventListener("change", draw); });
     $("auQ").addEventListener("input", draw);
+    $("auBody").addEventListener("click", function (e) {
+      var g = e.target.closest("tr.agrp"); if (!g) return;
+      var id = g.getAttribute("data-ag"); if (openGroups[id]) delete openGroups[id]; else openGroups[id] = true;
+      draw();
+    });
     $("auMore").onclick = more;
     $("auExport").onclick = function () {
       var aoa = [["When", "Who", "Section", "What changed"]].concat(filtered().map(function (x) {

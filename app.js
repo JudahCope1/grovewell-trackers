@@ -175,6 +175,44 @@
     a.setHours(0, 0, 0, 0); b.setHours(0, 0, 0, 0);
     return Math.round((b - a) / 86400000);
   }
+  // ---------- "How to export from 10ninety" instructions, per section (admins can edit)
+  var GUIDE_DEFAULTS = {
+    rtr_10ninety: { file: "TenantsWithoutRightToRent.xls", steps: "Open 10ninety and go to Alerts.\nChoose the Right to Rent alert (tenants without Right to Rent).\nSet the filters you normally use.\nClick Export to save the .xls file.\nCome back here, click Import, and choose that file." },
+    ins_10ninety: { file: "Property Insurance Alerts (.xls)", steps: "Open 10ninety and go to Alerts.\nChoose Property Insurance Alerts.\nSet the filters you normally use.\nClick Export to save the .xls file.\nCome back here, click Import, and choose that file." },
+    generic: { file: "SuppliersWithPLInsuranceDue.xls", steps: "Open 10ninety and go to Alerts.\nChoose Suppliers with PL insurance due.\nSet the filters you normally use.\nClick Export to save the .xls file.\nCome back here, click Import, and choose that file." }
+  };
+  function guideOf(s) {
+    var g = (s.settings && s.settings.export_guide) || {}, d = GUIDE_DEFAULTS[s.import_preset] || GUIDE_DEFAULTS.generic;
+    return { url: g.url || "", file: g.file || d.file, steps: g.steps || d.steps, custom: !!(g.url || g.steps) };
+  }
+  function guideHTML(s) {
+    var g = guideOf(s);
+    return (g.url ? '<p><a class="btn small primary" href="' + esc(g.url) + '" target="_blank" rel="noopener">Open 10ninety ↗</a></p>' : "") +
+      "<ol class=\"guide\">" + g.steps.split(/\n+/).filter(function (x) { return x.trim(); }).map(function (x) { return "<li>" + esc(x.trim()) + "</li>"; }).join("") + "</ol>" +
+      '<p class="hint">The file is usually called <b>' + esc(g.file) + "</b>." + (g.custom ? "" : " These are general steps - an admin can replace them with your exact ones.") + "</p>";
+  }
+  function showGuide(s) {
+    var g = guideOf(s);
+    var m = modal("How to export: " + s.name, '<div id="gView">' + guideHTML(s) + "</div>" +
+      (me.is_admin ? '<div id="gEdit" class="hidden"><label class="f" style="display:block"><span>Link to the 10ninety page (optional)</span><input type="url" id="gUrl" style="width:100%" placeholder="https://..." value="' + esc(g.url) + '"></label>' +
+        '<label class="f" style="display:block;margin-top:8px"><span>Steps - one per line, including what to filter by</span><textarea id="gSteps" style="width:100%;min-height:150px">' + esc(g.steps) + "</textarea></label>" +
+        '<label class="f" style="display:block;margin-top:8px"><span>What the exported file is called</span><input type="text" id="gFile" style="width:100%" value="' + esc(g.file) + '"></label></div>' : ""),
+      (me.is_admin ? '<button class="btn" id="gEditBtn">Edit these steps</button>' : "") + '<button class="btn" id="gClose">Close</button>' +
+      '<button class="btn primary" id="gImport">Import now</button>' + (me.is_admin ? '<button class="btn primary hidden" id="gSave">Save</button>' : ""));
+    m.q("#gClose").onclick = function () { m.remove(); };
+    m.q("#gImport").onclick = function () { m.remove(); openSection(s.id).then(function () { $("importBtn").click(); }); };
+    if (me.is_admin) {
+      m.q("#gEditBtn").onclick = function () { m.q("#gView").classList.add("hidden"); m.q("#gEdit").classList.remove("hidden"); this.classList.add("hidden"); m.q("#gImport").classList.add("hidden"); m.q("#gSave").classList.remove("hidden"); };
+      m.q("#gSave").onclick = async function () {
+        var url = m.q("#gUrl").value.trim();
+        if (url && !/^https?:\/\//i.test(url)) url = "https://" + url;
+        var settings = Object.assign({}, s.settings || {}, { export_guide: { url: url, steps: m.q("#gSteps").value.trim(), file: m.q("#gFile").value.trim() } });
+        var r = await sb.from("sections").update({ settings: settings }).eq("id", s.id);
+        if (r.error) return fail(r.error);
+        s.settings = settings; savedNow(); m.remove(); showGuide(s);
+      };
+    }
+  }
   function dayWord(n) { return n === 1 ? "1 day" : n + " days"; }
   function tileHTML(s, big) {
     if (s.icon) return '<span class="tile' + (big ? " big" : "") + '" style="border:0;background:none"><img src="assets/' + esc(s.icon) + '" alt=""></span>';
@@ -248,6 +286,42 @@
       from += size;
     }
   }
+  // ================================================================= AI matching (Supabase's built-in model)
+  // Fingerprints ("embeddings") are made inside Supabase; nothing goes to an outside AI service.
+  var aiOK = true, aiPairs = [], aiPairsFor = null;
+  async function aiEmbed(texts) {
+    if (!aiOK || !texts.length || !sb.functions) return null;
+    try {
+      var r = await sb.functions.invoke("ai-match", { body: { action: "embed", texts: texts } });
+      if (r.error || !r.data || !r.data.vectors) { if (r.error && /401|403|JWT/i.test(String(r.error.message || r.error))) aiOK = false; return null; }
+      return r.data.vectors;
+    } catch (e) { return null; }
+  }
+  function aiText(sec, fields) {
+    var keys = sec.key_cols && sec.key_cols.length ? sec.key_cols : C.columnsOf(sec).filter(function (c) { return c.kind === "key"; }).map(function (c) { return c.id; });
+    return keys.map(function (k) { return String(fields[k] || "").trim(); }).filter(Boolean).join(", ").toLowerCase().replace(/\s+/g, " ");
+  }
+  async function loadAiPairs(sec) {
+    var r = await sb.rpc("ai_similar_pairs", { p_section: sec.id, p_min: 0.93 });
+    return r.error ? [] : (r.data || []);
+  }
+  // Pairs the AI thinks are the same, which also pass the strict checks and aren't already found by the rules.
+  function aiDupes(sec, recs, pairs, ruleDupes) {
+    var idx = {}, have = {};
+    recs.forEach(function (r) { idx[r.id] = r; });
+    ruleDupes.forEach(function (d) { have[[d.a.id, d.b.id].sort().join("|")] = 1; });
+    var out = [];
+    pairs.forEach(function (p) {
+      var a = idx[p.a], b = idx[p.b];
+      if (!a || !b || have[[a.id, b.id].sort().join("|")]) return;
+      var na = (a.meta && a.meta.not_dupe_of) || [], nb = (b.meta && b.meta.not_dupe_of) || [];
+      if (na.indexOf(b.id) >= 0 || nb.indexOf(a.id) >= 0) return;
+      var g = C.aiGate(sec, a, b, p.similarity);
+      if (g) out.push({ a: a, b: b, score: g.score, why: g.why });
+    });
+    return out;
+  }
+
   async function loadSectionData() {
     try {
       var res = await Promise.all([
@@ -262,6 +336,8 @@
       byId = {};
       records.forEach(function (r) { byId[r.id] = r; });
       dupesFor = null;
+      var secNow = cur;
+      loadAiPairs(secNow).then(function (p) { if (cur === secNow) { aiPairs = p; aiPairsFor = secNow.id; dupesFor = null; renderDupBtn(); } });
     } catch (e) { fail(e); records = []; rules = []; batches = []; }
     renderToolbar();
     render();
@@ -592,15 +668,43 @@
       shown.map(function (c) { return c.kind === "step" ? stepCell(r, c) : textCell(r, c, c === firstText); }).join("") + "</tr>";
   }
 
+  var aiSearch = { key: "", ids: null };
+  async function runAiSearch(key, q) {
+    aiSearch = { key: key, ids: null };
+    var sec = cur, vec = await aiEmbed([q]);
+    if (aiSearch.key !== key) return;
+    if (!vec || !vec[0]) { aiSearch.ids = []; render(); return; }
+    var r = await sb.rpc("ai_nearest", { p_section: sec.id, p_vec: vec[0], p_k: 15 });
+    if (aiSearch.key !== key) return;
+    var digits = (q.match(/\d+[a-z]?/gi) || []).map(function (d) { return d.toLowerCase(); });
+    aiSearch.ids = (r.data || []).filter(function (h) {
+      if (h.similarity < 0.82) return false;
+      var rec = byId[h.record_id]; if (!rec) return false;
+      if (!digits.length) return true;
+      var txt = " " + aiText(sec, rec.fields).replace(/[^a-z0-9]+/g, " ") + " ";
+      return digits.every(function (d) { return txt.indexOf(" " + d + " ") >= 0; });   // numbers you typed must really be there
+    }).slice(0, 8).map(function (h) { return h.record_id; });
+    if (cur === sec) render();
+  }
   function render() {
     if (!cur) return;
     var shown = shownCols();
     var list = sortRecords(visibleRecords());
+    var aiNote = "";
+    if (!list.length && F.search && F.search.replace(/\s/g, "").length >= 3) {
+      var key = cur.id + "|" + F.search + "|" + (prefs.searchIn || "");
+      if (aiSearch.key === key && aiSearch.ids) {
+        list = aiSearch.ids.map(function (id) { return byId[id]; }).filter(function (r) { return r && (F.view !== "active" || !C.isIgnored(r, rules)); });
+        aiNote = list.length ? "No exact matches - showing the " + (list.length === 1 ? "closest match" : list.length + " closest matches") + " (smart search)" : "No matches, even with smart search";
+      } else if (aiSearch.key !== key) { runAiSearch(key, F.search); aiNote = "No exact matches - trying smart search…"; }
+      else aiNote = "No exact matches - trying smart search…";
+    }
     var total = records.length, ignoredN = records.filter(function (r) { return C.isIgnored(r, rules); }).length;
     $("sectSub").textContent = cur.show_counts ? total + " " + noun() + " · " + (total - ignoredN) + " active · " + ignoredN + " ignored" : "";
     var nk = list.filter(function (r) { return r.__kept; }).length;
     $("shown").innerHTML = esc("Showing " + list.length + " of " + total + " " + noun()) +
-      (nk ? ' <span class="keptnote">· ' + nk + " kept on screen after your changes</span>" : "") + '<span id="matchIn">' + esc(matchSummary(list)) + "</span>";
+      (nk ? ' <span class="keptnote">· ' + nk + " kept on screen after your changes</span>" : "") +
+      (aiNote ? ' <span class="ainote">· ✨ ' + esc(aiNote) + "</span>" : '<span id="matchIn">' + esc(matchSummary(list)) + "</span>");
     renderSummary();
     var sortCol = prefs.sort && prefs.sort.col;
     var firstShownText = shown.filter(function (c) { return c.kind !== "step"; })[0];
@@ -1254,6 +1358,7 @@
         ' on your Desktop. Everything comes across: ticks, dates, N/A, notes, columns, ignore rules and import history.</p><input type="file" id="impJson" accept=".json"><div id="jsonOut"></div></div>' : "";
     var newHTML = '<div class="dup"><h4 style="margin-top:0">' + (first ? "B. " : "A. ") + "Import a new export</h4><p class=\"note\">Choose " + esc(what) +
       ". You'll see exactly what it will do before anything changes. Existing ticks, dates and notes are never changed by an import.</p>" +
+      '<details class="guidebox"><summary>How to get this file from 10ninety</summary>' + guideHTML(cur) + "</details>" +
       '<input type="file" id="impFile" accept=".xls,.xlsx,.xlsm,.xlsb,.csv,.htm,.html,.json"><div id="impOut"></div></div>';
     var m = modal("Import into " + cur.name, first ? bringHTML + newHTML : newHTML + bringHTML,
       '<button class="btn" id="impClose">Close</button>', true);
@@ -1304,11 +1409,40 @@
       var sim = C.similarTo(cur, records, f);
       if (sim) { i.reason = (i.reason || "") + " Possible match already in the tracker: " + cols().filter(function (c) { return c.kind === "key"; }).map(function (c) { return sim.rec.fields[c.id] || ""; }).join(" · ") + " (" + sim.why.toLowerCase() + ")."; i.possible = true; }
     });
+    var fresh = items.filter(function (i) { return i.status === "new" && !i.possible && (i.fields || i.row); });
+    if (fresh.length && fresh.length <= 300) {
+      out.innerHTML = '<p class="hint">Checking ' + fresh.length + " new-looking row" + (fresh.length > 1 ? "s" : "") + " with AI for anything already in the tracker…</p>";
+      var ff = fresh.map(function (i) { return i.fields || { property: i.row.address }; });
+      var vecs = await aiEmbed(ff.map(function (f) { return aiText(cur, f); }));
+      if (vecs) {
+        await pool(fresh.map(function (i, k) {
+          return async function () {
+            if (!vecs[k]) return;
+            var r = await sb.rpc("ai_nearest", { p_section: cur.id, p_vec: vecs[k], p_k: 3 });
+            if (r.error) return;
+            for (var j = 0; j < (r.data || []).length; j++) {
+              var hit = byId[r.data[j].record_id];
+              if (!hit) continue;
+              var g = C.aiGate(cur, { fields: ff[k] }, hit, r.data[j].similarity);
+              if (g) {
+                i.possible = true; i.ai = true;
+                i.reason = (i.reason || "") + " Possible match already in the tracker: " + aiText(cur, hit.fields) + " (" + g.why + ", " + Math.round(g.score * 100) + "% alike).";
+                break;
+              }
+            }
+          };
+        }), 6);
+      }
+    }
     items.forEach(function (i) { n[i.status] = (n[i.status] || 0) + 1; });
     var ins = cur.import_preset === "ins_10ninety";
     var names = ins ? { matched: "match existing", "new": "new", review: "need a human check", duplicate: "duplicates in file" } :
       { "new": "new", check: "possible match - check", update: "blanks filled in", differs: "different values (kept)", same: "already up to date", skip: "skipped" };
-    if (!ins && cur.import_preset !== "rtr_10ninety") items.forEach(function (i) { if (i.status === "new" && i.possible) i.status = "check"; });
+    items.forEach(function (i) {
+      if (i.status !== "new" || !i.possible) return;
+      if (ins) { if (i.ai) i.status = "review"; }
+      else if (cur.import_preset !== "rtr_10ninety" || i.ai) i.status = "check";
+    });
     n = {}; items.forEach(function (i) { n[i.status] = (n[i.status] || 0) + 1; });
     var nDiff = items.filter(function (i) { return i.diffs && Object.keys(i.diffs).length; }).length;
     var keyLabel = function (i) {
@@ -1634,7 +1768,12 @@
 
   // ================================================================= possible duplicates
   function renderDupBtn() {
-    if (dupesFor !== records) { dupes = C.findDuplicates(cur, records.filter(function (r) { return !C.isIgnored(r, rules); })); dupesFor = records; }
+    if (dupesFor !== records) {
+      var activeRecs = records.filter(function (r) { return !C.isIgnored(r, rules); });
+      dupes = C.findDuplicates(cur, activeRecs);
+      if (aiPairsFor === cur.id) dupes = dupes.concat(aiDupes(cur, activeRecs, aiPairs, dupes));
+      dupesFor = records;
+    }
     var b = $("dupBtn");
     b.classList.toggle("hidden", !dupes.length);
     b.textContent = "Possible duplicates (" + dupes.length + ")";
@@ -1756,14 +1895,17 @@
     var all;
     try { all = await loadAll(); } catch (e) { fail(e); return; }
     if (view !== "home") return;
-    var info = [];
+    var info = [], aiBySec = {};
+    await Promise.all(sections.map(function (s) { return loadAiPairs(s).then(function (p) { aiBySec[s.id] = p; }); }));
+    if (view !== "home") return;
     $("hCards").innerHTML = sections.map(function (s) {
       var rs = all.records.filter(function (r) { return r.section_id === s.id; });
       var rl = all.rules.filter(function (r) { return r.section_id === s.id; });
       var act = rs.filter(function (r) { return !C.isIgnored(r, rl); });
       var hasSteps = C.stepIds(s).length > 0, hasWarn = warnCols(s).length > 0;
       var n = function (k) { return act.filter(function (r) { return specialMatchIn(s, r, k); }).length; };
-      var dups = C.findDuplicates(s, act).length;
+      var ruleD = C.findDuplicates(s, act);
+      var dups = ruleD.length + aiDupes(s, act, aiBySec[s.id] || [], ruleD).length;
       info.push({ s: s, act: act, dups: dups, nounS: nounS });
       var nounS = (s.settings && s.settings.noun) || (s.import_preset === "rtr_10ninety" ? "tenants" : s.import_preset === "ins_10ninety" ? "properties" : "rows");
       function stat(kind, val, label, cls) { return '<button class="hstat ' + cls + '" data-s="' + esc(s.id) + '" data-k="' + kind + '"' + (val ? "" : " disabled") + "><b>" + val + "</b>" + label + "</button>"; }
@@ -1881,7 +2023,7 @@
         : st.dueIn <= 2 ? '<span class="pill differs">Due in ' + dayWord(st.dueIn) + "</span>"
         : '<span class="pill same">Due in ' + dayWord(st.dueIn) + "</span>";
       return '<tr><td style="white-space:nowrap"><span style="display:inline-flex;align-items:center;gap:8px">' + tileHTML(s) + esc(s.name) + "</span></td><td>" + last + "</td><td>" + everyHTML + "</td><td>" + due +
-        '</td><td style="text-align:right"><button class="btn small" data-impnow="' + esc(s.id) + '">Import now</button></td></tr>';
+        '</td><td style="text-align:right;white-space:nowrap"><button class="btn small" data-guide="' + esc(s.id) + '">How to export</button> <button class="btn small" data-impnow="' + esc(s.id) + '">Import now</button></td></tr>';
     }).join("");
     $("hImports").innerHTML = "<thead><tr><th>Section</th><th>Last import</th><th>How often</th><th>Next one</th><th></th></tr></thead><tbody>" + rows + "</tbody>";
     $("hImports").onchange = async function (e) {
@@ -1893,6 +2035,7 @@
       s.settings = settings; savedNow(); drawImports(); renderSidebar();
     };
     $("hImports").onclick = function (e) {
+      var gb = e.target.closest("[data-guide]"); if (gb) { showGuide(sectById(gb.getAttribute("data-guide"))); return; }
       var b = e.target.closest("[data-impnow]"); if (!b) return;
       openSection(b.getAttribute("data-impnow")).then(function () { $("importBtn").click(); });
     };

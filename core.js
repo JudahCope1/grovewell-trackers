@@ -739,6 +739,31 @@
     if (ns < 0.85) return null;
     return { score: ns, why: "Very similar " + (k === "name" ? "name" : k) };
   }
+  // The AI ("meaning fingerprint") is good at spotting the same supplier written differently,
+  // but it thinks Flat 1 and Flat 4 at one address are the same. So an AI suggestion only counts
+  // if these strict checks also pass.
+  var UNIT_WORDS = { flat: 1, apartment: 1, garage: 1, studio: 1, unit: 1, room: 1, suite: 1, shop: 1, office: 1, block: 1, land: 1, house: 1, store: 1 };
+  function unitWords(ai) { return ai.toks.filter(function (w) { return UNIT_WORDS[w]; }).sort().join(","); }
+  function aiGate(section, a, b, sim) {
+    var keys = keyColsOf(section), fa = a.fields || {}, fb = b.fields || {};
+    if (sim < 0.93) return null;
+    if (keys.indexOf("property") >= 0) {
+      var x = addrInfo(fa.property), y = addrInfo(fb.property);
+      if (!x.core || !y.core || x.nums !== y.nums) return null;
+      if (x.pc && y.pc && x.pc !== y.pc) return null;
+      var ux = unitWords(x), uy = unitWords(y), flatOnly = /^(apartment|flat)$/;
+      if (ux !== uy && !((!ux && flatOnly.test(uy)) || (!uy && flatOnly.test(ux)))) return null;
+      if (keys.indexOf("name") >= 0 && nameSim(fa.name, fb.name) < 0.6) return null;
+      return { score: sim, why: "AI: looks like the same " + (keys.indexOf("name") >= 0 ? "tenant" : "address") };
+    }
+    var k = keys[0] || "name", A = nameToks(fa[k]), B = nameToks(fb[k]);
+    if (!A.length || !B.length) return null;
+    var S = A.length <= B.length ? A : B, L = S === A ? B : A;
+    var near = function (w, x) { return x === w || seqRatio(w, x) >= 0.8 || (w.length >= 3 && x.indexOf(w) === 0) || (x.length >= 3 && w.indexOf(x) === 0); };
+    var joinedL = L.join("");
+    if (!S.every(function (w) { return L.some(function (x) { return near(w, x); }) || (w.length >= 2 && joinedL.indexOf(w) >= 0); })) return null;
+    return { score: sim, why: "AI: looks like the same " + (k === "name" ? "name" : k) + " written differently" };
+  }
   function blockKeys(section, r) {
     var keys = keyColsOf(section), f = r.fields || {}, out = [];
     if (keys.indexOf("property") >= 0) {
@@ -791,7 +816,7 @@
     ruleMatches: ruleMatches, matchingRules: matchingRules, isIgnored: isIgnored,
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,
-    stepMatches: stepMatches, convertOldRtr: convertOldRtr, findDuplicates: findDuplicates, similarTo: similarTo, compareRows: compareRows, convertOldIns: convertOldIns
+    stepMatches: stepMatches, convertOldRtr: convertOldRtr, findDuplicates: findDuplicates, similarTo: similarTo, compareRows: compareRows, aiGate: aiGate, addrInfo: addrInfo, convertOldIns: convertOldIns
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Core;
   else root.Core = Core;

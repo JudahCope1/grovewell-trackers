@@ -270,7 +270,8 @@
     "id": "id", "reference": "reference", "address": "address", "keys": "keys",
     "landlord": "landlord", "landlord tel": "landlord_tel", "landlord email": "landlord_email",
     "tenant": "tenant", "tenant tel": "tenant_tel", "tenant email": "tenant_email",
-    "service": "service", "expiry date": "expiry", "responsibility": "responsibility", "note": "note"
+    "service": "service", "expiry date": "expiry", "responsibility": "responsibility", "note": "note",
+    "licence type": "licence_type", "license type": "licence_type", "licence notes": "licence_notes", "license notes": "licence_notes"
   };
   function parseTen90(rows2d) {
     var header = -1, cols = {};
@@ -470,9 +471,9 @@
       if (current) {
         t.expiry_history = Array.isArray(t.expiry_history) ? t.expiry_history : [];
         t.expiry_history.push({ previous: current, "new": incoming, imported_on: nowIso.slice(0, 10), batch_id: batchId });
-        note = "Policy expiry updated from " + showDate(current) + " to " + showDate(incoming) + ".";
+        note = "Expiry updated from " + showDate(current) + " to " + showDate(incoming) + ".";
       } else {
-        note = "Policy expiry filled in from 10ninety: " + showDate(incoming) + ".";
+        note = "Expiry filled in from 10ninety: " + showDate(incoming) + ".";
       }
       fields.expiry = incoming;
       t.expiry_changed_on_latest_import = true;
@@ -484,6 +485,10 @@
       if (row.landlord_email) fields.email = row.landlord_email;
       if (row.landlord) fields.company = row.landlord;
     }
+    // Licensing exports also carry the licence type and notes: fill them in when the tracker has none yet.
+    var ef = (existing && existing.fields) || {};
+    if (cellText(row.licence_type) && !ef.licence_type) fields.licence_type = cellText(row.licence_type);
+    if (cellText(row.licence_notes) && !ef.licence_notes) fields.licence_notes = cellText(row.licence_notes);
     return { fields: fields, meta: meta, note: note };
   }
 
@@ -960,6 +965,13 @@
     return /^[A-Z]+$/.test(first) ? cap(first) : first;
   }
   function htmlEsc(v) { return String(v == null ? "" : v).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function addMonths(iso, n) {
+    var m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})$/); if (!m) return "";
+    var y = +m[1], mo = +m[2] - 1 + n, d = +m[3];
+    y += Math.floor(mo / 12); mo = ((mo % 12) + 12) % 12;
+    var last = new Date(y, mo + 1, 0).getDate();
+    return toISO(y, mo + 1, Math.min(d, last));
+  }
   function addDays(iso, n) { var d = new Date(iso + "T00:00:00"); d.setDate(d.getDate() + n); return toISO(d.getFullYear(), d.getMonth() + 1, d.getDate()); }
   function joinList(a) { a = a.filter(Boolean); return a.length > 1 ? a.slice(0, -1).join(", ") + " and " + a[a.length - 1] : (a[0] || ""); }
   // The fields a template can use, for one row or a group of rows (same landlord).
@@ -1043,7 +1055,7 @@
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,
     stepMatches: stepMatches, convertOldRtr: convertOldRtr, findDuplicates: findDuplicates, similarTo: similarTo, compareRows: compareRows, aiGate: aiGate, addrInfo: addrInfo, simplifyAddress: simplifyAddress, convertOldIns: convertOldIns,
-    emailPlan: emailPlan, chaseState: chaseState, followLog: followLog, followCount: followCount, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
+    emailPlan: emailPlan, addMonths: addMonths, chaseState: chaseState, followLog: followLog, followCount: followCount, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Core;
   else root.Core = Core;

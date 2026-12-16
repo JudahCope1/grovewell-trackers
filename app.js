@@ -784,11 +784,17 @@
   }
   // Policy expiry in the past -> red; within 30 days -> amber
   function dateWarn(c, iso) {
+    if (c.due && /^\d{4}-\d{2}-\d{2}$/.test(iso || "")) {
+      var dd = (new Date(iso + "T00:00:00") - new Date(C.todayISO() + "T00:00:00")) / 86400000;
+      if (dd < 0) return { color: "#b42318", title: "Overdue" };
+      if (dd <= 14) return { color: "#b54708", title: "Due within 2 weeks" };
+      return { color: "#1f6b3d", title: "Not due yet" };
+    }
     if (!(c.warn || c.id === "expiry") || !/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return null;
     var days = (new Date(iso + "T00:00:00") - new Date(C.todayISO() + "T00:00:00")) / 86400000;
     if (days < 0) return { color: "#b42318", title: "Expired" };
     if (days <= 30) return { color: "#b54708", title: "Expires within 30 days" };
-    return null;
+    return { color: "#1f6b3d", title: "Valid" };
   }
 
   function rowHTML(r, shown) {
@@ -1068,6 +1074,11 @@
     if (r.error) { rec.fields = before; render(); fail(r.error); return; }
     if (r.data && r.data.id) Object.assign(rec, r.data);
     savedNow();
+    // A column that follows this one (e.g. Next inspection = Last inspection + 6 months) updates itself.
+    if (col.kind === "date" && !noUndo) cols().filter(function (c) { return c.auto_from === col.id && c.kind === "date"; }).forEach(function (c) {
+      var nv = value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? C.addMonths(value, +c.auto_months || 6) : "";
+      if ((rec.fields[c.id] || "") !== nv) saveField(rec, c, nv, true);
+    });
   }
   async function saveStep(rec, col, state, noUndo) {
     keep(rec);
@@ -1104,8 +1115,8 @@
   var popAnchor = null;
   function closePop() { if (popEl) { popEl.remove(); popEl = null; } popAnchor = null; }
   function openPop(anchor, html) {
-    // Clicking the same button again closes what it opened (a typing box stays open while you type).
-    if (popEl && popAnchor === anchor && !(anchor.matches && anchor.matches("td.txt"))) {
+    // Clicking the same box or button again closes what it opened.
+    if (popEl && popAnchor === anchor) {
       closePop();
       var dummy = document.createElement("div"); dummy.innerHTML = html; return dummy;
     }
@@ -2012,6 +2023,7 @@
   function daysUntil(iso) { return (new Date(iso + "T00:00:00") - new Date(C.todayISO() + "T00:00:00")) / 86400000; }
   function specialMatchIn(sec, r, kind) {
     if (kind === "chase") { var cs = C.chaseState(sec, r); return C.emailPlan(sec).enabled && (cs.state === "due" || cs.state === "escalate" || cs.state === "expired"); }
+    if (kind === "insp") return C.columnsOf(sec).some(function (c) { var v = r.fields[c.id]; return c.due && /^\d{4}-\d{2}-\d{2}$/.test(v || "") && daysUntil(v) <= 14; });
     if (kind === "issues") return Object.keys(r.steps || {}).some(function (k) { return r.steps[k] && r.steps[k].v === "no"; });
     if (kind === "complete") return C.progressBand(sec, r) === 4 && !C.isExpired(sec, r);
     if (kind === "outstanding") return C.progressBand(sec, r) !== 4;
@@ -2026,7 +2038,7 @@
     return true;
   }
   function specialMatch(r, kind) { return specialMatchIn(cur, r, kind); }
-  var SPECIAL_NAMES = { chase: "due a chaser email", issues: "with a No / issue", complete: "complete", outstanding: "still in progress", expired: "expired", soon: "expiring within 30 days" };
+  var SPECIAL_NAMES = { insp: "with an inspection due or overdue", chase: "due a chaser email", issues: "with a No / issue", complete: "complete", outstanding: "still in progress", expired: "expired", soon: "expiring within 30 days" };
 
   // ================================================================= undo
   function pushUndo(label, fn) { undoStack.push({ label: label, fn: fn, section: cur && cur.id }); if (undoStack.length > 40) undoStack.shift(); renderUndo(); }
@@ -2791,6 +2803,7 @@
         '<div class="hstats">' +
         (hasSteps ? stat("outstanding", n("outstanding"), "in progress", "warn") + stat("complete", n("complete"), "complete", "good") + stat("issues", n("issues"), "No / issue", "bad") : "") +
         (hasWarn ? stat("expired", n("expired"), "expired", "bad") + stat("soon", n("soon"), "expiring in 30 days", "warn") : "") +
+        (C.columnsOf(s).some(function (c) { return c.due; }) ? stat("insp", n("insp"), "inspections due", "bad") : "") +
         (C.emailPlan(s).enabled && C.emailPlan(s).send.length ? stat("chase", n("chase"), "due a chaser", "warn") : "") +
         stat("dupes", dups, "possible duplicates", "warn") + "</div></div>";
     }).join("") || '<p class="hint">No sections yet.</p>';

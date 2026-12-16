@@ -418,6 +418,15 @@
   }
   function savePrefs() { try { localStorage.setItem(prefKey(), JSON.stringify(prefs)); } catch (e) { /* storage full or blocked */ } }
 
+  // Short one-line heading for a column (full name on hover). Set it in Manage columns, or it's worked out.
+  function shortLabel(c) {
+    if (c.short) return c.short;
+    var l = String(c.label || "").trim();
+    var map = [[/^initial email( sent)?$/i, "Initial email"], [/^documents received$/i, "Docs received"], [/^right to rent confirmed$/i, "Confirmed"],
+      [/expiry( date)?$/i, "Expiry"], [/^date checked$/i, "Checked on"], [/^insurance request(ed| emailed)?$/i, "Requested"], [/^insurance received$/i, "Received"]];
+    for (var i = 0; i < map.length; i++) if (map[i][0].test(l)) return map[i][1];
+    return l.replace(/\s+(sent|emailed)$/i, "");
+  }
   function cols() { return C.columnsOf(cur); }
   function colById(id) { return cols().filter(function (c) { return c.id === id; })[0]; }
   function isShown(c) { return c.id in prefs.vis ? !!prefs.vis[c.id] : c.visible !== false; }
@@ -857,8 +866,8 @@
     var head = "<colgroup><col style=\"width:" + MENU_W + "px\">" + shown.map(function (c) { return '<col data-col="' + esc(c.id) + '" style="width:' + widthOf(c) + 'px">'; }).join("") + "</colgroup>" +
       '<thead><tr><th class="menu sticky" style="left:0"><input type="checkbox" class="selbox" data-act="selall" title="Select all shown"' + (list.length && list.every(function (r) { return selected[r.id]; }) ? " checked" : "") + '></th>' + shown.map(function (c) {
         var first = c === firstShownText;
-        return '<th data-col="' + esc(c.id) + '" class="' + (sortCol === c.id ? "sorted" + (prefs.sort.desc ? " desc" : "") : "") + (first ? " sticky" : "") + '" style="' + (first ? "left:" + MENU_W + "px" : "") + '">' +
-          '<span class="lab" data-act="sort" title="Click to sort">' + esc(c.label) + '</span><span class="rz" data-act="resize" title="Drag to resize"></span></th>';
+        return '<th data-col="' + esc(c.id) + '" class="' + (sortCol === c.id ? "sorted" + (prefs.sort.desc ? " desc" : "") : "") + (first ? " sticky" : "") + (c.kind === "step" ? " stepcol" : "") + '" style="' + (first ? "left:" + MENU_W + "px" : "") + '">' +
+          '<span class="lab" data-act="sort" title="' + esc(c.label) + ' - click to sort">' + esc(shortLabel(c)) + '</span><span class="rz" data-act="resize" title="Drag to resize"></span></th>';
       }).join("") + "</tr></thead>";
     var body = "";
     var span = shown.length + 1;
@@ -1324,9 +1333,10 @@
         var locked = c.kind === "key";
         return '<div class="colrow" data-i="' + i + '"><label class="chk" title="Shown to everyone unless they hide it"><input type="checkbox" data-f="vis"' + (c.visible !== false ? " checked" : "") + "></label>" +
           '<input type="text" data-f="label" value="' + esc(c.label) + '">' +
+          '<input type="text" data-f="short" value="' + esc(c.short || "") + '" placeholder="' + esc(shortLabel(Object.assign({}, c, { short: "" }))) + '" title="Short heading shown in the grid (the full name shows on hover)">' +
           '<span class="kind">' + kindName(c.kind) + "</span>" +
-          (c.kind === "step" ? '<label class="chk" title="A chaser (follow-up, escalation) is recorded but doesn\'t count towards the row\'s progress colour"><input type="checkbox" data-f="chaser"' + (c.chaser ? " checked" : "") + "> chaser</label>" +
-            '<label class="chk" title="Can be done many times - shows a count and the last date, and clicking it lists each one (e.g. Followed up)"><input type="checkbox" data-f="multi"' + (c.multi ? " checked" : "") + "> repeats</label>" : "") +
+          (c.kind === "step" ? '<span class="colopts"><label class="chk" title="A chaser (follow-up, escalation) is recorded but doesn\'t count towards the row\'s progress colour"><input type="checkbox" data-f="chaser"' + (c.chaser ? " checked" : "") + "> chaser</label>" +
+            '<label class="chk" title="Can be done many times - shows a count and the last date, and clicking it lists each one (e.g. Followed up)"><input type="checkbox" data-f="multi"' + (c.multi ? " checked" : "") + "> repeats</label></span>" : "<span></span>") +
           '<button class="btn small" data-f="up" ' + (i === 0 ? "disabled" : "") + ' title="Move left">↑</button>' +
           '<button class="btn small" data-f="down" ' + (i === work.length - 1 ? "disabled" : "") + ' title="Move right">↓</button>' +
           (locked ? '<span class="hint">used to match rows</span>' : '<button class="btn small danger" data-f="del">Delete</button>') + "<span></span></div>";
@@ -1337,6 +1347,7 @@
       var row = e.target.closest("[data-i]"); if (!row) return;
       var c = work[+row.getAttribute("data-i")];
       if (e.target.getAttribute("data-f") === "label") c.label = e.target.value;
+      if (e.target.getAttribute("data-f") === "short") { if (e.target.value.trim()) c.short = e.target.value.trim(); else delete c.short; }
     });
     m.q("#mcList").addEventListener("change", function (e) {
       var row = e.target.closest("[data-i]"); if (!row) return;

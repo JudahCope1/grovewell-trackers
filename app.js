@@ -489,7 +489,7 @@
     var conf = cur.confirmed_col && colById(cur.confirmed_col);
     var names = ["Nothing done", "Started", "About halfway", "Most steps done", conf ? conf.label : "Complete"];
     $("legend").innerHTML = hasSteps ? C.PROGRESS_COLORS.map(function (c, i) { return "<span><i style=\"background:" + c + '"></i>' + esc(names[i]) + "</span>"; }).join("") +
-      (warnCols(cur).length ? '<span><i style="background:' + C.EXPIRED_COLOR + '"></i>Done, but expired - needs renewing</span>' : "") : "";
+      (warnCols(cur).length ? '<span><span class="badge exp" style="margin:0 4px 0 0">EXPIRED</span>expiry date has passed</span>' : "") : "";
     var expOpt = $("fProg").querySelector('option[value="exp"]');
     if (expOpt) expOpt.hidden = !warnCols(cur).length;
   }
@@ -793,7 +793,8 @@
 
   function rowHTML(r, shown) {
     var band = bandOf(r);
-    var bg = band === 5 ? C.EXPIRED_COLOR : band >= 0 ? C.PROGRESS_COLORS[band] : "#fff";
+    // Colour shows progress only (a finished row stays green even once it has expired); the EXPIRED label says it has expired.
+    var bg = band === 5 ? C.PROGRESS_COLORS[4] : band >= 0 ? C.PROGRESS_COLORS[band] : "#fff";
     var firstText = shown.filter(function (c) { return c.kind !== "step"; })[0];
     var cc = commentCounts[r.id] || 0;
     return '<tr data-id="' + esc(r.id) + '"' + (picked[r.id] ? ' class="picked"' : r.__kept ? ' class="kept" title="Kept on screen after your change - it no longer matches the filter and will go when you change the filter"' : "") + ' style="background:' + bg + '"><td class="menu sticky" style="left:0"><input type="checkbox" class="selbox" data-act="sel"' + (selected[r.id] ? " checked" : "") + ' aria-label="Select row">' +

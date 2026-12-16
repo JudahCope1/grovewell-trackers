@@ -135,6 +135,7 @@
     $("navSettings").classList.toggle("hidden", !me.is_admin);
     sb.from("staff").select("email,name").then(function (r) { (r.data || []).forEach(function (x) { if (x.name) staffNames[x.email] = x.name; }); });
     await loadSections();
+    loadTemplates(); loadMySignature();
     route(/access_token|type=(recovery|invite|signup)/.test(location.hash) ? "" : location.hash);
   }
 
@@ -229,6 +230,7 @@
     $("navHome").classList.toggle("on", view === "home");
     $("navAudit").classList.toggle("on", view === "audit");
     $("navSettings").classList.toggle("on", view === "settings");
+    $("navTemplates").classList.toggle("on", view === "templates");
     renderSidebar();
   }
   function setFavicon(href) { $("favicon").href = href || "assets/gwt.ico"; }
@@ -257,10 +259,16 @@
     try {
       if (q.s && sectById(q.s)) {
         await openSection(q.s);
+        if (q.r) {
+          var tr0 = $("grid").querySelector('tr[data-id="' + CSS.escape(q.r) + '"]');
+          if (!tr0 && byId[q.r]) { F.search = ""; prefs.folded = {}; render(); tr0 = $("grid").querySelector('tr[data-id="' + CSS.escape(q.r) + '"]'); }
+          if (tr0) { tr0.scrollIntoView({ block: "center" }); tr0.classList.add("flash"); setTimeout(function () { tr0.classList.remove("flash"); }, 2600); }
+        }
         if (q["import"] != null) $("importBtn").click();
         else if (q.k === "dupes") $("dupBtn").click();
         else if (q.k) { F.special = q.k; render(); renderChip(); }
       } else if ("audit" in q) await showAudit();
+      else if ("templates" in q) await showTemplates();
       else if ("settings" in q && me.is_admin) await showSettings();
       else await showHome();
     } finally { routing = false; }
@@ -416,7 +424,7 @@
   function shownCols() { return cols().filter(isShown); }
   var DEFAULT_W = { key: 220, text: 160, longtext: 240, step: 132, date: 112 };
   function baseW(c) { return c.id === "property" ? 260 : c.id === "email" ? 210 : DEFAULT_W[c.kind] || 150; }
-  function minW(c) { return c.kind === "step" ? 54 : c.kind === "date" ? 86 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
+  function minW(c) { return c.kind === "step" ? 92 : c.kind === "date" ? 86 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.id === "phone" ? 112 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
   // Columns you haven't sized yourself share out the screen width so there's no sideways scroll (when it can fit).
   var fitW = {}, fitTimer = null;
   window.addEventListener("resize", function () { clearTimeout(fitTimer); fitTimer = setTimeout(function () { if (view === "section" && cur) render(); }, 200); });
@@ -432,9 +440,14 @@
       var textCols = free.filter(function (c) { return c.kind !== "step" && c.kind !== "date"; });
       var extra = space - base, tw = textCols.reduce(function (s, c) { return s + baseW(c); }, 0) || 1;
       free.forEach(function (c) { fitW[c.id] = Math.floor(baseW(c) + (textCols.indexOf(c) >= 0 ? extra * baseW(c) / tw : 0)); });
-    } else if (space >= mins) {   // squeeze everything proportionally between its normal and smallest width
-      var k = (space - mins) / (base - mins);
-      free.forEach(function (c) { fitW[c.id] = Math.floor(minW(c) + (baseW(c) - minW(c)) * k); });
+    } else if (space >= mins) {
+      // Squeeze the text columns first; tick columns only shrink once those are as small as they go,
+      // so the tick dates stay readable.
+      var need = base - space, isTxt = function (c) { return c.kind !== "step"; };
+      var txtCap = free.filter(isTxt).reduce(function (s2, c) { return s2 + baseW(c) - minW(c); }, 0);
+      var stepCap = free.filter(function (c) { return !isTxt(c); }).reduce(function (s2, c) { return s2 + baseW(c) - minW(c); }, 0);
+      var kt = txtCap ? Math.min(1, need / txtCap) : 1, ks = need > txtCap && stepCap ? Math.min(1, (need - txtCap) / stepCap) : 0;
+      free.forEach(function (c) { fitW[c.id] = Math.floor(baseW(c) - (baseW(c) - minW(c)) * (isTxt(c) ? kt : ks)); });
     } else free.forEach(function (c) { fitW[c.id] = minW(c); });
   }
   function widthOf(c) { return prefs.widths[c.id] || fitW[c.id] || baseW(c); }
@@ -714,7 +727,7 @@
       v === "no" ? "No / issue - tried, but not sorted yet. Click for " + (cur.allow_na ? "N/A" : "empty") :
       v === "na" ? "Not applicable. Click to clear" : "Click to tick (today's date is filled in)";
     return '<td data-col="' + esc(c.id) + '"><div class="step"><button class="box' + cls + '" data-act="step" title="' + esc(title) + '">' + mark + "</button>" +
-      (v === "na" ? "" : '<button class="dt' + (date ? "" : " empty") + '" data-act="sdate" title="Set the date">' + (date || "date") + "</button>") + "</div></td>";
+      (v === "na" ? "" : '<button class="dt' + (date ? "" : " empty") + '" data-act="sdate" title="Set the date">' + (date ? '<span class="dl">' + date + '</span><span class="ds">' + date.slice(0, 6) + date.slice(8) + "</span>" : "date") + "</button>") + "</div></td>";
   }
   function textCell(r, c, first) {
     var raw = (r.fields && r.fields[c.id]) || "";
@@ -849,6 +862,8 @@
             ? '<button class="fold" data-gfolder="' + esc(g.key) + '" title="Folder name - click to change it for all of this landlord\'s properties">📁 ' + esc(fl.join(" · ")) + " ✎</button>"
             : '<button class="fold add" data-gfolder="' + esc(g.key) + '" title="Add a folder name for all of this landlord\'s properties">+ Add folder</button>';
         }
+        var gPlan = C.emailPlan(cur), gOpen = gPlan.enabled && !g.noEmail ? g.rows.filter(function (r) { return !C.isIgnored(r, rules) && C.chaseState(cur, r, gPlan).state !== "replied"; }).length : 0;
+        if (gOpen) title += '<button class="fold mail" data-gmail="' + esc(g.key) + '" title="One email to this landlord about the ' + gOpen + ' ' + (gOpen === 1 ? "property" : "properties") + ' still outstanding">✉ Email' + (gOpen > 1 ? " (" + gOpen + ")" : "") + "</button>";
         body += '<tr class="grp" data-grp="' + esc(g.key) + '"><td colspan="' + span + '"><span class="caret">' + (folded ? "▸" : "▾") + "</span>" + title +
           (C.stepIds(cur).length && allComplete(g.rows) ? '<span class="alldone">✓ all done</span>' : "") +
           '<span class="cnt">' + g.rows.length + " " + (g.rows.length === 1 ? noun().replace(/ies$/, "y").replace(/s$/, "") : noun()) +
@@ -922,6 +937,13 @@
   $("grid").addEventListener("click", function (e) {
     var gf = e.target.closest("[data-gfolder]");
     if (gf) { editGroupFolder(gf.getAttribute("data-gfolder")); return; }
+    var gm = e.target.closest("[data-gmail]");
+    if (gm) {
+      var gg = lastGroups.filter(function (x) { return x.key === gm.getAttribute("data-gmail"); })[0];
+      var gp = C.emailPlan(cur);
+      if (gg) composeEmail(cur, gg.rows.filter(function (r) { return !C.isIgnored(r, rules) && C.chaseState(cur, r, gp).state !== "replied"; }));
+      return;
+    }
     var grp = e.target.closest("tr.grp");
     if (grp) {
       var k = grp.getAttribute("data-grp");
@@ -1040,9 +1062,16 @@
 
   // ================================================================= pop-ups
   var popEl = null;
-  function closePop() { if (popEl) { popEl.remove(); popEl = null; } }
+  var popAnchor = null;
+  function closePop() { if (popEl) { popEl.remove(); popEl = null; } popAnchor = null; }
   function openPop(anchor, html) {
+    // Clicking the same button again closes what it opened (a typing box stays open while you type).
+    if (popEl && popAnchor === anchor && !(anchor.matches && anchor.matches("td.txt"))) {
+      closePop();
+      var dummy = document.createElement("div"); dummy.innerHTML = html; return dummy;
+    }
     closePop();
+    popAnchor = anchor;
     popEl = document.createElement("div");
     popEl.className = "pop";
     popEl.innerHTML = html;
@@ -1138,6 +1167,12 @@
     byRules.forEach(function (r) { items.push(["info", "Hidden by rule: " + (r.label || r.field + " " + r.mode + " '" + r.value + "'")]); });
     items.push(["-"]);
     if (rec.meta && rec.meta.tenninety) items.push(["ten90", "10ninety details"]);
+    if (C.emailPlan(cur).enabled) {
+      var emP = C.emailPlan(cur), sameL = [];
+      if (emP.group) { var e0 = (C.splitEmails(rec.fields[emP.to])[0] || "").toLowerCase(); if (e0) sameL = records.filter(function (x) { return x.id !== rec.id && !C.isIgnored(x, rules) && (C.splitEmails(x.fields[emP.to])[0] || "").toLowerCase() === e0 && C.chaseState(cur, x, emP).state !== "replied"; }); }
+      items.push(["email", "✉ Email…"]);
+      if (sameL.length) items.push(["emailAll", "✉ Email this landlord about all " + (sameL.length + 1) + " outstanding properties…"]);
+    }
     items.push(["comments", "Comments" + (commentCounts[rec.id] ? " (" + commentCounts[rec.id] + ")" : "")]);
     if (C.progressBand(cur, rec) === 4) items.push(["renew", "Start renewal (restart the steps)"]);
     items.push(["history", "Change history"]);
@@ -1159,6 +1194,9 @@
       else if (m === "history") showHistory(rec);
       else if (m === "renew") startRenewals([rec]);
       else if (m === "comments") showComments(rec);
+      else if (m === "email") composeEmail(cur, [rec]);
+      else if (m === "emailAll") { var pl = C.emailPlan(cur), e1 = (C.splitEmails(rec.fields[pl.to])[0] || "").toLowerCase();
+        composeEmail(cur, [rec].concat(records.filter(function (x) { return x.id !== rec.id && !C.isIgnored(x, rules) && (C.splitEmails(x.fields[pl.to])[0] || "").toLowerCase() === e1 && C.chaseState(cur, x, pl).state !== "replied"; }))); }
       else if (m === "ten90") showTen90(rec);
       else if (m === "copy") copyText(keyCols.map(function (c) { return rec.fields[c.id] || ""; }).join(", "));
       else if (m === "delete") confirmBox("Delete this row?", "This removes " + esc(keyCols.map(function (c) { return rec.fields[c.id] || ""; }).join(", ")) +
@@ -1869,6 +1907,7 @@
   function warnCols(sec) { return C.columnsOf(sec).filter(function (c) { return c.kind === "date" && (c.warn || c.id === "expiry"); }); }
   function daysUntil(iso) { return (new Date(iso + "T00:00:00") - new Date(C.todayISO() + "T00:00:00")) / 86400000; }
   function specialMatchIn(sec, r, kind) {
+    if (kind === "chase") { var cs = C.chaseState(sec, r); return C.emailPlan(sec).enabled && (cs.state === "due" || cs.state === "escalate"); }
     if (kind === "issues") return Object.keys(r.steps || {}).some(function (k) { return r.steps[k] && r.steps[k].v === "no"; });
     if (kind === "complete") return C.progressBand(sec, r) === 4 && !C.isExpired(sec, r);
     if (kind === "outstanding") return C.progressBand(sec, r) !== 4;
@@ -1883,7 +1922,7 @@
     return true;
   }
   function specialMatch(r, kind) { return specialMatchIn(cur, r, kind); }
-  var SPECIAL_NAMES = { issues: "with a No / issue", complete: "complete", outstanding: "still in progress", expired: "expired", soon: "expiring within 30 days" };
+  var SPECIAL_NAMES = { chase: "due a chaser email", issues: "with a No / issue", complete: "complete", outstanding: "still in progress", expired: "expired", soon: "expiring within 30 days" };
 
   // ================================================================= undo
   function pushUndo(label, fn) { undoStack.push({ label: label, fn: fn, section: cur && cur.id }); if (undoStack.length > 40) undoStack.shift(); renderUndo(); }
@@ -1943,11 +1982,13 @@
         '<select id="bkState"><option value="done">Done (today)</option>' + (allowNo ? '<option value="no">No / issue</option>' : "") + (cur.allow_na ? '<option value="na">N/A</option>' : "") +
         '<option value="clear">Clear</option></select><button class="btn small primary" id="bkApply">Apply</button>' : "") +
       (steps.length ? '<button class="btn small" id="bkRenew" title="Restart the steps on finished rows - the old round is kept in history">Start renewal</button>' : "") +
+      (C.emailPlan(cur).enabled ? '<button class="btn small" id="bkMail" title="Write the emails one after another - rows for the same landlord go in one email">✉ Email</button>' : "") +
       '<button class="btn small" id="bkIgn">Ignore</button><button class="btn small" id="bkUnign">Stop ignoring</button>' +
       '<button class="btn small danger" id="bkDel">Delete…</button><button class="btn small" id="bkClear">Clear selection</button>';
     var ap = $("bkApply");
     if (ap) ap.onclick = function () { bulkStep($("bkStep").value, $("bkState").value); };
     $("bkIgn").onclick = function () { bulkPatch({ ignored: true }, "ignore"); };
+    if ($("bkMail")) $("bkMail").onclick = function () { emailQueue(cur, selectedRecs()); };
     $("bkUnign").onclick = function () { bulkPatch({ ignored: false }, "stop ignoring"); };
     if ($("bkRenew")) $("bkRenew").onclick = function () { startRenewals(selectedRecs()); };
     $("bkDel").onclick = function () {
@@ -2117,6 +2158,418 @@
     setTimeout(function () { m.q("#cmNew").focus(); }, 50);
   }
 
+
+  // ================================================================= email templates, chasers
+  var templates = [], tplLoaded = false;
+  async function loadTemplates() {
+    var r = await sb.from("email_templates").select("*").order("position").order("name");
+    if (!r.error) { templates = r.data || []; tplLoaded = true; }
+    return templates;
+  }
+  async function loadMySignature() {
+    var r = await sb.from("staff").select("signature").eq("email", me.email).maybeSingle();
+    me.signature = (!r.error && r.data && r.data.signature) || "";
+  }
+  function tplsFor(sec) { return templates.filter(function (t) { return !t.section_id || (sec && t.section_id === sec.id); }); }
+  function shortStep(sec, id) { return stepLabel(sec, id).replace(/\s+(sent|emailed)$/i, ""); }
+  function stepLabel(sec, id) { var c = C.columnsOf(sec).filter(function (x) { return x.id === id; })[0]; return c ? c.label : id; }
+  // Which template fits these rows now: the one for the next "email sent" step, else a reminder.
+  function pickTemplate(sec, recs, plan) {
+    var list = tplsFor(sec), states = recs.map(function (r) { return C.chaseState(sec, r, plan); });
+    // Any property we haven't written to yet -> the first-email template (it covers the others too).
+    var anyNew = states.some(function (s) { return s.state === "new"; });
+    var next = anyNew ? plan.send[0] : (states.filter(function (s) { return s.state !== "new"; })[0] || {}).next;
+    var byStep = function (id) { return list.filter(function (t) { return t.step_id === id && t.section_id === sec.id; })[0]; };
+    return (next && byStep(next)) || list.filter(function (t) { return !t.step_id && t.section_id === sec.id; })[0] ||
+      list.filter(function (t) { return !t.step_id; })[0] || list[0] || null;
+  }
+  function mailMode() { try { return localStorage.getItem("gw:mailMode") || "eml"; } catch (e) { return "eml"; } }
+  function setMailMode(m) { try { localStorage.setItem("gw:mailMode", m); } catch (e) { /* ignore */ } }
+  async function copyRich(html, text) {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([text], { type: "text/plain" }) })]);
+      return true;
+    } catch (e) {
+      var d = document.createElement("div"); d.contentEditable = "true"; d.innerHTML = html; d.style.position = "fixed"; d.style.left = "-9999px";
+      document.body.appendChild(d); var rg = document.createRange(); rg.selectNodeContents(d);
+      var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(rg);
+      var ok = false; try { ok = document.execCommand("copy"); } catch (e2) { /* ignore */ }
+      sel.removeAllRanges(); d.remove(); return ok;
+    }
+  }
+  function htmlToText(html) { var d = document.createElement("div"); d.innerHTML = html.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|h\d)>/gi, "\n"); return d.textContent.replace(/\n{3,}/g, "\n\n").trim(); }
+  function safeFileName(s) { return String(s || "email").replace(/[^A-Za-z0-9 ._-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "email"; }
+
+  // ---- a small formatted-text editor (bold, lists, links, colours...) used for templates and signatures
+  var FIELD_SPECIALS = ["First name", "Name", "Property summary", "Properties", "Property count", "property|properties", "Today", "In 7 days", "In 14 days", "My name", "My email", "Signature"];
+  function richEditor(host, html, fields) {
+    host.innerHTML = '<div class="rtbar">' +
+      '<button type="button" data-cmd="bold" title="Bold"><b>B</b></button><button type="button" data-cmd="italic" title="Italic"><i>I</i></button><button type="button" data-cmd="underline" title="Underline"><u>U</u></button>' +
+      '<select data-size title="Text size"><option value="">Size</option><option value="2">Small</option><option value="3">Normal</option><option value="4">Large</option><option value="5">Larger</option></select>' +
+      '<span class="sw">' + ["#000000", "#1f4e79", "#2f6fdf", "#1f6b3d", "#b42318", "#b54708", "#6b21a8", "#6b7280"].map(function (c) { return '<button type="button" data-color="' + c + '" title="Text colour" style="background:' + c + '"></button>'; }).join("") + "</span>" +
+      '<button type="button" data-cmd="insertUnorderedList" title="Bullet list">• List</button><button type="button" data-cmd="insertOrderedList" title="Numbered list">1. List</button>' +
+      '<button type="button" data-link title="Add a link">🔗 Link</button><button type="button" data-cmd="removeFormat" title="Clear formatting">Clear</button>' +
+      (fields ? '<select data-field title="Insert a detail that fills in automatically"><option value="">+ Insert detail…</option>' + fields.map(function (f) { return '<option>' + esc(f) + "</option>"; }).join("") + "</select>" : "") +
+      '</div><div class="rtedit" contenteditable="true"></div>';
+    var ed = host.querySelector(".rtedit");
+    ed.innerHTML = html || "";
+    var saved = null;
+    function keep() { var s = window.getSelection(); if (s.rangeCount && ed.contains(s.anchorNode)) saved = s.getRangeAt(0).cloneRange(); }
+    function restore() { ed.focus(); if (saved) { var s = window.getSelection(); s.removeAllRanges(); s.addRange(saved); } }
+    ed.addEventListener("keyup", keep); ed.addEventListener("mouseup", keep); ed.addEventListener("input", keep);
+    host.querySelector(".rtbar").addEventListener("mousedown", function (e) { if (e.target.closest("button")) e.preventDefault(); });
+    host.querySelector(".rtbar").addEventListener("click", function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      restore();
+      if (b.hasAttribute("data-cmd")) document.execCommand(b.getAttribute("data-cmd"));
+      else if (b.hasAttribute("data-color")) document.execCommand("foreColor", false, b.getAttribute("data-color"));
+      else if (b.hasAttribute("data-link")) { var u = prompt("Link address (e.g. https://www.gov.uk)", "https://"); if (u && u !== "https://") document.execCommand("createLink", false, u); }
+      keep();
+    });
+    host.querySelector("[data-size]").addEventListener("change", function (e) { restore(); if (e.target.value) document.execCommand("fontSize", false, e.target.value); e.target.value = ""; keep(); });
+    var fs = host.querySelector("[data-field]");
+    if (fs) fs.addEventListener("change", function () { if (!fs.value) return; restore(); document.execCommand("insertText", false, "{{" + fs.value + "}}"); fs.value = ""; keep(); });
+    return { el: ed, get: function () { return ed.innerHTML; }, set: function (h) { ed.innerHTML = h || ""; } };
+  }
+  function fieldNames(sec) {
+    var cols = sec ? C.columnsOf(sec).map(function (c) { return c.label; }) : [];
+    return FIELD_SPECIALS.concat(cols.filter(function (l) { return FIELD_SPECIALS.indexOf(l) < 0; }));
+  }
+
+  // ---- write an email for one row, or several rows to the same person
+  async function composeEmail(sec, recs, queue) {
+    if (!tplLoaded) await loadTemplates();
+    if (me.signature == null) await loadMySignature();
+    var plan = C.emailPlan(sec);
+    if (!plan.to) return toast("This section has no email column, so I don't know who to write to. Set one in Email templates → Chasing settings.", true);
+    var include = {}; recs.forEach(function (r) { include[r.id] = true; });
+    var tpl = pickTemplate(sec, recs, plan);
+    var list = tplsFor(sec);
+    var multi = recs.length > 1;
+    var mode = mailMode();
+    var modeBtn = function (m, label, title) { return '<button class="btn' + (mode === m ? " primary" : "") + '" data-send="' + m + '" title="' + esc(title) + '">' + label + "</button>"; };
+    var m = modal((queue ? "Email " + queue.pos + " of " + queue.total + " - " : "Email - ") + recLabel(sec, recs[0]) + (multi ? " + " + (recs.length - 1) + " more" : ""),
+      '<div class="mailgrid"><div class="mailform">' +
+        '<label>Template <select id="mlTpl">' + list.map(function (t) { return '<option value="' + esc(t.id) + '"' + (tpl && t.id === tpl.id ? " selected" : "") + ">" + esc(t.name) + (t.step_id ? " (" + esc(stepLabel(sec, t.step_id)) + ")" : "") + "</option>"; }).join("") +
+          (list.length ? "" : '<option value="">No templates yet - add some in Email templates</option>') + "</select></label>" +
+        '<label>To <input id="mlTo" type="text"></label><label>Cc <input id="mlCc" type="text" placeholder="optional"></label>' +
+        '<label>Subject <input id="mlSub" type="text"></label>' +
+        (multi ? '<div class="mlrecs"><b>Included</b> <span class="hint">(untick any you don\'t want in this email)</span>' + recs.map(function (r) {
+          var st = C.chaseState(sec, r, plan);
+          return '<label class="chk"><input type="checkbox" data-inc="' + esc(r.id) + '" checked> ' + esc(recLabel(sec, r)) + ' <span class="hint">' + esc(chaseText(sec, st)) + "</span></label>";
+        }).join("") + "</div>" : "") +
+        '<div id="mlBody"></div>' +
+        '<label class="chk" id="mlTickWrap"><input type="checkbox" id="mlTick" checked> <span id="mlTickTxt"></span></label>' +
+        '<p class="hint" id="mlHint"></p>' +
+      "</div></div>",
+      (queue ? '<button class="btn" id="mlSkip" style="margin-right:auto">Skip this one</button>' : '<span style="margin-right:auto"></span>') +
+      modeBtn("eml", "Open in Outlook", "Opens a ready-to-send email in the Outlook app on this computer, with all the formatting") +
+      modeBtn("web", "Copy + Outlook on the web", "Copies the formatted email and opens a new email in Outlook on the web - paste into the body with Ctrl+V") +
+      modeBtn("mailto", "Copy + new email", "Copies the formatted email and opens a new email in your default email program - paste into the body with Ctrl+V"), true);
+    var body = richEditor(m.q("#mlBody"), "", fieldNames(sec));
+    function chosen() { return recs.filter(function (r) { return include[r.id]; }); }
+    function fill() {
+      var rs = chosen(); if (!rs.length) { body.set(""); return; }
+      var f = C.mailFields(sec, rs, me, plan);
+      var emails = []; rs.forEach(function (r) { C.splitEmails((r.fields || {})[plan.to]).forEach(function (e) { if (emails.indexOf(e.toLowerCase()) < 0) emails.push(e.toLowerCase()); }); });
+      m.q("#mlTo").value = emails.join("; ");
+      m.q("#mlCc").value = tpl ? C.fillTemplate(tpl.cc || "", f, "", true) : "";
+      m.q("#mlSub").value = tpl ? C.fillTemplate(tpl.subject, f, "", true) : "";
+      body.set(tpl ? C.fillTemplate(tpl.body, f, me.signature) : (me.signature ? "<p><br></p>" + me.signature : ""));
+      var tick = tpl && tpl.step_id && plan.send.indexOf(tpl.step_id) >= 0 && rs.some(function (r) { return !C.stepOn(r, tpl.step_id); });
+      m.q("#mlTickWrap").style.display = "";
+      m.q("#mlTickTxt").textContent = tick ? "When I open it, tick “" + stepLabel(sec, tpl.step_id) + "” with today's date and note it on the " + (rs.length > 1 ? "rows" : "row")
+        : "When I open it, note it on the " + (rs.length > 1 ? "rows" : "row") + " (so the chase list knows it was sent today)";
+      m.q("#mlHint").textContent = emails.length ? "" : "No email address on " + (rs.length > 1 ? "these rows" : "this row") + " - type one into To.";
+    }
+    fill();
+    m.q("#mlTpl").onchange = function () { tpl = templates.filter(function (t) { return t.id === m.q("#mlTpl").value; })[0] || null; fill(); };
+    m.addEventListener("change", function (e) { var c = e.target.closest("[data-inc]"); if (c) { include[c.getAttribute("data-inc")] = c.checked; fill(); } });
+    if (m.q("#mlSkip")) m.q("#mlSkip").onclick = function () { m.remove(); if (queue) queue.next(); };
+    m.querySelectorAll("[data-send]").forEach(function (b) {
+      b.onclick = async function () {
+        var how = b.getAttribute("data-send"); setMailMode(how);
+        var to = C.splitEmails(m.q("#mlTo").value), cc = C.splitEmails(m.q("#mlCc").value), sub = m.q("#mlSub").value, html = body.get();
+        if (!to.length) { toast("Add an email address in To first.", true); return; }
+        if (!chosen().length) { toast("Tick at least one row to include.", true); return; }
+        if (how === "eml") {
+          var blob = new Blob([C.buildEml({ to: to, cc: cc, subject: sub, html: html })], { type: "message/rfc822" });
+          var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = safeFileName(sub) + ".eml";
+          document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+          toast("Opening in Outlook - click the downloaded email if it doesn't open by itself.");
+        } else {
+          var ok = await copyRich('<div style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt">' + html + "</div>", htmlToText(html));
+          if (how === "web") window.open("https://outlook.office.com/mail/deeplink/compose?to=" + encodeURIComponent(to.join(",")) + (cc.length ? "&cc=" + encodeURIComponent(cc.join(",")) : "") + "&subject=" + encodeURIComponent(sub), "_blank");
+          else location.href = "mailto:" + to.join(";") + "?subject=" + encodeURIComponent(sub) + (cc.length ? "&cc=" + cc.join(";") : "");
+          toast(ok ? "Email copied - click into the body of the new email and press Ctrl+V." : "Couldn't copy automatically - select the text in the preview and copy it.", !ok);
+        }
+        var doTick = m.q("#mlTick").checked, sentRecs = chosen();
+        m.remove();
+        await logSent(sec, sentRecs, tpl, to, sub, doTick, plan);
+        if (queue) queue.next();
+      };
+    });
+  }
+  function chaseText(sec, st) {
+    if (!st) return "";
+    if (st.state === "replied") return "replied / documents in";
+    if (st.state === "new") return "not emailed yet";
+    var ago = st.since == null ? "" : st.since === 0 ? " today" : st.since === 1 ? " yesterday" : " " + st.since + " days ago";
+    return (st.count === 1 ? "emailed" : st.count + " emails,") + " last" + ago;
+  }
+  // Record that an email went: tick the step, keep a log on the row, add a comment everyone can see.
+  async function logSent(sec, recs, tpl, to, subject, tick, plan) {
+    var today = C.todayISO(), errs = [];
+    var stepId = tick && tpl && tpl.step_id && plan.send.indexOf(tpl.step_id) >= 0 ? tpl.step_id : null;
+    for (var i = 0; i < recs.length; i++) {
+      var r = byId[recs[i].id] || recs[i];
+      var before = { steps: r.steps, meta: r.meta };
+      if (stepId && !C.stepOn(r, stepId)) {
+        var s = await sb.rpc("set_record_step", { p_id: r.id, p_key: stepId, p_state: { v: true, d: today } });
+        if (s.error) { errs.push(s.error); continue; }
+        if (s.data && s.data.id) Object.assign(r, s.data);
+      }
+      var meta = Object.assign({}, r.meta || {});
+      meta.emails = (Array.isArray(meta.emails) ? meta.emails : []).concat([{ d: today, by: me.email, to: to.join(", "), tpl: tpl ? tpl.name : "", step: stepId, round: meta.renewal || 1 }]).slice(-30);
+      var u = await sb.from("records").update({ meta: meta }).eq("id", r.id).select().single();
+      if (u.error) { errs.push(u.error); continue; }
+      Object.assign(r, u.data);
+      var cm = await sb.from("comments").insert({ record_id: r.id, section_id: r.section_id, author: me.email,
+        body: "✉ Emailed " + (tpl ? "“" + tpl.name + "” " : "") + "to " + to.join(", ") + (subject ? " - " + subject : "") });
+      if (!cm.error) commentCounts[r.id] = (commentCounts[r.id] || 0) + 1;
+      if (cur && cur.id === sec.id && byId[r.id]) {
+        keep(r);
+        (function (rec, b) { pushUndo("email log", async function () {
+          var x = byId[rec.id]; if (!x) return;
+          var res = await sb.from("records").update({ steps: b.steps, meta: b.meta }).eq("id", rec.id).select().single();
+          if (res.error) throw res.error; Object.assign(x, res.data); render();
+        }); })(r, before);
+      }
+    }
+    if (errs.length) fail(errs[0]); else savedNow();
+    if (view === "section") render();
+    else if (view === "home") drawChase();
+  }
+  // Several emails one after another (bulk): same-landlord rows go together.
+  function emailQueue(sec, recs) {
+    var plan = C.emailPlan(sec), groups = [];
+    if (plan.group) {
+      var by = {};
+      recs.forEach(function (r) { var e = C.splitEmails((r.fields || {})[plan.to])[0]; var k = e ? e.toLowerCase() : "id:" + r.id; (by[k] = by[k] || []).push(r); });
+      groups = Object.keys(by).map(function (k) { return by[k]; });
+    } else groups = recs.map(function (r) { return [r]; });
+    var i = 0;
+    var q = { total: groups.length, pos: 0, next: function () { if (i >= groups.length) { toast("All " + groups.length + " emails done."); return; } q.pos = i + 1; composeEmail(sec, groups[i++], groups.length > 1 ? q : null); } };
+    q.next();
+  }
+  function chaseRecs(sec, recs, rl) {
+    var plan = C.emailPlan(sec);
+    return recs.filter(function (r) { return !C.isIgnored(r, rl || []); }).map(function (r) { return { r: r, st: C.chaseState(sec, r, plan) }; });
+  }
+
+  // ---- Home: who to chase today
+  var chaseData = null;
+  function drawChase() {
+    var host = $("hChase"); if (!host || !chaseData) return;
+    var rows = [], newRows = [];
+    chaseData.forEach(function (d) {
+      var sec = d.sec, plan = C.emailPlan(sec);
+      if (!plan.enabled || !plan.send.length) return;
+      var items = chaseRecs(sec, d.records.filter(function (r) { return r.section_id === sec.id; }), d.rules.filter(function (x) { return x.section_id === sec.id; }))
+        .filter(function (x) { return x.st.state !== "replied" && x.st.state !== "escalated"; });
+      var isDue = function (x) { return x.st.state === "due" || x.st.state === "escalate"; };
+      if (plan.group) {
+        // One line per landlord, covering every property of theirs we're still waiting on.
+        var by = {};
+        items.forEach(function (x) { var e = C.splitEmails(x.r.fields[plan.to])[0]; var k = e ? e.toLowerCase() : "id:" + x.r.id; (by[k] = by[k] || []).push(x); });
+        Object.keys(by).forEach(function (k) {
+          var g = { sec: sec, plan: plan, items: by[k] };
+          if (g.items.some(isDue)) rows.push(g); else if (g.items.some(function (x) { return x.st.state === "new"; })) newRows.push(g);
+        });
+      } else items.forEach(function (x) { if (isDue(x)) rows.push({ sec: sec, plan: plan, items: [x] }); else if (x.st.state === "new") newRows.push({ sec: sec, plan: plan, items: [x] }); });
+    });
+    window.__chaseRows = rows.concat(newRows);
+    function line(g, idx) {
+      var sec = g.sec, n = g.items.length;
+      var x0 = g.items.filter(function (x) { return x.st.state === "due" || x.st.state === "escalate"; })[0] || g.items[0], st = x0.st;
+      var anyNew = g.items.some(function (x) { return x.st.state === "new"; });
+      var who = (g.plan.nameCol && x0.r.fields[g.plan.nameCol]) || "";
+      var what = n > 1 ? n + " properties" : C.columnsOf(sec).filter(function (c) { return c.kind === "key"; }).map(function (c) { return x0.r.fields[c.id] || ""; }).filter(function (v) { return v && v !== who; }).join(" · ");
+      var next = st.state === "escalate" ? '<span class="pill review">Escalate</span>' : st.state === "new" ? '<span class="pill new">First email</span>'
+        : '<span class="pill differs">' + esc(st.next ? shortStep(sec, st.next) : "Reminder") + "</span>";
+      if (n > 1 && anyNew && st.state !== "new") next += ' <span class="hint">+ first email for ' + g.items.filter(function (x) { return x.st.state === "new"; }).length + "</span>";
+      var email = C.splitEmails(x0.r.fields[g.plan.to])[0];
+      return '<tr><td style="white-space:nowrap"><a class="plainlink" href="' + sectHref(sec.id, "r=" + encodeURIComponent(x0.r.id)) + '" data-nav style="display:inline-flex;align-items:center;gap:6px">' + tileHTML(sec) + "</a></td>" +
+        "<td><b>" + esc(who || what) + "</b>" + (who && who !== what ? '<div class="hint">' + esc(what) + "</div>" : "") + "</td>" +
+        "<td>" + esc(chaseText(sec, st)) + (email ? "" : '<div class="hint" style="color:#b42318">no email address</div>') + "</td><td>" + next + "</td>" +
+        '<td style="text-align:right;white-space:nowrap">' + (st.state === "escalate" ? '<button class="btn small" data-esc="' + idx + '">Mark escalated</button> ' : "") +
+        '<button class="btn small primary" data-mail="' + idx + '">✉ Email</button></td></tr>';
+    }
+    var html = rows.length ? rows.map(line).join("") : '<tr><td class="hint" colspan="5">Nobody needs chasing today 🎉</td></tr>';
+    if (newRows.length) {
+      html += '<tr><td colspan="5"><button class="btn small" id="chNewTog">' + (chaseShowNew ? "▾" : "▸") + " Not emailed yet (" + newRows.length + ")</button></td></tr>";
+      if (chaseShowNew) html += newRows.slice(0, chaseNewMax).map(function (g, i) { return line(g, rows.length + i); }).join("") +
+        (newRows.length > chaseNewMax ? '<tr><td colspan="5"><button class="btn small" id="chMore">Show more</button></td></tr>' : "");
+    }
+    host.innerHTML = "<thead><tr><th></th><th>Who</th><th>So far</th><th>Next</th><th></th></tr></thead><tbody>" + html + "</tbody>";
+    var lead = $("hChaseN"); if (lead) lead.textContent = rows.length ? "(" + rows.length + ")" : "";
+  }
+  var chaseShowNew = false, chaseNewMax = 25;
+  document.addEventListener("click", function (e) {
+    if (!e.target.closest("#hChase")) return;
+    if (e.target.closest("#chNewTog")) { chaseShowNew = !chaseShowNew; drawChase(); return; }
+    if (e.target.closest("#chMore")) { chaseNewMax += 50; drawChase(); return; }
+    var all = window.__chaseRows || [];
+    var mb = e.target.closest("[data-mail]");
+    if (mb) { var g = all[+mb.getAttribute("data-mail")]; if (g) composeEmail(g.sec, g.items.map(function (x) { return x.r; })); return; }
+    var eb = e.target.closest("[data-esc]");
+    if (eb) {
+      var g2 = all[+eb.getAttribute("data-esc")]; if (!g2 || !g2.plan.escalate) return;
+      eb.disabled = true;
+      Promise.all(g2.items.map(function (x) {
+        return sb.rpc("set_record_step", { p_id: x.r.id, p_key: g2.plan.escalate, p_state: { v: true, d: C.todayISO() } }).then(function (res) { if (res.error) throw res.error; if (res.data) Object.assign(x.r, res.data); });
+      })).then(function () { savedNow(); drawChase(); }, fail);
+    }
+  });
+
+  // ---- Email templates page
+  async function showTemplates(selectId) {
+    showView("templates");
+    var page = $("page");
+    page.innerHTML = '<div class="page"><h1>Email templates</h1><p class="hint">Write each email once. Details like the name, property and expiry date fill themselves in, and your signature is added at the end. Use the ✉ Email button on a row, a landlord heading, or the chase list on Home.</p><p class="hint">Loading…</p></div>';
+    await Promise.all([loadTemplates(), loadMySignature()]);
+    if (view !== "templates") return;
+    var sel = selectId || (templates[0] && templates[0].id) || null;
+    function secName(id) { var s = sectById(id); return s ? s.name : "Any section"; }
+    function draw() {
+      var groups = {};
+      templates.forEach(function (t) { (groups[t.section_id || ""] = groups[t.section_id || ""] || []).push(t); });
+      var order = sections.map(function (s) { return s.id; }).concat([""]);
+      page.innerHTML = '<div class="page"><h1>Email templates</h1>' +
+        '<p class="hint" style="margin-top:-6px">Write each email once - names, properties, expiry dates and your signature fill themselves in. Use ✉ Email on a row, on a landlord heading, or in “Who to chase” on Home.</p>' +
+        '<div class="tplwrap"><div class="tpllist panel">' +
+        '<button class="btn" id="tpSig" style="width:100%;margin-bottom:8px">✍ My signature' + (me.signature ? "" : " (not set yet)") + "</button>" +
+        '<button class="btn primary" id="tpNew" style="width:100%;margin-bottom:10px">+ New template</button>' +
+        order.filter(function (k) { return groups[k]; }).map(function (k) {
+          return '<div class="tplgrp">' + esc(k ? secName(k) : "Any section") + "</div>" + groups[k].map(function (t) {
+            return '<button class="tplitem' + (t.id === sel ? " on" : "") + '" data-tp="' + esc(t.id) + '">' + esc(t.name) +
+              (t.step_id && sectById(t.section_id) ? '<span class="hint">' + esc(stepLabel(sectById(t.section_id), t.step_id)) + "</span>" : '<span class="hint">reminder</span>') + "</button>";
+          }).join("");
+        }).join("") + (templates.length ? "" : '<p class="hint">No templates yet.</p>') +
+        '</div><div class="tpledit panel" id="tpEdit"></div></div>' +
+        '<h2>Chasing settings</h2><p class="note" style="margin-top:-6px">How often each section is chased, where the email address is, and which ticks mean “we emailed them”.</p><div class="panel"><table class="plain" id="tpChase"></table></div></div>';
+      page.querySelector(".tpllist").addEventListener("click", function (e) {
+        var b = e.target.closest("[data-tp]"); if (b) { sel = b.getAttribute("data-tp"); draw(); }
+      });
+      $("tpSig").onclick = editSignature;
+      $("tpNew").onclick = async function () {
+        var sec = sections[0] || null;
+        var r = await sb.from("email_templates").insert({ section_id: sec ? sec.id : null, name: "New template", subject: "", body: "<p>Dear {{First name}},</p><p></p><p>Many thanks,</p>{{Signature}}", position: templates.length + 1 }).select().single();
+        if (r.error) return fail(r.error);
+        templates.push(r.data); sel = r.data.id; savedNow(); draw();
+      };
+      drawEditor(); drawChaseSettings();
+    }
+    function drawEditor() {
+      var host = $("tpEdit"), t = templates.filter(function (x) { return x.id === sel; })[0];
+      if (!t) { host.innerHTML = '<p class="hint" style="padding:16px">Pick a template on the left, or add a new one.</p>'; return; }
+      var sec = sectById(t.section_id);
+      var stepOpts = function (s) {
+        var plan = s ? C.emailPlan(s) : { send: [] };
+        return '<option value="">A reminder (doesn\'t tick a step)</option>' + (s ? plan.send.map(function (id) { return '<option value="' + esc(id) + '"' + (t.step_id === id ? " selected" : "") + ">Ticks “" + esc(stepLabel(s, id)) + "”</option>"; }).join("") : "");
+      };
+      host.innerHTML = '<div class="tplform">' +
+        '<label>Name <input id="teName" type="text" value="' + esc(t.name) + '"></label>' +
+        '<label>Section <select id="teSec"><option value="">Any section</option>' + sections.map(function (s) { return '<option value="' + esc(s.id) + '"' + (s.id === t.section_id ? " selected" : "") + ">" + esc(s.name) + "</option>"; }).join("") + "</select></label>" +
+        '<label>When it\'s sent <select id="teStep">' + stepOpts(sec) + "</select></label>" +
+        '<label>Cc <input id="teCc" type="text" value="' + esc(t.cc || "") + '" placeholder="optional, e.g. lettings@grovewell.co.uk"></label>' +
+        '<label class="wide">Subject <input id="teSub" type="text" value="' + esc(t.subject) + '"></label>' +
+        '<div class="wide"><div class="lab">Email</div><div id="teBody"></div></div>' +
+        '<div class="wide hint">Details in {{double brackets}} fill themselves in - use “+ Insert detail”. {{Properties}} lists every property when one email covers several. {{property|properties}} picks the right word for one or several. Text between {{#Policy Expiry}} and {{/Policy Expiry}} only shows when there is a date. Your signature goes where {{Signature}} is, or at the end.</div>' +
+        '<div class="wide tplbtns"><button class="btn primary" id="teSave">Save</button><button class="btn" id="tePrev">Preview with a real row</button><button class="btn" id="teDup">Duplicate</button><button class="btn danger" id="teDel" style="margin-left:auto">Delete</button></div>' +
+        '<div class="wide" id="tePrevOut"></div></div>';
+      var ed = richEditor($("teBody"), t.body, fieldNames(sec));
+      $("teSec").onchange = function () { var s = sectById($("teSec").value); $("teStep").innerHTML = stepOpts(s); };
+      function collect() { return { name: $("teName").value.trim() || "Untitled", section_id: $("teSec").value || null, step_id: $("teStep").value || null, cc: $("teCc").value.trim(), subject: $("teSub").value, body: ed.get(), updated_at: new Date().toISOString(), updated_by: me.email }; }
+      $("teSave").onclick = async function () {
+        var r = await sb.from("email_templates").update(collect()).eq("id", t.id).select().single();
+        if (r.error) return fail(r.error);
+        Object.assign(t, r.data); savedNow(); toast("Template saved"); draw();
+      };
+      $("teDup").onclick = async function () {
+        var c = collect(); c.name += " (copy)"; c.position = templates.length + 1;
+        var r = await sb.from("email_templates").insert(c).select().single();
+        if (r.error) return fail(r.error);
+        templates.push(r.data); sel = r.data.id; draw();
+      };
+      $("teDel").onclick = function () {
+        confirmBox("Delete this template?", "“" + esc(t.name) + "” will be removed for everyone.", "Delete", async function () {
+          var r = await sb.from("email_templates").delete().eq("id", t.id);
+          if (r.error) return fail(r.error);
+          templates = templates.filter(function (x) { return x.id !== t.id; }); sel = templates[0] ? templates[0].id : null; draw();
+        });
+      };
+      $("tePrev").onclick = async function () {
+        var c = collect(), s = sectById(c.section_id) || sections[0];
+        if (!s) return;
+        var r = await sb.from("records").select("*").eq("section_id", s.id).limit(400);
+        if (r.error) return fail(r.error);
+        var plan = C.emailPlan(s), recs = r.data || [];
+        var pickOne = recs.filter(function (x) { var st = C.chaseState(s, x, plan); return st.state !== "replied" && C.splitEmails(x.fields[plan.to]).length; });
+        var sample = pickOne[0] || recs[0];
+        if (!sample) { $("tePrevOut").innerHTML = '<p class="hint">No rows in ' + esc(s.name) + " to preview with.</p>"; return; }
+        var group = [sample];
+        if (plan.group) { var em = (C.splitEmails(sample.fields[plan.to])[0] || "").toLowerCase(); group = pickOne.filter(function (x) { return em && (C.splitEmails(x.fields[plan.to])[0] || "").toLowerCase() === em; }).slice(0, 5); if (!group.length) group = [sample]; }
+        var f = C.mailFields(s, group, me, plan);
+        $("tePrevOut").innerHTML = '<div class="mailprev"><div class="hint">Preview using ' + esc(recLabel(s, group[0])) + (group.length > 1 ? " + " + (group.length - 1) + " more for the same landlord" : "") + "</div>" +
+          "<div><b>To:</b> " + esc(C.splitEmails(sample.fields[plan.to]).join(", ") || "(no email)") + "</div><div><b>Subject:</b> " + esc(C.fillTemplate(c.subject, f, "", true)) + '</div><div class="mailbody">' + C.fillTemplate(c.body, f, me.signature) + "</div></div>";
+      };
+    }
+    function drawChaseSettings() {
+      var tbl = $("tpChase");
+      tbl.innerHTML = "<thead><tr><th>Section</th><th>Chase every</th><th>Email address column</th><th>Ticks that mean “we emailed them”</th><th>Escalation tick</th>" + (me.is_admin ? "<th></th>" : "") + "</tr></thead><tbody>" +
+        sections.map(function (s) {
+          var plan = C.emailPlan(s), cols = C.columnsOf(s), steps = cols.filter(function (c) { return c.kind === "step"; });
+          var dis = me.is_admin ? "" : " disabled";
+          return '<tr data-cs="' + esc(s.id) + '"><td style="white-space:nowrap">' + tileHTML(s) + " " + esc(s.name) + "</td>" +
+            '<td><input type="number" min="1" max="90" data-k="every" value="' + plan.every + '" style="width:64px"' + dis + "> days</td>" +
+            '<td><select data-k="to"' + dis + '><option value="">(none - no emails)</option>' + cols.filter(function (c) { return c.kind !== "step"; }).map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === plan.to ? " selected" : "") + ">" + esc(c.label) + "</option>"; }).join("") + "</select></td>" +
+            "<td>" + steps.map(function (c) { return '<label class="chk" style="display:inline-flex;margin-right:10px"><input type="checkbox" data-send="' + esc(c.id) + '"' + (plan.send.indexOf(c.id) >= 0 ? " checked" : "") + dis + "> " + esc(c.label) + "</label>"; }).join("") + "</td>" +
+            '<td><select data-k="esc"' + dis + '><option value="">(none)</option>' + steps.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === plan.escalate ? " selected" : "") + ">" + esc(c.label) + "</option>"; }).join("") + "</select></td>" +
+            (me.is_admin ? '<td><button class="btn small primary" data-save="' + esc(s.id) + '">Save</button></td>' : "") + "</tr>";
+        }).join("") + "</tbody>";
+      tbl.onclick = async function (e) {
+        var b = e.target.closest("[data-save]"); if (!b) return;
+        var s = sectById(b.getAttribute("data-save")), tr = b.closest("tr");
+        var em = {
+          every_days: Math.max(1, +tr.querySelector('[data-k="every"]').value || 7),
+          to_col: tr.querySelector('[data-k="to"]').value || null,
+          send_steps: Array.prototype.map.call(tr.querySelectorAll("[data-send]:checked"), function (x) { return x.getAttribute("data-send"); }),
+          escalate_step: tr.querySelector('[data-k="esc"]').value || null,
+          off: !tr.querySelector('[data-k="to"]').value
+        };
+        var settings = Object.assign({}, s.settings || {}, { email: em });
+        var r = await sb.from("sections").update({ settings: settings }).eq("id", s.id);
+        if (r.error) return fail(r.error);
+        s.settings = settings; savedNow(); toast("Chasing settings saved for " + s.name); drawChaseSettings();
+      };
+    }
+    draw();
+  }
+  function editSignature() {
+    var m = modal("My email signature", '<p class="note">Paste your Outlook signature here (Ctrl+V keeps the formatting), or type one. It\'s added to every email you write from the tracker, and only used for your emails.</p><div id="sgEd"></div>',
+      '<button class="btn" id="sgCancel">Cancel</button><button class="btn primary" id="sgSave">Save signature</button>', true);
+    var ed = richEditor(m.q("#sgEd"), me.signature || ("<p>" + esc(me.name || "") + "<br>Grovewell Properties</p>"), null);
+    m.q("#sgCancel").onclick = function () { m.remove(); };
+    m.q("#sgSave").onclick = async function () {
+      var html = ed.get();
+      var r = await sb.rpc("set_my_signature", { p_html: html });
+      if (r.error) return fail(r.error);
+      me.signature = html; savedNow(); toast("Signature saved"); m.remove();
+      if (view === "templates") { var b = $("tpSig"); if (b) b.textContent = "✍ My signature"; }
+    };
+  }
+
   // ================================================================= all data (Home, Audit)
   async function loadAll() {
     var out = [], from = 0;
@@ -2145,6 +2598,8 @@
     try { prevSeen = localStorage.getItem(seenKey); localStorage.setItem(seenKey, new Date().toISOString()); } catch (e) { /* ignore */ }
     var hello = pickGreeting(prevSeen);
     page.innerHTML = '<div class="page"><h1>' + esc(hello) + '</h1><p class="sub" id="hStatus">&nbsp;</p><div class="hgrid" id="hCards"><p class="hint">Loading…</p></div>' +
+      '<h2>Who to chase <span class="hint" id="hChaseN"></span></h2><p class="note" style="margin-top:-6px">Emailed a while ago with no reply yet. ✉ Email opens the right template, addressed and filled in - one email per landlord covers all their properties.</p>' +
+      '<div class="panel"><table class="plain" id="hChase"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
       '<h2>10ninety exports</h2><p class="note" style="margin-top:-6px">When each section last had a fresh export imported, and when the next one is due.' + (me.is_admin ? " Change how often in the How often column." : "") + '</p>' +
       '<div class="panel"><table class="plain" id="hImports"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
       '<h2>Recent changes</h2><div class="panel"><table class="plain" id="hRecent"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div></div>';
@@ -2170,8 +2625,12 @@
         '<div class="hstats">' +
         (hasSteps ? stat("outstanding", n("outstanding"), "in progress", "warn") + stat("complete", n("complete"), "complete", "good") + stat("issues", n("issues"), "No / issue", "bad") : "") +
         (hasWarn ? stat("expired", n("expired"), "expired", "bad") + stat("soon", n("soon"), "expiring in 30 days", "warn") : "") +
+        (C.emailPlan(s).enabled && C.emailPlan(s).send.length ? stat("chase", n("chase"), "due a chaser", "warn") : "") +
         stat("dupes", dups, "possible duplicates", "warn") + "</div></div>";
     }).join("") || '<p class="hint">No sections yet.</p>';
+    chaseData = sections.map(function (s) { return { sec: s, records: all.records, rules: all.rules }; });
+    if (!tplLoaded) await loadTemplates();
+    drawChase();
     await refreshImportStatus();
     if (view !== "home") return;
     drawImports();

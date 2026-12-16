@@ -131,7 +131,8 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed}
 .grid th.sorted.desc .lab::after{content:" ▼"}
 .grid td{background:inherit;border-bottom:1px solid rgba(0,0,0,.06);border-right:1px solid rgba(0,0,0,.05);padding:5px 8px;vertical-align:top;overflow:hidden;text-overflow:ellipsis}
 .grid td.txt{cursor:text;white-space:nowrap}
-.grid td.txt.long{white-space:normal;max-height:60px}
+.grid td.txt{overflow:hidden;text-overflow:ellipsis}
+.grid td.txt.long{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .grid td.txt:hover{box-shadow:inset 0 0 0 1px #9db3d6}
 .grid td.key{font-weight:600}
 .grid .sticky{position:sticky;left:0;z-index:2}
@@ -190,6 +191,40 @@ table.plain th{background:#f6f8fb;position:sticky;top:0}
 .counts{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0 12px}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#1f2a44;color:#fff;padding:10px 16px;border-radius:9px;z-index:60;box-shadow:0 8px 20px rgba(0,0,0,.25);max-width:90vw}
 #toast.err{background:#9b2c2c}
+tr.flash td{animation:flash 2.4s ease-out}
+@keyframes flash{0%,40%{background:#fff3b0}100%{background:transparent}}
+tr.grp .fold.mail{background:#e8f0fe;border-color:#b6cdf8;color:#1d4ed8}
+tr.grp .fold.mail:hover{background:#d4e3fd}
+.rtbar{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:6px;border:1px solid var(--line);border-bottom:0;border-radius:8px 8px 0 0;background:#f6f8fb}
+.rtbar button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:3px 8px;min-width:30px;font-size:13px;cursor:pointer}
+.rtbar button:hover{background:#eef2f8}
+.rtbar select{font-size:13px;padding:3px 4px}
+.rtbar .sw{display:inline-flex;gap:2px}.rtbar .sw button{width:18px;min-width:18px;height:18px;padding:0;border-radius:50%}
+.rtedit{min-height:220px;max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:0 0 8px 8px;padding:10px 12px;background:#fff;font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt;line-height:1.4;outline:none}
+.rtedit:focus{border-color:var(--accent)}
+.rtedit p{margin:0 0 10px}
+.mailform{display:flex;flex-direction:column;gap:8px}
+.mailform label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.mailform label.chk{flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:13px}
+.mailform input[type=text],.mailform select{font-size:14px;padding:6px 8px}
+.mlrecs{border:1px solid var(--line2);border-radius:8px;padding:8px 10px;max-height:150px;overflow:auto;display:flex;flex-direction:column;gap:4px;font-size:13px}
+.tplwrap{display:grid;grid-template-columns:260px minmax(0,1fr);gap:14px;align-items:start}
+.tpllist{padding:10px;display:flex;flex-direction:column;gap:2px;max-height:75vh;overflow:auto}
+.tplgrp{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:10px 4px 4px}
+.tplitem{display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:0;background:none;padding:7px 9px;border-radius:8px;cursor:pointer;font-size:14px}
+.tplitem:hover{background:#eef2f8}.tplitem.on{background:#dfe9fb}
+.tplitem .hint{font-size:11px}
+.tpledit{padding:16px}
+.tplform{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+.tplform label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.tplform .wide{grid-column:1/-1}
+.tplform .lab{font-size:12px;color:var(--muted);margin-bottom:3px}
+.tplform input,.tplform select{font-size:14px;padding:6px 8px}
+.tplbtns{display:flex;gap:8px}
+.mailprev{border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:6px;background:#fbfcfe}
+.mailbody{border-top:1px solid var(--line2);padding-top:8px;font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt}
+.mailbody p{margin:0 0 10px}
+@media (max-width:900px){.tplwrap{grid-template-columns:1fr}.tplform{grid-template-columns:1fr}}
 @media (max-width:800px){#app{grid-template-columns:minmax(0,1fr)}#side{flex-direction:row;overflow-x:auto;padding:8px}#side .brand,#side .me,#side .grow{display:none}.sect span{display:none}}
   tr.grp .fold{margin-left:12px;padding:1px 9px;border-radius:10px;border:1px solid #f0d78a;background:#fff3cd;color:#7a5a00;font-weight:600;font-size:12px;cursor:pointer;font-family:inherit}
   tr.grp .fold:hover{background:#ffe8a3}
@@ -224,8 +259,10 @@ table.plain th{background:#f6f8fb;position:sticky;top:0}
   tr.askrow td{background:#fffdf6}
   .choose{margin-top:6px}
   .choose select{max-width:100%;font-size:13px;padding:3px 6px;border-color:#e0b85a}
-  #grid.tight .step .dt{display:none}
-  #grid.tight .step{justify-content:center}
+  .step .dt .ds{display:none}
+  #grid.tight .step .dt .dl{display:none}
+  #grid.tight .step .dt .ds{display:inline}
+  #grid.tight .step{gap:3px}
   tr.grp .alldone{margin-left:10px;color:#1f6b3d;font-size:12px;font-weight:600}
   .renewbar{background:#eef6ff;border:1px solid #bcd6f5;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:13px}
   .badge.renew{background:#e3efff;color:#1f4f9a}
@@ -275,6 +312,7 @@ table.plain th{background:#f6f8fb;position:sticky;top:0}
     <div id="sectList"></div>
     <button class="sect hidden" id="newSectBtn"><span class="tile" style="border-color:#5d6b80;color:#cfd8e6">+</span><span>New section</span></button>
     <a class="sect" id="navAudit" href="#audit" data-nav><span class="tile navico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span>Audit trail</span></a>
+    <a class="sect" id="navTemplates" href="#templates" data-nav><span class="tile navico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></span><span>Email templates</span></a>
     <a class="sect hidden" id="navSettings" href="#settings" data-nav><span class="tile navico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span><span>Settings</span></a>
     <div class="grow"></div>
     <div class="me" id="meBox"></div>

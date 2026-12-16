@@ -867,6 +867,149 @@
     return best;
   }
 
+
+  // ================================================================== emails & chasing
+  // Which steps are "we emailed them" steps, which mean "they've replied", who to write to.
+  var SEND_RE = /(e-?mail|request|follow.?up|chaser|reminder)/i;
+  var NOT_SEND_RE = /(received|confirm|done|saved|copied|entered|escalat|checked|added|reply|replied)/i;
+  function emailPlan(section) {
+    var cols = columnsOf(section), set = (section.settings && section.settings.email) || {};
+    var steps = cols.filter(function (c) { return c.kind === "step"; });
+    var has = function (id) { return steps.some(function (c) { return c.id === id; }); };
+    var send = Array.isArray(set.send_steps) && set.send_steps.length ? set.send_steps.filter(has)
+      : steps.filter(function (c) { return SEND_RE.test(c.label) && !NOT_SEND_RE.test(c.label); }).map(function (c) { return c.id; });
+    var escalate = set.escalate_step && has(set.escalate_step) ? set.escalate_step
+      : (steps.filter(function (c) { return /escalat/i.test(c.label); })[0] || {}).id || null;
+    var stop = steps.filter(function (c) { return send.indexOf(c.id) < 0 && c.id !== escalate; }).map(function (c) { return c.id; });
+    var emailCols = cols.filter(function (c) { return c.kind !== "step" && /e-?mail/i.test(c.id + " " + c.label); });
+    var to = set.to_col && cols.some(function (c) { return c.id === set.to_col; }) ? set.to_col : (emailCols[0] || {}).id || null;
+    var pick = function (re) { return (cols.filter(function (c) { return c.kind !== "step" && c.kind !== "date" && re.test(c.label) && !/e-?mail|phone|tel/i.test(c.label); })[0] || {}).id || null; };
+    var nameCol = set.name_col || pick(/contact/i) || pick(/tenant/i) || pick(/landlord|company/i) || pick(/name|supplier/i);
+    var every = set.every_days != null && set.every_days !== "" ? Math.max(1, +set.every_days || 7) : 7;
+    return { send: send, stop: stop, escalate: escalate, to: to, nameCol: nameCol, every: every,
+             group: section.import_preset === "ins_10ninety" || !!set.group, enabled: !!to && set.off !== true };
+  }
+  function stepOn(rec, id) { var st = (rec.steps || {})[id]; return !!(st && (st.v === true || st.v === "na")); }
+  function dayDiff(fromIso, toIso) { return Math.round((new Date(toIso + "T00:00:00") - new Date(fromIso + "T00:00:00")) / 86400000); }
+  // Where a row is in the chasing: replied / new (never emailed) / due / waiting / escalate / escalated
+  function chaseState(section, rec, plan, today) {
+    plan = plan || emailPlan(section); today = today || todayISO();
+    if (plan.stop.some(function (id) { return stepOn(rec, id); })) return { state: "replied" };
+    var round = (rec.meta && rec.meta.renewal) || 1;
+    var mails = ((rec.meta && rec.meta.emails) || []).filter(function (e) { return (e.round || 1) === round; });
+    var sent = plan.send.filter(function (id) { return stepOn(rec, id); });
+    var dates = sent.map(function (id) { return (rec.steps[id] || {}).d; }).concat(mails.map(function (e) { return e.d; }))
+      .filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d || ""); }).sort();
+    var last = dates[dates.length - 1] || null;
+    var count = Math.max(sent.length, mails.length);
+    var next = plan.send.filter(function (id) { return !stepOn(rec, id); })[0] || null;
+    if (!count) return { state: "new", next: next, count: 0, last: null };
+    var since = last ? dayDiff(last, today) : null;
+    var due = since == null || since >= plan.every;
+    if (!next && plan.escalate) {
+      if (stepOn(rec, plan.escalate)) return { state: "escalated", count: count, last: last, since: since };
+      return { state: due ? "escalate" : "waiting", next: null, escalateNext: true, count: count, last: last, since: since, dueIn: due ? 0 : plan.every - since };
+    }
+    return { state: due ? "due" : "waiting", next: next, count: count, last: last, since: since, dueIn: due ? 0 : plan.every - since };
+  }
+
+  // ---- filling in a template
+  var COMPANY_RE = /\b(ltd|limited|llp|plc|council|homes|housing|properties|property|group|trust|services|lettings|association|estates?|investments?|holdings|management|solutions|projects?|partners|inc|co|supplies|supply|electrical|electrics|electricity|electric|plumbing|heating|windows|roofing|building|builders|cleaning|clearances?|locksmiths?|maintenance|repairs|construction|contractors?|gas|drainage|drains|glazing|appliances|scaffolding|decorating|decorators|flooring|security|fire|pest|carpets|kitchens|plastering|joinery|landscaping|gardens?|waste|removals|agency|consultancy|bros|brothers|son|sons|uk)\b\.?/i;
+  var TITLE_WORD = /^(mr|mrs|miss|ms|mx|dr|prof|sir|rev)\.?$/i;
+  function personFirstName(v) {
+    v = String(v || "").trim().replace(/\s+/g, " ");
+    if (!v) return "";
+    var inner = v.match(/\(([^)]*[a-z][^)]*)\)/i);                                    // "ASHCO (Mr Yidel Kahan)" -> the person in brackets
+    if (inner && !COMPANY_RE.test(inner[1]) && (TITLE_WORD.test(inner[1].trim().split(" ")[0]) || inner[1].trim().split(" ").length >= 2)) return personFirstName(inner[1]);
+    v = v.replace(/\s*\([^)]*\)\s*/g, " ").trim();
+    if (COMPANY_RE.test(v)) return "Sir or Madam";
+    if (/\b[A-Z]{2,4}\b/.test(v) && !/^(MR|MRS|MS|MISS|DR)\b/.test(v) && v !== v.toUpperCase()) return "Sir or Madam";   // "JRB Electricity"
+    var words = v.split(" "), title = "";
+    if (words.length === 1) return "Sir or Madam";
+    while (words.length && TITLE_WORD.test(words[0])) { title = title || words[0].replace(/\.$/, ""); words.shift(); }
+    if (!words.length) return v;
+    if (/(&|\band\b)/i.test(v) && words.length >= 3) return words.slice(0, -1).join(" ");     // "John & Jane Smith" -> "John & Jane"
+    var first = words[0];
+    var cap = function (w) { return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase(); };
+    if (first.replace(/\./g, "").length <= 1 || words.length === 1) return title ? cap(title) + " " + cap(words[words.length - 1]) : cap(first);
+    return /^[A-Z]+$/.test(first) ? cap(first) : first;
+  }
+  function htmlEsc(v) { return String(v == null ? "" : v).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function addDays(iso, n) { var d = new Date(iso + "T00:00:00"); d.setDate(d.getDate() + n); return toISO(d.getFullYear(), d.getMonth() + 1, d.getDate()); }
+  function joinList(a) { a = a.filter(Boolean); return a.length > 1 ? a.slice(0, -1).join(", ") + " and " + a[a.length - 1] : (a[0] || ""); }
+  // The fields a template can use, for one row or a group of rows (same landlord).
+  function mailFields(section, recs, me, plan) {
+    plan = plan || emailPlan(section);
+    var cols = columnsOf(section), first = recs[0] || { fields: {}, steps: {} }, today = todayISO();
+    var f = {};
+    cols.forEach(function (c) {
+      var vals = recs.map(function (r) {
+        if (c.kind === "step") { var st = (r.steps || {})[c.id]; return st && st.d ? showDate(st.d) : ""; }
+        var v = (r.fields || {})[c.id] || ""; return c.kind === "date" ? showDate(v) : String(v);
+      });
+      var uniq = vals.filter(function (v, i) { return v && vals.indexOf(v) === i; });
+      f[c.label.toLowerCase()] = c.kind === "key" || c.id === "property" ? joinList(uniq) : (uniq[0] || "");
+    });
+    var keyCols = cols.filter(function (c) { return c.kind === "key"; });
+    var expCol = expiryCols(section)[0] || cols.filter(function (c) { return c.kind === "date"; })[0];
+    var propCol = cols.filter(function (c) { return c.id === "property"; })[0] || keyCols[0];
+    var nm = plan.nameCol ? ((first.fields || {})[plan.nameCol] || "") : "";
+    f["name"] = f["name"] || nm;
+    f["first name"] = personFirstName(nm) || "Sir or Madam";
+    f["my name"] = (me && me.name) || "";
+    f["my email"] = (me && me.email) || "";
+    f["today"] = showDate(today);
+    f["property count"] = String(recs.length);
+    f["property summary"] = recs.length === 1 ? (propCol ? (first.fields || {})[propCol.id] || "" : "") : recs.length + " properties";
+    var items = recs.map(function (r) {
+      var p = propCol ? (r.fields || {})[propCol.id] || "" : "";
+      var e = expCol ? (r.fields || {})[expCol.id] : "";
+      return "<li>" + htmlEsc(p) + (e ? " &ndash; " + htmlEsc(expCol.label.replace(/^policy\s+/i, "").toLowerCase()) + " " + htmlEsc(showDate(e)) : "") + "</li>";
+    });
+    f["__properties_html"] = "<ul>" + items.join("") + "</ul>";
+    f["__count"] = recs.length;
+    f["__today_iso"] = today;
+    return f;
+  }
+  function fillTemplate(tpl, f, signatureHtml, asText) {
+    tpl = String(tpl || "");
+    // {{#Field}} shown only when the field has a value {{/Field}}
+    tpl = tpl.replace(/\{\{\s*#\s*([^}]+?)\s*\}\}([\s\S]*?)\{\{\s*\/\s*\1\s*\}\}/gi, function (m, k, inner) { return f[k.toLowerCase().trim()] ? inner : ""; });
+    var out = tpl.replace(/\{\{\s*([^{}]+?)\s*\}\}/g, function (m, k) {
+      var key = k.toLowerCase().replace(/&nbsp;| /g, " ").replace(/\s+/g, " ").trim();
+      var pl = key.match(/^([^|]+)\|([^|]+)$/);                       // {{property|properties}}
+      if (pl) return f.__count === 1 ? k.split("|")[0].trim() : k.split("|")[1].trim();
+      var nd = key.match(/^in (\d+) days?$/);
+      if (nd) return showDate(addDays(f.__today_iso, +nd[1]));
+      if (key === "signature") return asText ? "" : "\u0000SIG\u0000";
+      if (key === "properties") return asText ? "" : f.__properties_html;
+      return key in f ? (asText ? f[key] : htmlEsc(f[key])) : m;
+    });
+    if (asText) return out;
+    var sig = signatureHtml || "";
+    if (out.indexOf("\u0000SIG\u0000") >= 0) out = out.split("\u0000SIG\u0000").join(sig);
+    else if (sig) out += "<br>" + sig;
+    return out;
+  }
+  // A .eml file Outlook opens as a ready-to-send draft (X-Unsent), keeping all the formatting.
+  function b64utf8(str) {
+    var bytes = typeof TextEncoder !== "undefined" ? new TextEncoder().encode(str) : Buffer.from(str, "utf8");
+    var bin = ""; for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return typeof btoa !== "undefined" ? btoa(bin) : Buffer.from(bin, "binary").toString("base64");
+  }
+  function buildEml(o) {
+    var html = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt">' + o.html + "</body></html>";
+    var hdr = function (v) { return /^[\x20-\x7e]*$/.test(v) ? v : "=?UTF-8?B?" + b64utf8(v) + "?="; };
+    var lines = ["X-Unsent: 1", "To: " + (o.to || []).join(", ")];
+    if (o.cc && o.cc.length) lines.push("Cc: " + o.cc.join(", "));
+    lines.push("Subject: " + hdr(o.subject || ""), "MIME-Version: 1.0", "Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "");
+    var b = b64utf8(html).replace(/.{1,76}/g, function (x) { return x + "\r\n"; });
+    return lines.join("\r\n") + "\r\n" + b;
+  }
+  function splitEmails(v) {
+    return String(v || "").split(/[;,\s\/]+/).map(function (e) { return e.trim().replace(/^<|>$/g, ""); }).filter(function (e) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e); });
+  }
+
   var Core = {
     norm: norm, cellText: cellText, parseDate: parseDate, showDate: showDate, todayISO: todayISO,
     columnsOf: columnsOf, stepIds: stepIds, makeKey: makeKey, slugId: slugId,
@@ -874,7 +1017,8 @@
     ruleMatches: ruleMatches, matchingRules: matchingRules, isIgnored: isIgnored,
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,
-    stepMatches: stepMatches, convertOldRtr: convertOldRtr, findDuplicates: findDuplicates, similarTo: similarTo, compareRows: compareRows, aiGate: aiGate, addrInfo: addrInfo, simplifyAddress: simplifyAddress, convertOldIns: convertOldIns
+    stepMatches: stepMatches, convertOldRtr: convertOldRtr, findDuplicates: findDuplicates, similarTo: similarTo, compareRows: compareRows, aiGate: aiGate, addrInfo: addrInfo, simplifyAddress: simplifyAddress, convertOldIns: convertOldIns,
+    emailPlan: emailPlan, chaseState: chaseState, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Core;
   else root.Core = Core;

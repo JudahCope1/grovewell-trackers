@@ -260,9 +260,15 @@
       if (q.s && sectById(q.s)) {
         await openSection(q.s);
         if (q.r) {
-          var tr0 = $("grid").querySelector('tr[data-id="' + CSS.escape(q.r) + '"]');
-          if (!tr0 && byId[q.r]) { F.search = ""; prefs.folded = {}; render(); tr0 = $("grid").querySelector('tr[data-id="' + CSS.escape(q.r) + '"]'); }
-          if (tr0) { tr0.scrollIntoView({ block: "center" }); tr0.classList.add("flash"); setTimeout(function () { tr0.classList.remove("flash"); }, 2600); }
+          // Highlight the row(s) you came for; they stay highlighted until you click another row.
+          picked = {}; q.r.split(",").forEach(function (id) { if (byId[id]) picked[id] = true; });
+          var want = Object.keys(picked);
+          if (want.some(function (id) { return C.isIgnored(byId[id], rules); })) { F.view = "all"; $("fView").value = "all"; }
+          render();
+          var findTr = function () { return want.map(function (id) { return $("grid").querySelector('tr[data-id="' + CSS.escape(id) + '"]'); }).filter(Boolean); };
+          var trs = findTr();
+          if (trs.length < want.length) { prefs.folded = {}; render(); trs = findTr(); }
+          if (trs[0]) trs[0].scrollIntoView({ block: "center" });
         }
         if (q["import"] != null) $("importBtn").click();
         else if (q.k === "dupes") $("dupBtn").click();
@@ -296,7 +302,7 @@
     if (!cur) return;
     showView("section");
     setUrl(sectHref(id));
-    selected = {}; F.special = null; F.only = null; dupesFor = null;
+    selected = {}; F.special = null; F.only = null; dupesFor = null; picked = {};
     try { localStorage.setItem("gw:" + me.email + ":lastSection", id); } catch (e) { /* ignore */ }
     renderSidebar();
     loadPrefs();
@@ -788,13 +794,13 @@
     var bg = band === 5 ? C.EXPIRED_COLOR : band >= 0 ? C.PROGRESS_COLORS[band] : "#fff";
     var firstText = shown.filter(function (c) { return c.kind !== "step"; })[0];
     var cc = commentCounts[r.id] || 0;
-    return '<tr data-id="' + esc(r.id) + '"' + (r.__kept ? ' class="kept" title="Kept on screen after your change - it no longer matches the filter and will go when you change the filter"' : "") + ' style="background:' + bg + '"><td class="menu sticky" style="left:0"><input type="checkbox" class="selbox" data-act="sel"' + (selected[r.id] ? " checked" : "") + ' aria-label="Select row">' +
+    return '<tr data-id="' + esc(r.id) + '"' + (picked[r.id] ? ' class="picked"' : r.__kept ? ' class="kept" title="Kept on screen after your change - it no longer matches the filter and will go when you change the filter"' : "") + ' style="background:' + bg + '"><td class="menu sticky" style="left:0"><input type="checkbox" class="selbox" data-act="sel"' + (selected[r.id] ? " checked" : "") + ' aria-label="Select row">' +
       '<button class="rowmenu" data-act="menu" title="More options">⋯</button>' +
       (cc ? '<button class="cmt" data-act="cmt" title="' + cc + ' comment' + (cc > 1 ? "s" : "") + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16v12H8l-4 4z"/></svg>' + cc + "</button>" : "") + "</td>" +
       shown.map(function (c) { return c.kind === "step" ? stepCell(r, c) : textCell(r, c, c === firstText); }).join("") + "</tr>";
   }
 
-  var aiSearch = { key: "", ids: null }, freshView = false;
+  var aiSearch = { key: "", ids: null }, freshView = false, picked = {};
   // Typo-tolerant search: every word you typed must be close to a word in the row (e.g. "clarety windws" -> Clarity Windows).
   function fuzzyIds(q) {
     var words = C.norm(q).split(/[^a-z0-9]+/).filter(function (w) { return w.length >= 2; });
@@ -993,6 +999,7 @@
     }
     var tr = e.target.closest("tr[data-id]");
     if (!tr) return;
+    if (Object.keys(picked).length && !picked[tr.getAttribute("data-id")]) { picked = {}; $("grid").querySelectorAll("tr.picked").forEach(function (x) { x.classList.remove("picked"); }); }
     var rec = byId[tr.getAttribute("data-id")];
     var td = e.target.closest("td[data-col]");
     var col = td && colById(td.getAttribute("data-col"));
@@ -2231,7 +2238,13 @@
     var r = await sb.from("staff").select("signature").eq("email", me.email).maybeSingle();
     me.signature = (!r.error && r.data && r.data.signature) || "";
   }
-  function tplsFor(sec) { return templates.filter(function (t) { return !t.section_id || (sec && t.section_id === sec.id); }); }
+  // A template tied to a step whose column has been deleted is kept, but not offered.
+  function tplValid(t) {
+    if (!t.step_id) return true;
+    var sec = sectById(t.section_id);
+    return !sec || C.columnsOf(sec).some(function (c) { return c.id === t.step_id && c.kind === "step"; });
+  }
+  function tplsFor(sec) { return templates.filter(function (t) { return tplValid(t) && (!t.section_id || (sec && t.section_id === sec.id)); }); }
   function shortStep(sec, id) { return stepLabel(sec, id).replace(/\s+(sent|emailed)$/i, ""); }
   function stepLabel(sec, id) { var c = C.columnsOf(sec).filter(function (x) { return x.id === id; })[0]; return c ? c.label : id; }
   // Which template fits these rows now: the one for the next "email sent" step, else a reminder.
@@ -2254,7 +2267,7 @@
     var L2 = pools[0].length ? pools[0] : all;
     return L2.filter(function (t) { return !t.step_id && t.section_id === sec.id; })[0] || L2.filter(function (t) { return !t.step_id; })[0] || L2[0] || null;
   }
-  function mailMode() { try { return localStorage.getItem("gw:mailMode") || "eml"; } catch (e) { return "eml"; } }
+  function mailMode() { try { return localStorage.getItem("gw:mailMode") || "mailto"; } catch (e) { return "eml"; } }
   function setMailMode(m) { try { localStorage.setItem("gw:mailMode", m); } catch (e) { /* ignore */ } }
   async function copyRich(html, text) {
     try {
@@ -2267,6 +2280,16 @@
       var ok = false; try { ok = document.execCommand("copy"); } catch (e2) { /* ignore */ }
       sel.removeAllRanges(); d.remove(); return ok;
     }
+  }
+  // Plain-text version of an email for mailto / Outlook links: bullets, links and line breaks kept.
+  function plainBody(html) {
+    var d = document.createElement("div"); d.innerHTML = html;
+    d.querySelectorAll("a[href]").forEach(function (a) { var h = a.getAttribute("href"), t = a.textContent.trim(); if (h && h.indexOf(t) < 0 && !/^mailto:/.test(h)) a.textContent = t + " (" + h + ")"; });
+    d.querySelectorAll("li").forEach(function (li) { li.insertBefore(document.createTextNode("• "), li.firstChild); });
+    d.querySelectorAll("td,th").forEach(function (td) { td.appendChild(document.createTextNode("  ")); });
+    var h2 = d.innerHTML.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|h\d|ul|ol|table)>/gi, "\n\n").replace(/<\/(div|li|tr)>/gi, "\n");
+    var d2 = document.createElement("div"); d2.innerHTML = h2;
+    return d2.textContent.replace(/\u00a0/g, " ").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
   }
   function htmlToText(html) { var d = document.createElement("div"); d.innerHTML = html.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|h\d)>/gi, "\n"); return d.textContent.replace(/\n{3,}/g, "\n\n").trim(); }
   function safeFileName(s) { return String(s || "email").replace(/[^A-Za-z0-9 ._-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "email"; }
@@ -2334,9 +2357,9 @@
         '<p class="hint" id="mlHint"></p>' +
       "</div></div>",
       (queue ? '<button class="btn" id="mlSkip" style="margin-right:auto">Skip this one</button>' : '<span style="margin-right:auto"></span>') +
-      modeBtn("eml", "Open in Outlook", "Opens a ready-to-send email in the Outlook app on this computer, with all the formatting") +
-      modeBtn("web", "Copy + Outlook on the web", "Copies the formatted email and opens a new email in Outlook on the web - paste into the body with Ctrl+V") +
-      modeBtn("mailto", "Copy + new email", "Copies the formatted email and opens a new email in your default email program - paste into the body with Ctrl+V"), true);
+      modeBtn("eml", "Download for classic Outlook", "Downloads a ready-to-send email that classic Outlook opens with all the formatting") +
+      modeBtn("web", "Outlook on the web", "Opens a new email in Outlook in the browser, already addressed and written") +
+      modeBtn("mailto", "Open in my email", "Opens a new email in your email program (e.g. new Outlook) already addressed and written"), true);
     var body = richEditor(m.q("#mlBody"), "", fieldNames(sec));
     function chosen() { return recs.filter(function (r) { return include[r.id]; }); }
     function fill() {
@@ -2374,9 +2397,12 @@
           toast("Opening in Outlook - click the downloaded email if it doesn't open by itself.");
         } else {
           var ok = await copyRich('<div style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt">' + html + "</div>", htmlToText(html));
-          if (how === "web") window.open("https://outlook.office.com/mail/deeplink/compose?to=" + encodeURIComponent(to.join(",")) + (cc.length ? "&cc=" + encodeURIComponent(cc.join(",")) : "") + "&subject=" + encodeURIComponent(sub), "_blank");
-          else location.href = "mailto:" + to.join(";") + "?subject=" + encodeURIComponent(sub) + (cc.length ? "&cc=" + cc.join(";") : "");
-          toast(ok ? "Email copied - click into the body of the new email and press Ctrl+V." : "Couldn't copy automatically - select the text in the preview and copy it.", !ok);
+          // The email opens already written (plain text). The formatted version is on the clipboard too:
+          // in the new email press Ctrl+A then Ctrl+V to swap in bold, links and your signature's formatting.
+          var pb = encodeURIComponent(plainBody(html).replace(/\n/g, "\r\n"));
+          if (how === "web") window.open("https://outlook.office.com/mail/deeplink/compose?to=" + encodeURIComponent(to.join(",")) + (cc.length ? "&cc=" + encodeURIComponent(cc.join(",")) : "") + "&subject=" + encodeURIComponent(sub) + "&body=" + pb, "_blank");
+          else location.href = "mailto:" + to.join(";") + "?subject=" + encodeURIComponent(sub) + (cc.length ? "&cc=" + cc.join(";") : "") + "&body=" + pb;
+          toast(ok ? "Email opened, already written. For the formatted version: click in the body, Ctrl+A, then Ctrl+V." : "Email opened, already written.");
         }
         var doTick = m.q("#mlTick").checked, sentRecs = chosen();
         m.remove();
@@ -2419,9 +2445,6 @@
       var u = await sb.from("records").update({ meta: meta }).eq("id", r.id).select().single();
       if (u.error) { errs.push(u.error); continue; }
       Object.assign(r, u.data);
-      var cm = await sb.from("comments").insert({ record_id: r.id, section_id: r.section_id, author: me.email,
-        body: "✉ Emailed " + (tpl ? "“" + tpl.name + "” " : "") + "to " + to.join(", ") + (subject ? " - " + subject : "") });
-      if (!cm.error) commentCounts[r.id] = (commentCounts[r.id] || 0) + 1;
       if (cur && cur.id === sec.id && byId[r.id]) {
         keep(r);
         (function (rec, b) { pushUndo("email log", async function () {
@@ -2484,8 +2507,8 @@
         : '<span class="pill differs">' + esc(st.next && (g.plan.multi || []).indexOf(st.next) >= 0 ? "Follow-up " + (C.followCount(x0.r, st.next) + 1) : st.next ? shortStep(sec, st.next) : "Reminder") + "</span>";
       if (n > 1 && anyNew && st.state !== "new") next += ' <span class="hint">+ first email for ' + g.items.filter(function (x) { return x.st.state === "new"; }).length + "</span>";
       var email = C.splitEmails(x0.r.fields[g.plan.to])[0];
-      return '<tr><td style="white-space:nowrap"><a class="plainlink" href="' + sectHref(sec.id, "r=" + encodeURIComponent(x0.r.id)) + '" data-nav style="display:inline-flex;align-items:center;gap:6px">' + tileHTML(sec) + "</a></td>" +
-        "<td><b>" + esc(who || what) + "</b>" + (who && who !== what ? '<div class="hint">' + esc(what) + "</div>" : "") + "</td>" +
+      return '<tr><td style="white-space:nowrap"><a class="plainlink" href="' + sectHref(sec.id, "r=" + encodeURIComponent(g.items.map(function (x) { return x.r.id; }).join(","))) + '" data-nav style="display:inline-flex;align-items:center;gap:6px">' + tileHTML(sec) + "</a></td>" +
+        '<td><a class="plainlink chaselink" href="' + sectHref(sec.id, "r=" + encodeURIComponent(g.items.map(function (x) { return x.r.id; }).join(","))) + '" data-nav title="Open ' + esc(sec.name) + ' at ' + (n > 1 ? "these rows" : "this row") + '"><b>' + esc(who || what) + "</b>" + (who && who !== what ? '<div class="hint">' + esc(what) + "</div>" : "") + "</a></td>" +
         "<td>" + esc(chaseText(sec, st)) + (email ? "" : '<div class="hint" style="color:#b42318">no email address</div>') + "</td><td>" + next + "</td>" +
         '<td style="text-align:right;white-space:nowrap">' + (st.state === "escalate" ? '<button class="btn small" data-esc="' + idx + '">Mark escalated</button> ' : "") +
         '<button class="btn small primary" data-mail="' + idx + '">✉ Email</button></td></tr>';
@@ -2526,29 +2549,50 @@
     if (view !== "templates") return;
     var sel = selectId || (templates[0] && templates[0].id) || null;
     function secName(id) { var s = sectById(id); return s ? s.name : "Any section"; }
+    var tabSec = (sectById((templates.filter(function (t) { return t.id === sel; })[0] || {}).section_id) || sections[0] || {}).id || "";
     function draw() {
-      var groups = {};
-      templates.forEach(function (t) { (groups[t.section_id || ""] = groups[t.section_id || ""] || []).push(t); });
-      var order = sections.map(function (s) { return s.id; }).concat([""]);
+      // Templates for the chosen section, in the order they're used; ones whose column was deleted go under "Not in use".
+      var inTab = templates.filter(function (t) { return (t.section_id || "") === tabSec; });
+      var tsec = sectById(tabSec), plan = tsec ? C.emailPlan(tsec) : { send: [], multi: [] };
+      var kindOf = function (t) {
+        if (!tplValid(t)) return { o: 9, label: "column removed" };
+        if (t.renewal) return { o: 5, label: "Renewal (expired)" };
+        var ix = t.step_id ? plan.send.indexOf(t.step_id) : -1;
+        if (ix === 0) return { o: 1, label: "First email" };
+        if (ix > 0) return { o: 2 + ix / 10, label: (plan.multi || []).indexOf(t.step_id) >= 0 ? "Follow-up" : shortStep(tsec, t.step_id) };
+        return { o: 4, label: "Reminder" };
+      };
+      inTab.sort(function (a, b) { return kindOf(a).o - kindOf(b).o || (a.position || 0) - (b.position || 0) || a.name.localeCompare(b.name); });
+      var used = inTab.filter(tplValid), unused = inTab.filter(function (t) { return !tplValid(t); });
+      var item = function (t) {
+        var k = kindOf(t);
+        return '<button class="tplitem' + (t.id === sel ? " on" : "") + (k.o === 9 ? " off" : "") + '" data-tp="' + esc(t.id) + '"><span>' + esc(t.name) + '</span><span class="tkind k' + Math.floor(k.o) + '">' + esc(k.label) + "</span></button>";
+      };
       page.innerHTML = '<div class="page"><h1>Email templates</h1>' +
         '<p class="hint" style="margin-top:-6px">Write each email once - names, properties, expiry dates and your signature fill themselves in. Use ✉ Email on a row, on a landlord heading, or in “Who to chase” on Home.</p>' +
+        '<div class="tpltabs">' + sections.map(function (s2) {
+          var n = templates.filter(function (t) { return t.section_id === s2.id && tplValid(t); }).length;
+          return '<button class="tpltab' + (s2.id === tabSec ? " on" : "") + '" data-tab="' + esc(s2.id) + '">' + tileHTML(s2) + "<span>" + esc(s2.name) + '</span><span class="tcount">' + n + "</span></button>";
+        }).join("") + (templates.some(function (t) { return !t.section_id; }) ? '<button class="tpltab' + (tabSec === "" ? " on" : "") + '" data-tab="">Any section</button>' : "") + "</div>" +
         '<div class="tplwrap"><div class="tpllist panel">' +
         '<button class="btn" id="tpSig" style="width:100%;margin-bottom:8px">✍ My signature' + (me.signature ? "" : " (not set yet)") + "</button>" +
-        '<button class="btn primary" id="tpNew" style="width:100%;margin-bottom:10px">+ New template</button>' +
-        order.filter(function (k) { return groups[k]; }).map(function (k) {
-          return '<div class="tplgrp">' + esc(k ? secName(k) : "Any section") + "</div>" + groups[k].map(function (t) {
-            return '<button class="tplitem' + (t.id === sel ? " on" : "") + '" data-tp="' + esc(t.id) + '">' + esc(t.name) +
-              (t.renewal ? '<span class="hint">renewal' + (t.step_id && sectById(t.section_id) ? " · " + esc(stepLabel(sectById(t.section_id), t.step_id)) : "") + "</span>" : t.step_id && sectById(t.section_id) ? '<span class="hint">' + esc(stepLabel(sectById(t.section_id), t.step_id)) + "</span>" : '<span class="hint">reminder</span>') + "</button>";
-          }).join("");
-        }).join("") + (templates.length ? "" : '<p class="hint">No templates yet.</p>') +
+        '<button class="btn primary" id="tpNew" style="width:100%;margin-bottom:10px">+ New ' + esc(tsec ? tsec.name : "") + " template</button>" +
+        (used.length ? used.map(item).join("") : '<p class="hint">No templates for this section yet.</p>') +
+        (unused.length ? '<div class="tplgrp" title="These are linked to a column that no longer exists, so they are not offered when emailing">Not in use - column removed</div>' + unused.map(item).join("") : "") +
         '</div><div class="tpledit panel" id="tpEdit"></div></div>' +
         '<h2>Chasing settings</h2><p class="note" style="margin-top:-6px">How often each section is chased, where the email address is, and which ticks mean “we emailed them”.</p><div class="panel"><table class="plain" id="tpChase"></table></div></div>';
+      page.querySelector(".tpltabs").addEventListener("click", function (e) {
+        var b = e.target.closest("[data-tab]"); if (!b) return;
+        tabSec = b.getAttribute("data-tab");
+        var first = templates.filter(function (t) { return (t.section_id || "") === tabSec; })[0];
+        sel = first ? first.id : null; draw();
+      });
       page.querySelector(".tpllist").addEventListener("click", function (e) {
         var b = e.target.closest("[data-tp]"); if (b) { sel = b.getAttribute("data-tp"); draw(); }
       });
       $("tpSig").onclick = editSignature;
       $("tpNew").onclick = async function () {
-        var sec = sections[0] || null;
+        var sec = sectById(tabSec) || null;
         var r = await sb.from("email_templates").insert({ section_id: sec ? sec.id : null, name: "New template", subject: "", body: "<p>Dear {{First name}},</p><p></p><p>Many thanks,</p>{{Signature}}", position: templates.length + 1 }).select().single();
         if (r.error) return fail(r.error);
         templates.push(r.data); sel = r.data.id; savedNow(); draw();
@@ -2580,7 +2624,7 @@
       $("teSave").onclick = async function () {
         var r = await sb.from("email_templates").update(collect()).eq("id", t.id).select().single();
         if (r.error) return fail(r.error);
-        Object.assign(t, r.data); savedNow(); toast("Template saved"); draw();
+        Object.assign(t, r.data); tabSec = t.section_id || ""; savedNow(); toast("Template saved"); draw();
       };
       $("teDup").onclick = async function () {
         var c = collect(); c.name += " (copy)"; c.position = templates.length + 1;

@@ -870,8 +870,8 @@
 
   // ================================================================== emails & chasing
   // Which steps are "we emailed them" steps, which mean "they've replied", who to write to.
-  var SEND_RE = /(e-?mail|request|follow.?up|chaser|reminder)/i;
-  var NOT_SEND_RE = /(received|confirm|done|saved|copied|entered|escalat|checked|added|reply|replied)/i;
+  var SEND_RE = /(e-?mail|request|follow(ed|s)?.?up|chased?|chaser|reminder)/i;
+  var NOT_SEND_RE = /(received|confirm|done|saved|copied|entered|escalat|checked|added|reply|replied|need|missing|no email)/i;
   function emailPlan(section) {
     var cols = columnsOf(section), set = (section.settings && section.settings.email) || {};
     var steps = cols.filter(function (c) { return c.kind === "step"; });
@@ -880,29 +880,47 @@
       : steps.filter(function (c) { return SEND_RE.test(c.label) && !NOT_SEND_RE.test(c.label); }).map(function (c) { return c.id; });
     var escalate = set.escalate_step && has(set.escalate_step) ? set.escalate_step
       : (steps.filter(function (c) { return /escalat/i.test(c.label); })[0] || {}).id || null;
-    var stop = steps.filter(function (c) { return send.indexOf(c.id) < 0 && c.id !== escalate; }).map(function (c) { return c.id; });
+    // Ticks that don't mean "they replied" (e.g. "Need email address") are listed in skip_steps.
+    var skip = Array.isArray(set.skip_steps) ? set.skip_steps : steps.filter(function (c) { return /need|missing|no email/i.test(c.label); }).map(function (c) { return c.id; });
+    var stop = steps.filter(function (c) { return send.indexOf(c.id) < 0 && c.id !== escalate && skip.indexOf(c.id) < 0; }).map(function (c) { return c.id; });
     var emailCols = cols.filter(function (c) { return c.kind !== "step" && /e-?mail/i.test(c.id + " " + c.label); });
     var to = set.to_col && cols.some(function (c) { return c.id === set.to_col; }) ? set.to_col : (emailCols[0] || {}).id || null;
     var pick = function (re) { return (cols.filter(function (c) { return c.kind !== "step" && c.kind !== "date" && re.test(c.label) && !/e-?mail|phone|tel/i.test(c.label); })[0] || {}).id || null; };
     var nameCol = set.name_col || pick(/contact/i) || pick(/tenant/i) || pick(/landlord|company/i) || pick(/name|supplier/i);
     var every = set.every_days != null && set.every_days !== "" ? Math.max(1, +set.every_days || 7) : 7;
-    return { send: send, stop: stop, escalate: escalate, to: to, nameCol: nameCol, every: every,
+    var multi = steps.filter(function (c) { return c.multi && send.indexOf(c.id) >= 0; }).map(function (c) { return c.id; });
+    return { send: send, multi: multi, stop: stop, escalate: escalate, to: to, nameCol: nameCol, every: every,
              group: section.import_preset === "ins_10ninety" || !!set.group, enabled: !!to && set.off !== true };
   }
+  // How many times a repeating step (Followed up) has been done: its log, or 1 for a plain tick.
+  function followLog(rec, id) {
+    var st = (rec.steps || {})[id];
+    if (!st || st.v !== true) return [];
+    if (Array.isArray(st.log) && st.log.length) return st.log;
+    return [{ d: st.d || null }];
+  }
+  function followCount(rec, id) { return followLog(rec, id).length; }
   function stepOn(rec, id) { var st = (rec.steps || {})[id]; return !!(st && (st.v === true || st.v === "na")); }
   function dayDiff(fromIso, toIso) { return Math.round((new Date(toIso + "T00:00:00") - new Date(fromIso + "T00:00:00")) / 86400000); }
   // Where a row is in the chasing: replied / new (never emailed) / due / waiting / escalate / escalated
   function chaseState(section, rec, plan, today) {
     plan = plan || emailPlan(section); today = today || todayISO();
-    if (plan.stop.some(function (id) { return stepOn(rec, id); })) return { state: "replied" };
+    if (plan.stop.some(function (id) { return stepOn(rec, id); })) {
+      // Finished before, but the expiry date has passed -> needs a renewal email
+      if (isExpired(section, rec, today)) return { state: "expired", next: plan.send[0] || null, count: 0, last: null };
+      return { state: "replied" };
+    }
     var round = (rec.meta && rec.meta.renewal) || 1;
     var mails = ((rec.meta && rec.meta.emails) || []).filter(function (e) { return (e.round || 1) === round; });
     var sent = plan.send.filter(function (id) { return stepOn(rec, id); });
     var dates = sent.map(function (id) { return (rec.steps[id] || {}).d; }).concat(mails.map(function (e) { return e.d; }))
       .filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d || ""); }).sort();
     var last = dates[dates.length - 1] || null;
-    var count = Math.max(sent.length, mails.length);
-    var next = plan.send.filter(function (id) { return !stepOn(rec, id); })[0] || null;
+    var multiId = (plan.multi || [])[0] || null;
+    var sentN = sent.reduce(function (n, id) { return n + (plan.multi && plan.multi.indexOf(id) >= 0 ? followCount(rec, id) : 1); }, 0);
+    var count = Math.max(sentN, mails.length);
+    // A "repeating" step (e.g. Followed up) is the next step again and again once the others are done.
+    var next = plan.send.filter(function (id) { return !stepOn(rec, id); })[0] || (multiId && stepOn(rec, plan.send[0]) ? multiId : null);
     if (!count) return { state: "new", next: next, count: 0, last: null };
     var since = last ? dayDiff(last, today) : null;
     var due = since == null || since >= plan.every;
@@ -1018,7 +1036,7 @@
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,
     stepMatches: stepMatches, convertOldRtr: convertOldRtr, findDuplicates: findDuplicates, similarTo: similarTo, compareRows: compareRows, aiGate: aiGate, addrInfo: addrInfo, simplifyAddress: simplifyAddress, convertOldIns: convertOldIns,
-    emailPlan: emailPlan, chaseState: chaseState, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
+    emailPlan: emailPlan, chaseState: chaseState, followLog: followLog, followCount: followCount, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Core;
   else root.Core = Core;

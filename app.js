@@ -423,8 +423,8 @@
   function isShown(c) { return c.id in prefs.vis ? !!prefs.vis[c.id] : c.visible !== false; }
   function shownCols() { return cols().filter(isShown); }
   var DEFAULT_W = { key: 220, text: 160, longtext: 240, step: 132, date: 112 };
-  function baseW(c) { return c.id === "property" ? 260 : c.id === "email" ? 210 : DEFAULT_W[c.kind] || 150; }
-  function minW(c) { return c.kind === "step" ? 92 : c.kind === "date" ? 86 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.id === "phone" ? 112 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
+  function baseW(c) { if (c.multi) return 140; return c.id === "property" ? 260 : c.id === "email" ? 210 : DEFAULT_W[c.kind] || 150; }
+  function minW(c) { if (c.multi) return 124; return c.kind === "step" ? 92 : c.kind === "date" ? 86 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.id === "phone" ? 112 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
   // Columns you haven't sized yourself share out the screen width so there's no sideways scroll (when it can fit).
   var fitW = {}, fitTimer = null;
   window.addEventListener("resize", function () { clearTimeout(fitTimer); fitTimer = setTimeout(function () { if (view === "section" && cur) render(); }, 200); });
@@ -448,7 +448,12 @@
       var stepCap = free.filter(function (c) { return !isTxt(c); }).reduce(function (s2, c) { return s2 + baseW(c) - minW(c); }, 0);
       var kt = txtCap ? Math.min(1, need / txtCap) : 1, ks = need > txtCap && stepCap ? Math.min(1, (need - txtCap) / stepCap) : 0;
       free.forEach(function (c) { fitW[c.id] = Math.floor(baseW(c) - (baseW(c) - minW(c)) * (isTxt(c) ? kt : ks)); });
-    } else free.forEach(function (c) { fitW[c.id] = minW(c); });
+    } else {
+      // Still too wide: shrink everything in proportion (dates get shorter, text gets "…") so it fits the window.
+      var hard = function (c) { return c.multi ? 64 : c.kind === "step" ? 44 : c.kind === "date" ? 64 : 60; };
+      var k2 = Math.max(0, space) / mins;
+      free.forEach(function (c) { fitW[c.id] = Math.max(hard(c), Math.floor(minW(c) * k2)); });
+    }
   }
   function widthOf(c) { return prefs.widths[c.id] || fitW[c.id] || baseW(c); }
 
@@ -716,7 +721,21 @@
   var renderTimer = null, lastGroups = [], lastList = [];
   function renderSoon() { clearTimeout(renderTimer); renderTimer = setTimeout(render, 60); }
 
+  // Dates get shorter as a column gets narrower: 16/12/2026 -> 16/12/26 -> 16/12 -> (hidden)
+  function fitDate(iso, w, full, mid, small) {
+    var d = C.showDate(iso); if (!d) return "";
+    return w >= full ? d : w >= mid ? d.slice(0, 6) + d.slice(8) : w >= small ? d.slice(0, 5) : "";
+  }
+  function multiCell(r, c) {
+    var n = C.followCount(r, c.id), s = (r.steps && r.steps[c.id]) || null;
+    var date = s && s.d ? C.showDate(s.d) : "";
+    var short = s && s.d ? fitDate(s.d, widthOf(c), 999, 120, 96) : "";
+    return '<td data-col="' + esc(c.id) + '"><div class="step multi" data-act="multi" title="' + (n ? n + " follow-up" + (n > 1 ? "s" : "") + (date ? ", last on " + date : "") + ". Click to see them or add one" : "No follow-ups yet. Click to add one") + '">' +
+      '<span class="box' + (n ? " on" : "") + '">' + (n ? "✓" : "") + "</span>" +
+      (n ? '<span class="fcnt">×' + n + "</span>" + (short ? '<span class="fdt">' + short + "</span>" : "") : '<span class="dt empty">add</span>') + "</div></td>";
+  }
   function stepCell(r, c) {
+    if (c.multi) return multiCell(r, c);
     var s = (r.steps && r.steps[c.id]) || null;
     var v = s ? s.v : false;
     var allowNo = !!(cur.settings && cur.settings.allow_no);
@@ -727,11 +746,11 @@
       v === "no" ? "No / issue - tried, but not sorted yet. Click for " + (cur.allow_na ? "N/A" : "empty") :
       v === "na" ? "Not applicable. Click to clear" : "Click to tick (today's date is filled in)";
     return '<td data-col="' + esc(c.id) + '"><div class="step"><button class="box' + cls + '" data-act="step" title="' + esc(title) + '">' + mark + "</button>" +
-      (v === "na" ? "" : '<button class="dt' + (date ? "" : " empty") + '" data-act="sdate" title="Set the date">' + (date ? '<span class="dl">' + date + '</span><span class="ds">' + date.slice(0, 6) + date.slice(8) + "</span>" : "date") + "</button>") + "</div></td>";
+      (v === "na" ? "" : '<button class="dt' + (date ? "" : " empty") + '" data-act="sdate" title="Set the date">' + (date ? fitDate(s.d, widthOf(c), 128, 92, 72) || "·" : "date") + "</button>") + "</div></td>";
   }
   function textCell(r, c, first) {
     var raw = (r.fields && r.fields[c.id]) || "";
-    var v = c.kind === "date" ? C.showDate(raw) : raw;
+    var v = c.kind === "date" ? fitDate(raw, widthOf(c), 96, 76, 0) || C.showDate(raw) : raw;
     var cls = "txt" + (c.kind === "key" ? " key" : "") + (c.kind === "longtext" ? " long" : "");
     var badge = "";
     if (first) {
@@ -973,6 +992,7 @@
     if (act === "cmt") { showComments(rec); return; }
     if (act === "step") { toggleStep(rec, col); return; }
     if (act === "sdate") { datePop(actEl, rec, col, true); return; }
+    if (act === "multi") { multiPop(actEl, rec, col); return; }
     if (td && col && td.classList.contains("txt")) {
       if (col.kind === "date") datePop(td, rec, col, false); else textPop(td, rec, col);
     }
@@ -1097,6 +1117,30 @@
     if (m) m.remove();
   });
 
+  // ---------- a repeating step (Followed up): every follow-up with its date, add or remove one
+  function followState(log) {
+    log = log.slice().sort(function (a, b) { return String(a.d || "").localeCompare(String(b.d || "")); });
+    if (!log.length) return null;
+    var dated = log.filter(function (x) { return x.d; });
+    return { v: true, d: dated.length ? dated[dated.length - 1].d : null, log: log };
+  }
+  function multiPop(anchor, rec, col) {
+    var log = C.followLog(rec, col.id);
+    var who = function (e) { return e.by ? (staffNames[e.by] || e.by.split("@")[0]) : (e.src || ""); };
+    var p = openPop(anchor, '<div class="fhist"><div class="fh-t">' + esc(col.label) + " · " + esc(recLabel(cur, rec).split(" · ")[0]) + "</div>" +
+      (log.length ? '<div class="fh-list">' + log.map(function (e, i) {
+        return '<span' + (i === log.length - 1 ? ' class="last"' : "") + ">" + (e.d ? esc(C.showDate(e.d)) : "no date") + "</span><span>✉ Email</span><span>" + esc(who(e)) + "</span>";
+      }).join("") + "</div>" : '<p class="hint" style="margin:4px 0 8px">No follow-ups yet.</p>') +
+      '<div class="fh-b"><button class="btn small primary" data-fh="add">+ Today</button>' + (log.length ? '<button class="btn small" data-fh="rm">Remove last</button>' : "") +
+      '<button class="btn small" data-fh="close" style="margin-left:auto">Close</button></div></div>');
+    p.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-fh]"); if (!b) return;
+      var a = b.getAttribute("data-fh");
+      closePop();
+      if (a === "add") saveStep(rec, col, followState(log.concat([{ d: C.todayISO(), by: me.email }])));
+      else if (a === "rm") saveStep(rec, col, followState(log.slice(0, -1)));
+    });
+  }
   function textPop(td, rec, col) {
     var long = col.kind === "longtext";
     var v = rec.fields[col.id] || "";
@@ -1281,7 +1325,8 @@
         return '<div class="colrow" data-i="' + i + '"><label class="chk" title="Shown to everyone unless they hide it"><input type="checkbox" data-f="vis"' + (c.visible !== false ? " checked" : "") + "></label>" +
           '<input type="text" data-f="label" value="' + esc(c.label) + '">' +
           '<span class="kind">' + kindName(c.kind) + "</span>" +
-          (c.kind === "step" ? '<label class="chk" title="A chaser (follow-up, escalation) is recorded but doesn\'t count towards the row\'s progress colour"><input type="checkbox" data-f="chaser"' + (c.chaser ? " checked" : "") + "> chaser</label>" : "") +
+          (c.kind === "step" ? '<label class="chk" title="A chaser (follow-up, escalation) is recorded but doesn\'t count towards the row\'s progress colour"><input type="checkbox" data-f="chaser"' + (c.chaser ? " checked" : "") + "> chaser</label>" +
+            '<label class="chk" title="Can be done many times - shows a count and the last date, and clicking it lists each one (e.g. Followed up)"><input type="checkbox" data-f="multi"' + (c.multi ? " checked" : "") + "> repeats</label>" : "") +
           '<button class="btn small" data-f="up" ' + (i === 0 ? "disabled" : "") + ' title="Move left">↑</button>' +
           '<button class="btn small" data-f="down" ' + (i === work.length - 1 ? "disabled" : "") + ' title="Move right">↓</button>' +
           (locked ? '<span class="hint">used to match rows</span>' : '<button class="btn small danger" data-f="del">Delete</button>') + "<span></span></div>";
@@ -1296,6 +1341,7 @@
     m.q("#mcList").addEventListener("change", function (e) {
       var row = e.target.closest("[data-i]"); if (!row) return;
       if (e.target.getAttribute("data-f") === "vis") work[+row.getAttribute("data-i")].visible = e.target.checked;
+      if (e.target.getAttribute("data-f") === "multi") { var mc = work[+row.getAttribute("data-i")]; if (e.target.checked) mc.multi = true; else delete mc.multi; }
       if (e.target.getAttribute("data-f") === "chaser") { var cc = work[+row.getAttribute("data-i")]; if (e.target.checked) cc.chaser = true; else delete cc.chaser; }
     });
     m.q("#mcList").addEventListener("click", function (e) {
@@ -1886,7 +1932,7 @@
       all.forEach(function (c) {
         if (c.kind === "step") {
           var s = r.steps[c.id];
-          row.push(s ? (s.v === "na" ? "N/A" : s.v === "no" ? "No" : "Yes") : "", s && s.d ? C.showDate(s.d) : "");
+          row.push(s ? (c.multi && s.v === true ? "Yes ×" + C.followCount(r, c.id) : s.v === "na" ? "N/A" : s.v === "no" ? "No" : "Yes") : "", s && s.d ? C.showDate(s.d) : "");
         } else row.push(c.kind === "date" ? C.showDate(r.fields[c.id]) : (r.fields[c.id] || ""));
       });
       row.push(C.isIgnored(r, rules) ? "Yes" : "", bLabel[r.batch_id] || "");
@@ -1907,7 +1953,7 @@
   function warnCols(sec) { return C.columnsOf(sec).filter(function (c) { return c.kind === "date" && (c.warn || c.id === "expiry"); }); }
   function daysUntil(iso) { return (new Date(iso + "T00:00:00") - new Date(C.todayISO() + "T00:00:00")) / 86400000; }
   function specialMatchIn(sec, r, kind) {
-    if (kind === "chase") { var cs = C.chaseState(sec, r); return C.emailPlan(sec).enabled && (cs.state === "due" || cs.state === "escalate"); }
+    if (kind === "chase") { var cs = C.chaseState(sec, r); return C.emailPlan(sec).enabled && (cs.state === "due" || cs.state === "escalate" || cs.state === "expired"); }
     if (kind === "issues") return Object.keys(r.steps || {}).some(function (k) { return r.steps[k] && r.steps[k].v === "no"; });
     if (kind === "complete") return C.progressBand(sec, r) === 4 && !C.isExpired(sec, r);
     if (kind === "outstanding") return C.progressBand(sec, r) !== 4;
@@ -2028,6 +2074,10 @@
     var errs = await pool(sel.map(function (r) {
       return async function () {
         before[r.id] = (r.steps || {})[colId] || null;
+        if (col.multi && st && st.v === true) {
+          var ms = await sb.rpc("set_record_step", { p_id: r.id, p_key: colId, p_state: followState(C.followLog(r, colId).concat([{ d: C.todayISO(), by: me.email }])) });
+          if (ms.error) throw ms.error; if (ms.data && ms.data.id) Object.assign(r, ms.data); return;
+        }
         var keepDate = st && st.v === true && r.steps[colId] && r.steps[colId].v === true && r.steps[colId].d;
         var res = await sb.rpc("set_record_step", { p_id: r.id, p_key: colId, p_state: keepDate ? r.steps[colId] : st });
         if (res.error) throw res.error;
@@ -2174,14 +2224,24 @@
   function shortStep(sec, id) { return stepLabel(sec, id).replace(/\s+(sent|emailed)$/i, ""); }
   function stepLabel(sec, id) { var c = C.columnsOf(sec).filter(function (x) { return x.id === id; })[0]; return c ? c.label : id; }
   // Which template fits these rows now: the one for the next "email sent" step, else a reminder.
+  function isRenewalRec(sec, r, st) { return (st && st.state === "expired") || ((r.meta && r.meta.renewal) || 1) > 1 || C.isExpired(sec, r); }
   function pickTemplate(sec, recs, plan) {
-    var list = tplsFor(sec), states = recs.map(function (r) { return C.chaseState(sec, r, plan); });
-    // Any property we haven't written to yet -> the first-email template (it covers the others too).
-    var anyNew = states.some(function (s) { return s.state === "new"; });
+    var states = recs.map(function (r) { return C.chaseState(sec, r, plan); });
+    var ren = recs.some(function (r, i) { return isRenewalRec(sec, r, states[i]); });
+    var all = tplsFor(sec);
+    // Any property we haven't written to yet (or that has expired) -> the first-email template; else the next step's.
+    var anyNew = states.some(function (s) { return s.state === "new" || s.state === "expired"; });
     var next = anyNew ? plan.send[0] : (states.filter(function (s) { return s.state !== "new"; })[0] || {}).next;
-    var byStep = function (id) { return list.filter(function (t) { return t.step_id === id && t.section_id === sec.id; })[0]; };
-    return (next && byStep(next)) || list.filter(function (t) { return !t.step_id && t.section_id === sec.id; })[0] ||
-      list.filter(function (t) { return !t.step_id; })[0] || list[0] || null;
+    // Renewal versions win when the rows are renewals; otherwise the normal ones. Fall back step by step.
+    var pools = ren ? [all.filter(function (t) { return t.renewal; }), all.filter(function (t) { return !t.renewal; })] : [all.filter(function (t) { return !t.renewal; }), all];
+    for (var k = 0; k < pools.length; k++) {
+      var L = pools[k];
+      var hit = (next && L.filter(function (t) { return t.step_id === next && t.section_id === sec.id; })[0]) ||
+        (ren && k === 0 && anyNew ? L.filter(function (t) { return t.section_id === sec.id; })[0] : null);
+      if (hit) return hit;
+    }
+    var L2 = pools[0].length ? pools[0] : all;
+    return L2.filter(function (t) { return !t.step_id && t.section_id === sec.id; })[0] || L2.filter(function (t) { return !t.step_id; })[0] || L2[0] || null;
   }
   function mailMode() { try { return localStorage.getItem("gw:mailMode") || "eml"; } catch (e) { return "eml"; } }
   function setMailMode(m) { try { localStorage.setItem("gw:mailMode", m); } catch (e) { /* ignore */ } }
@@ -2201,7 +2261,7 @@
   function safeFileName(s) { return String(s || "email").replace(/[^A-Za-z0-9 ._-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "email"; }
 
   // ---- a small formatted-text editor (bold, lists, links, colours...) used for templates and signatures
-  var FIELD_SPECIALS = ["First name", "Name", "Property summary", "Properties", "Property count", "property|properties", "Today", "In 7 days", "In 14 days", "My name", "My email", "Signature"];
+  var FIELD_SPECIALS = ["First name", "Name", "Follow-up number", "Property summary", "Properties", "Property count", "property|properties", "Today", "In 7 days", "In 14 days", "My name", "My email", "Signature"];
   function richEditor(host, html, fields) {
     host.innerHTML = '<div class="rtbar">' +
       '<button type="button" data-cmd="bold" title="Bold"><b>B</b></button><button type="button" data-cmd="italic" title="Italic"><i>I</i></button><button type="button" data-cmd="underline" title="Underline"><u>U</u></button>' +
@@ -2271,14 +2331,18 @@
     function fill() {
       var rs = chosen(); if (!rs.length) { body.set(""); return; }
       var f = C.mailFields(sec, rs, me, plan);
+      f["follow-up number"] = String(Math.max.apply(null, rs.map(function (r) { return (plan.multi || []).length ? C.followCount(r, plan.multi[0]) : 0; })) + 1);
       var emails = []; rs.forEach(function (r) { C.splitEmails((r.fields || {})[plan.to]).forEach(function (e) { if (emails.indexOf(e.toLowerCase()) < 0) emails.push(e.toLowerCase()); }); });
       m.q("#mlTo").value = emails.join("; ");
       m.q("#mlCc").value = tpl ? C.fillTemplate(tpl.cc || "", f, "", true) : "";
       m.q("#mlSub").value = tpl ? C.fillTemplate(tpl.subject, f, "", true) : "";
       body.set(tpl ? C.fillTemplate(tpl.body, f, me.signature) : (me.signature ? "<p><br></p>" + me.signature : ""));
-      var tick = tpl && tpl.step_id && plan.send.indexOf(tpl.step_id) >= 0 && rs.some(function (r) { return !C.stepOn(r, tpl.step_id); });
+      var tickMulti = tpl && tpl.step_id && (plan.multi || []).indexOf(tpl.step_id) >= 0;
+      var tick = tpl && tpl.step_id && plan.send.indexOf(tpl.step_id) >= 0 && (tickMulti || rs.some(function (r) { return !C.stepOn(r, tpl.step_id); }));
       m.q("#mlTickWrap").style.display = "";
-      m.q("#mlTickTxt").textContent = tick ? "When I open it, tick “" + stepLabel(sec, tpl.step_id) + "” with today's date and note it on the " + (rs.length > 1 ? "rows" : "row")
+      var renNote = rs.some(function (r) { return C.chaseState(sec, r, plan).state === "expired"; }) ? " (this also starts the renewal - the old round is kept in history)" : "";
+      if (tickMulti && !renNote) { m.q("#mlTickTxt").textContent = "When I open it, add a follow-up to “" + stepLabel(sec, tpl.step_id) + "” with today's date and note it on the " + (rs.length > 1 ? "rows" : "row"); }
+      else m.q("#mlTickTxt").textContent = renNote ? "When I open it, restart the steps for renewal, tick “" + (tpl && tpl.step_id ? stepLabel(sec, tpl.step_id) : "the first email step") + "” and note it" + renNote : tick ? "When I open it, tick “" + stepLabel(sec, tpl.step_id) + "” with today's date and note it on the " + (rs.length > 1 ? "rows" : "row")
         : "When I open it, note it on the " + (rs.length > 1 ? "rows" : "row") + " (so the chase list knows it was sent today)";
       m.q("#mlHint").textContent = emails.length ? "" : "No email address on " + (rs.length > 1 ? "these rows" : "this row") + " - type one into To.";
     }
@@ -2313,6 +2377,7 @@
   function chaseText(sec, st) {
     if (!st) return "";
     if (st.state === "replied") return "replied / documents in";
+    if (st.state === "expired") return "expired - needs renewing";
     if (st.state === "new") return "not emailed yet";
     var ago = st.since == null ? "" : st.since === 0 ? " today" : st.since === 1 ? " yesterday" : " " + st.since + " days ago";
     return (st.count === 1 ? "emailed" : st.count + " emails,") + " last" + ago;
@@ -2323,9 +2388,18 @@
     var stepId = tick && tpl && tpl.step_id && plan.send.indexOf(tpl.step_id) >= 0 ? tpl.step_id : null;
     for (var i = 0; i < recs.length; i++) {
       var r = byId[recs[i].id] || recs[i];
-      var before = { steps: r.steps, meta: r.meta };
-      if (stepId && !C.stepOn(r, stepId)) {
-        var s = await sb.rpc("set_record_step", { p_id: r.id, p_key: stepId, p_state: { v: true, d: today } });
+      var before = { steps: r.steps, meta: r.meta, is_new: r.is_new };
+      if (C.chaseState(sec, r, plan).state === "expired") {
+        // Emailing about an expired, finished row starts its renewal: ticks restart, the old round goes to history.
+        var rp = C.renewalPatch(sec, r, new Date().toISOString(), "Renewal email sent");
+        var ru = await sb.from("records").update(rp).eq("id", r.id).select().single();
+        if (ru.error) { errs.push(ru.error); continue; }
+        Object.assign(r, ru.data);
+      }
+      var isMulti = stepId && (plan.multi || []).indexOf(stepId) >= 0;
+      if (stepId && (isMulti || !C.stepOn(r, stepId))) {
+        var newState = isMulti ? followState(C.followLog(r, stepId).concat([{ d: today, by: me.email }])) : { v: true, d: today };
+        var s = await sb.rpc("set_record_step", { p_id: r.id, p_key: stepId, p_state: newState });
         if (s.error) { errs.push(s.error); continue; }
         if (s.data && s.data.id) Object.assign(r, s.data);
       }
@@ -2341,7 +2415,7 @@
         keep(r);
         (function (rec, b) { pushUndo("email log", async function () {
           var x = byId[rec.id]; if (!x) return;
-          var res = await sb.from("records").update({ steps: b.steps, meta: b.meta }).eq("id", rec.id).select().single();
+          var res = await sb.from("records").update({ steps: b.steps, meta: b.meta, is_new: b.is_new }).eq("id", rec.id).select().single();
           if (res.error) throw res.error; Object.assign(x, res.data); render();
         }); })(r, before);
       }
@@ -2377,7 +2451,7 @@
       if (!plan.enabled || !plan.send.length) return;
       var items = chaseRecs(sec, d.records.filter(function (r) { return r.section_id === sec.id; }), d.rules.filter(function (x) { return x.section_id === sec.id; }))
         .filter(function (x) { return x.st.state !== "replied" && x.st.state !== "escalated"; });
-      var isDue = function (x) { return x.st.state === "due" || x.st.state === "escalate"; };
+      var isDue = function (x) { return x.st.state === "due" || x.st.state === "escalate" || x.st.state === "expired"; };
       if (plan.group) {
         // One line per landlord, covering every property of theirs we're still waiting on.
         var by = {};
@@ -2391,12 +2465,12 @@
     window.__chaseRows = rows.concat(newRows);
     function line(g, idx) {
       var sec = g.sec, n = g.items.length;
-      var x0 = g.items.filter(function (x) { return x.st.state === "due" || x.st.state === "escalate"; })[0] || g.items[0], st = x0.st;
+      var x0 = g.items.filter(function (x) { return x.st.state === "due" || x.st.state === "escalate" || x.st.state === "expired"; })[0] || g.items[0], st = x0.st;
       var anyNew = g.items.some(function (x) { return x.st.state === "new"; });
       var who = (g.plan.nameCol && x0.r.fields[g.plan.nameCol]) || "";
       var what = n > 1 ? n + " properties" : C.columnsOf(sec).filter(function (c) { return c.kind === "key"; }).map(function (c) { return x0.r.fields[c.id] || ""; }).filter(function (v) { return v && v !== who; }).join(" · ");
-      var next = st.state === "escalate" ? '<span class="pill review">Escalate</span>' : st.state === "new" ? '<span class="pill new">First email</span>'
-        : '<span class="pill differs">' + esc(st.next ? shortStep(sec, st.next) : "Reminder") + "</span>";
+      var next = st.state === "expired" ? '<span class="pill review">Renewal</span>' : st.state === "escalate" ? '<span class="pill review">Escalate</span>' : st.state === "new" ? '<span class="pill new">First email</span>'
+        : '<span class="pill differs">' + esc(st.next && (g.plan.multi || []).indexOf(st.next) >= 0 ? "Follow-up " + (C.followCount(x0.r, st.next) + 1) : st.next ? shortStep(sec, st.next) : "Reminder") + "</span>";
       if (n > 1 && anyNew && st.state !== "new") next += ' <span class="hint">+ first email for ' + g.items.filter(function (x) { return x.st.state === "new"; }).length + "</span>";
       var email = C.splitEmails(x0.r.fields[g.plan.to])[0];
       return '<tr><td style="white-space:nowrap"><a class="plainlink" href="' + sectHref(sec.id, "r=" + encodeURIComponent(x0.r.id)) + '" data-nav style="display:inline-flex;align-items:center;gap:6px">' + tileHTML(sec) + "</a></td>" +
@@ -2453,7 +2527,7 @@
         order.filter(function (k) { return groups[k]; }).map(function (k) {
           return '<div class="tplgrp">' + esc(k ? secName(k) : "Any section") + "</div>" + groups[k].map(function (t) {
             return '<button class="tplitem' + (t.id === sel ? " on" : "") + '" data-tp="' + esc(t.id) + '">' + esc(t.name) +
-              (t.step_id && sectById(t.section_id) ? '<span class="hint">' + esc(stepLabel(sectById(t.section_id), t.step_id)) + "</span>" : '<span class="hint">reminder</span>') + "</button>";
+              (t.renewal ? '<span class="hint">renewal' + (t.step_id && sectById(t.section_id) ? " · " + esc(stepLabel(sectById(t.section_id), t.step_id)) : "") + "</span>" : t.step_id && sectById(t.section_id) ? '<span class="hint">' + esc(stepLabel(sectById(t.section_id), t.step_id)) + "</span>" : '<span class="hint">reminder</span>') + "</button>";
           }).join("");
         }).join("") + (templates.length ? "" : '<p class="hint">No templates yet.</p>') +
         '</div><div class="tpledit panel" id="tpEdit"></div></div>' +
@@ -2482,6 +2556,7 @@
         '<label>Name <input id="teName" type="text" value="' + esc(t.name) + '"></label>' +
         '<label>Section <select id="teSec"><option value="">Any section</option>' + sections.map(function (s) { return '<option value="' + esc(s.id) + '"' + (s.id === t.section_id ? " selected" : "") + ">" + esc(s.name) + "</option>"; }).join("") + "</select></label>" +
         '<label>When it\'s sent <select id="teStep">' + stepOpts(sec) + "</select></label>" +
+        '<label class="chk wide" style="flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:13px"><input type="checkbox" id="teRen"' + (t.renewal ? " checked" : "") + '> For renewals - used when the expiry date has passed or the row has been restarted for renewal</label>' +
         '<label>Cc <input id="teCc" type="text" value="' + esc(t.cc || "") + '" placeholder="optional, e.g. lettings@grovewell.co.uk"></label>' +
         '<label class="wide">Subject <input id="teSub" type="text" value="' + esc(t.subject) + '"></label>' +
         '<div class="wide"><div class="lab">Email</div><div id="teBody"></div></div>' +
@@ -2490,7 +2565,7 @@
         '<div class="wide" id="tePrevOut"></div></div>';
       var ed = richEditor($("teBody"), t.body, fieldNames(sec));
       $("teSec").onchange = function () { var s = sectById($("teSec").value); $("teStep").innerHTML = stepOpts(s); };
-      function collect() { return { name: $("teName").value.trim() || "Untitled", section_id: $("teSec").value || null, step_id: $("teStep").value || null, cc: $("teCc").value.trim(), subject: $("teSub").value, body: ed.get(), updated_at: new Date().toISOString(), updated_by: me.email }; }
+      function collect() { return { name: $("teName").value.trim() || "Untitled", section_id: $("teSec").value || null, step_id: $("teStep").value || null, cc: $("teCc").value.trim(), renewal: $("teRen").checked, subject: $("teSub").value, body: ed.get(), updated_at: new Date().toISOString(), updated_by: me.email }; }
       $("teSave").onclick = async function () {
         var r = await sb.from("email_templates").update(collect()).eq("id", t.id).select().single();
         if (r.error) return fail(r.error);

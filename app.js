@@ -135,7 +135,7 @@
     $("navSettings").classList.toggle("hidden", !me.is_admin);
     sb.from("staff").select("email,name").then(function (r) { (r.data || []).forEach(function (x) { if (x.name) staffNames[x.email] = x.name; }); });
     await loadSections();
-    showHome();
+    route(/access_token|type=(recovery|invite|signup)/.test(location.hash) ? "" : location.hash);
   }
 
   // ================================================================= sections
@@ -222,7 +222,7 @@
     $("sectList").innerHTML = sections.map(function (s) {
       var st = importStatus(s);
       var dot = st.tracked && (st.overdue || st.today) ? '<span class="duedot" title="Due a fresh 10ninety export">' + "</span>" : "";
-      return '<button class="sect' + (view === "section" && cur && cur.id === s.id ? " on" : "") + '" data-sect="' + esc(s.id) + '">' + tileHTML(s) + "<span>" + esc(s.name) + "</span>" + dot + "</button>";
+      return '<a class="sect' + (view === "section" && cur && cur.id === s.id ? " on" : "") + '" href="' + sectHref(s.id) + '" data-nav>' + tileHTML(s) + "<span>" + esc(s.name) + "</span>" + dot + "</a>";
     }).join("");
   }
   function markNav() {
@@ -234,18 +234,47 @@
   function setFavicon(href) { $("favicon").href = href || "assets/gwt.ico"; }
   function showView(v) {
     view = v;
+    if (v !== "section") setUrl("#" + v);
     if (v !== "section") setFavicon();
     $("secView").classList.toggle("hidden", v !== "section");
     $("pageView").classList.toggle("hidden", v === "section");
     closePop();
     markNav();
   }
-  $("navHome").addEventListener("click", function () { showHome(); });
-  $("navAudit").addEventListener("click", function () { showAudit(); });
-  $("navSettings").addEventListener("click", function () { showSettings(); });
-  $("sectList").addEventListener("click", function (e) {
-    var b = e.target.closest("[data-sect]");
-    if (b) openSection(b.getAttribute("data-sect"));
+  // ---- Links: every place you can go has a real address (#home, #audit, #settings,
+  // #s=<section id>, plus &k=<filter> or &import=1), so middle-click / Ctrl+click
+  // opens it in a new tab and Back/Forward work. A plain click stays in this tab.
+  function sectHref(id, extra) { return "#s=" + encodeURIComponent(id) + (extra ? "&" + extra : ""); }
+  var routing = false;
+  function setUrl(h) {
+    if (routing || !h || location.hash === h) return;
+    try { history.pushState(null, "", h); } catch (e) { /* ignore */ }
+  }
+  async function route(h) {
+    h = (h || "").replace(/^#/, "");
+    var q = {}; h.split("&").forEach(function (part) { var i = part.indexOf("="); if (part) q[decodeURIComponent(i < 0 ? part : part.slice(0, i))] = i < 0 ? "" : decodeURIComponent(part.slice(i + 1)); });
+    routing = true;
+    try {
+      if (q.s && sectById(q.s)) {
+        await openSection(q.s);
+        if (q["import"] != null) $("importBtn").click();
+        else if (q.k === "dupes") $("dupBtn").click();
+        else if (q.k) { F.special = q.k; render(); renderChip(); }
+      } else if ("audit" in q) await showAudit();
+      else if ("settings" in q && me.is_admin) await showSettings();
+      else await showHome();
+    } finally { routing = false; }
+    var want = view === "section" && cur ? sectHref(cur.id) : "#" + view;
+    if (location.hash !== want) { try { history.replaceState(null, "", want); } catch (e) { /* ignore */ } }
+  }
+  window.addEventListener("popstate", function () { if (!$("app").classList.contains("hidden")) route(location.hash); });
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest("a[data-nav]");
+    if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;   // let the browser open new tabs/windows
+    e.preventDefault();
+    var h = a.getAttribute("href");
+    setUrl(h);
+    route(h);
   });
 
   function noun() {
@@ -258,6 +287,7 @@
     cur = sections.filter(function (s) { return s.id === id; })[0];
     if (!cur) return;
     showView("section");
+    setUrl(sectHref(id));
     selected = {}; F.special = null; F.only = null; dupesFor = null;
     try { localStorage.setItem("gw:" + me.email + ":lastSection", id); } catch (e) { /* ignore */ }
     renderSidebar();
@@ -2134,9 +2164,9 @@
       var dups = ruleD.length + aiDupes(s, act, aiBySec[s.id] || [], ruleD).length;
       info.push({ s: s, act: act, dups: dups, nounS: nounS });
       var nounS = (s.settings && s.settings.noun) || (s.import_preset === "rtr_10ninety" ? "tenants" : s.import_preset === "ins_10ninety" ? "properties" : "rows");
-      function stat(kind, val, label, cls) { return '<button class="hstat ' + cls + '" data-s="' + esc(s.id) + '" data-k="' + kind + '"' + (val ? "" : " disabled") + "><b>" + val + "</b>" + label + "</button>"; }
-      return '<div class="hcard"><div class="top" data-s="' + esc(s.id) + '" data-k="">' + (s.icon ? '<img src="assets/' + esc(s.icon) + '" alt="">' : tileHTML(s)) +
-        "<div><b>" + esc(s.name) + '</b><div class="hint">' + act.length + " active " + esc(nounS) + (rs.length - act.length ? " · " + (rs.length - act.length) + " ignored" : "") + "</div></div></div>" +
+      function stat(kind, val, label, cls) { return val ? '<a class="hstat ' + cls + '" href="' + sectHref(s.id, "k=" + kind) + '" data-nav><b>' + val + "</b>" + label + "</a>" : '<span class="hstat ' + cls + '" disabled><b>0</b>' + label + "</span>"; }
+      return '<div class="hcard"><a class="top" href="' + sectHref(s.id) + '" data-nav>' + (s.icon ? '<img src="assets/' + esc(s.icon) + '" alt="">' : tileHTML(s)) +
+        "<div><b>" + esc(s.name) + '</b><div class="hint">' + act.length + " active " + esc(nounS) + (rs.length - act.length ? " · " + (rs.length - act.length) + " ignored" : "") + "</div></div></a>" +
         '<div class="hstats">' +
         (hasSteps ? stat("outstanding", n("outstanding"), "in progress", "warn") + stat("complete", n("complete"), "complete", "good") + stat("issues", n("issues"), "No / issue", "bad") : "") +
         (hasWarn ? stat("expired", n("expired"), "expired", "bad") + stat("soon", n("soon"), "expiring in 30 days", "warn") : "") +
@@ -2145,14 +2175,6 @@
     await refreshImportStatus();
     if (view !== "home") return;
     drawImports();
-    $("hCards").onclick = function (e) {
-      var b = e.target.closest("[data-s]"); if (!b || b.disabled) return;
-      var k = b.getAttribute("data-k");
-      openSection(b.getAttribute("data-s")).then(function () {
-        if (k === "dupes") { $("dupBtn").click(); return; }
-        if (k) { F.special = k; render(); renderChip(); }
-      });
-    };
     var h = await sb.from("record_history").select("*").order("changed_at", { ascending: false }).limit(200);
     if (view !== "home") return;
     $("hStatus").textContent = situationLine(prevSeen, h.data || []);
@@ -2248,8 +2270,8 @@
         : st.dueIn === 0 ? '<span class="pill differs">Due today</span>'
         : st.dueIn <= 2 ? '<span class="pill differs">Due in ' + dayWord(st.dueIn) + "</span>"
         : '<span class="pill same">Due in ' + dayWord(st.dueIn) + "</span>";
-      return '<tr><td style="white-space:nowrap"><span style="display:inline-flex;align-items:center;gap:8px">' + tileHTML(s) + esc(s.name) + "</span></td><td>" + last + "</td><td>" + everyHTML + "</td><td>" + due +
-        '</td><td style="text-align:right;white-space:nowrap"><button class="btn small" data-guide="' + esc(s.id) + '">How to export</button> <button class="btn small" data-impnow="' + esc(s.id) + '">Import now</button></td></tr>';
+      return '<tr><td style="white-space:nowrap"><a class="plainlink" href="' + sectHref(s.id) + '" data-nav style="display:inline-flex;align-items:center;gap:8px">' + tileHTML(s) + esc(s.name) + "</a></td><td>" + last + "</td><td>" + everyHTML + "</td><td>" + due +
+        '</td><td style="text-align:right;white-space:nowrap"><button class="btn small" data-guide="' + esc(s.id) + '">How to export</button> <a class="btn small" href="' + sectHref(s.id, "import=1") + '" data-nav>Import now</a></td></tr>';
     }).join("");
     $("hImports").innerHTML = "<thead><tr><th>Section</th><th>Last import</th><th>How often</th><th>Next one</th><th></th></tr></thead><tbody>" + rows + "</tbody>";
     $("hImports").onchange = async function (e) {
@@ -2262,8 +2284,6 @@
     };
     $("hImports").onclick = function (e) {
       var gb = e.target.closest("[data-guide]"); if (gb) { showGuide(sectById(gb.getAttribute("data-guide"))); return; }
-      var b = e.target.closest("[data-impnow]"); if (!b) return;
-      openSection(b.getAttribute("data-impnow")).then(function () { $("importBtn").click(); });
     };
   }
 

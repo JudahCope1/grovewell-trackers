@@ -1177,6 +1177,22 @@
     if (navigator.clipboard) navigator.clipboard.writeText(v).then(function () { toast("Copied"); }, function () { toast("Couldn't copy", true); });
   }
 
+  // Date boxes fill in the slashes as you type: 141226 -> 14/12/26, 14122026 -> 14/12/2026.
+  function dateMask(input) {
+    input.setAttribute("inputmode", "numeric");
+    if (!input.placeholder || /type a date/i.test(input.placeholder)) input.placeholder = "--/--/----";
+    input.addEventListener("input", function (e) {
+      var v = input.value;
+      if (/[a-z]/i.test(v)) return;                                // e.g. "N/A"
+      var deleting = e.inputType && e.inputType.indexOf("delete") === 0;
+      var d = v.replace(/\D/g, "").slice(0, 8), out = d.slice(0, 2);
+      if (d.length > 2 || (d.length === 2 && !deleting)) out += "/" + d.slice(2, 4);
+      if (d.length > 4 || (d.length === 4 && !deleting)) out += "/" + d.slice(4, 8);
+      if (deleting && /\/$/.test(out)) out = out.slice(0, -1);
+      if (out !== v) { input.value = out; input.setSelectionRange(out.length, out.length); }
+    });
+  }
+  document.addEventListener("focusin", function (e) { var t = e.target; if (t.matches && t.matches("input[data-date]") && !t.__masked) { t.__masked = true; dateMask(t); } });
   // A small built-in calendar: click a day to save it, or type a date in the box above it.
   function calHTML(y, m, selIso) {
     var first = new Date(y, m, 1), start = (first.getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate(), today = C.todayISO();
@@ -1195,13 +1211,14 @@
     var cur0 = isStep ? ((rec.steps[col.id] || {}).d || "") : (rec.fields[col.id] || "");
     var base = /^\d{4}-\d{2}-\d{2}$/.test(cur0) ? new Date(cur0 + "T00:00:00") : new Date(), cy = base.getFullYear(), cm = base.getMonth();
     var p = openPop(anchor,
-      '<input type="text" id="popDate" placeholder="Type a date, e.g. 14/12/26" value="' + esc(C.showDate(cur0)) + '" style="width:100%">' +
+      '<input type="text" id="popDate" data-date placeholder="--/--/----" value="' + esc(C.showDate(cur0)) + '" style="width:100%">' +
       '<div id="popCal">' + calHTML(cy, cm, cur0) + "</div>" +
       '<div class="row"><button class="btn small" id="pToday">Today</button><button class="btn small" id="pClear">Clear</button>' +
       (cur.allow_na || !isStep ? '<button class="btn small" id="pNA">N/A</button>' : "") +
       (isStep && cur.settings && cur.settings.allow_no ? '<button class="btn small" id="pNo">No / issue</button>' : "") + "</div>" +
       '<div class="hint" style="margin-top:6px">' + (isStep ? "Picking a date ticks the step too. " : "") + "Press Enter after typing.</div>");
     var t = p.querySelector("#popDate");
+    dateMask(t); t.__masked = true;
     t.focus(); t.select();
     p.querySelector("#popCal").addEventListener("click", function (e) {
       var nav = e.target.closest("[data-cal]");
@@ -1497,7 +1514,7 @@
     var editable = cols().filter(function (c) { return c.kind !== "step"; });
     var m = modal("Add " + noun().replace(/ies$/, "y").replace(/s$/, ""), '<div class="formgrid">' + editable.map(function (c) {
       return "<label>" + esc(c.label) + (c.kind === "key" ? " *" : "") + (c.kind === "longtext" ? '<textarea data-c="' + esc(c.id) + '"></textarea>' :
-        '<input type="text" data-c="' + esc(c.id) + '"' + (c.kind === "date" ? ' placeholder="DD/MM/YYYY"' : "") + ">") + "</label>";
+        '<input type="text" data-c="' + esc(c.id) + '"' + (c.kind === "date" ? ' data-date placeholder="--/--/----"' : "") + ">") + "</label>";
     }).join("") + "</div>", '<button class="btn" id="arNo">Cancel</button><button class="btn primary" id="arYes">Add</button>', true);
     m.q("#arNo").onclick = function () { m.remove(); };
     m.q("#arYes").onclick = async function () {

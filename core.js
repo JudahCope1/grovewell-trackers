@@ -907,7 +907,14 @@
     plan = plan || emailPlan(section); today = today || todayISO();
     if (plan.stop.some(function (id) { return stepOn(rec, id); })) {
       // Finished before, but the expiry date has passed -> needs a renewal email
-      if (isExpired(section, rec, today)) return { state: "expired", next: plan.send[0] || null, count: 0, last: null };
+      if (isExpired(section, rec, today)) {
+        // Renewal emails are only noted (the steps stay as they are until you start the renewal yourself).
+        var exp = expiryCols(section).map(function (c) { return (rec.fields || {})[c.id]; }).filter(function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(v || "") && v < today; }).sort().pop();
+        var rm = ((rec.meta && rec.meta.emails) || []).filter(function (e) { return e.d && e.d >= exp; }).map(function (e) { return e.d; }).sort();
+        if (!rm.length) return { state: "expired", next: plan.send[0] || null, count: 0, last: null };
+        var rs = dayDiff(rm[rm.length - 1], today);
+        return { state: rs >= plan.every ? "expired" : "waiting", renewal: true, next: plan.send[0] || null, count: rm.length, last: rm[rm.length - 1], since: rs, dueIn: Math.max(0, plan.every - rs) };
+      }
       return { state: "replied" };
     }
     var round = (rec.meta && rec.meta.renewal) || 1;

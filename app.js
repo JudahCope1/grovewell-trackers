@@ -769,7 +769,9 @@
     var cls = "txt" + (c.kind === "key" ? " key" : "") + (c.kind === "longtext" ? " long" : "");
     var badge = "";
     if (first) {
-      if (r.meta && r.meta.renewal && !Object.keys(r.steps || {}).length) badge += '<span class="badge renew" title="Started again for renewal - previous rounds are in Change history">RENEWAL' + (r.meta.renewal > 2 ? " " + r.meta.renewal : "") + "</span>";
+      // One label for every row whose expiry date has passed, whatever its history.
+      if (C.isExpired(cur, r)) badge += '<span class="badge exp" title="The expiry date has passed - needs renewing">EXPIRED</span>';
+      else if (r.meta && r.meta.renewal && !Object.keys(r.steps || {}).length) badge += '<span class="badge renew" title="Started again for renewal - previous rounds are in Change history">RENEWAL' + (r.meta.renewal > 2 ? " " + r.meta.renewal : "") + "</span>";
       else if (r.is_new) badge += '<span class="badge">NEW</span>';
       if (F.view !== "active" && C.isIgnored(r, rules)) badge += '<span class="badge ign">IGNORED</span>';
     }
@@ -1174,18 +1176,37 @@
     if (navigator.clipboard) navigator.clipboard.writeText(v).then(function () { toast("Copied"); }, function () { toast("Couldn't copy", true); });
   }
 
+  // A small built-in calendar: click a day to save it, or type a date in the box above it.
+  function calHTML(y, m, selIso) {
+    var first = new Date(y, m, 1), start = (first.getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate(), today = C.todayISO();
+    var names = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    var h = '<div class="cal"><div class="cal-h"><button type="button" class="cal-nav" data-cal="-1" aria-label="Previous month">‹</button><b>' + names[m] + " " + y +
+      '</b><button type="button" class="cal-nav" data-cal="1" aria-label="Next month">›</button></div><div class="cal-g">' +
+      ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map(function (d) { return '<span class="cal-w">' + d + "</span>"; }).join("");
+    for (var k = 0; k < start; k++) h += "<span></span>";
+    for (var d = 1; d <= days; d++) {
+      var iso = y + "-" + String(m + 1).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+      h += '<button type="button" class="cal-d' + (iso === today ? " today" : "") + (iso === selIso ? " sel" : "") + '" data-day="' + iso + '">' + d + "</button>";
+    }
+    return h + "</div></div>";
+  }
   function datePop(anchor, rec, col, isStep) {
     var cur0 = isStep ? ((rec.steps[col.id] || {}).d || "") : (rec.fields[col.id] || "");
+    var base = /^\d{4}-\d{2}-\d{2}$/.test(cur0) ? new Date(cur0 + "T00:00:00") : new Date(), cy = base.getFullYear(), cm = base.getMonth();
     var p = openPop(anchor,
-      '<div style="display:flex;gap:6px;align-items:center"><input type="text" id="popDate" placeholder="DD/MM/YYYY" value="' + esc(C.showDate(cur0)) + '" style="width:130px">' +
-      '<input type="date" id="popCal" value="' + esc(/^\d{4}-\d{2}-\d{2}$/.test(cur0) ? cur0 : "") + '"></div>' +
-      '<div class="row"><button class="btn primary small" id="pSave">Save</button><button class="btn small" id="pToday">Today</button><button class="btn small" id="pClear">Clear date</button>' +
+      '<input type="text" id="popDate" placeholder="Type a date, e.g. 14/12/26" value="' + esc(C.showDate(cur0)) + '" style="width:100%">' +
+      '<div id="popCal">' + calHTML(cy, cm, cur0) + "</div>" +
+      '<div class="row"><button class="btn small" id="pToday">Today</button><button class="btn small" id="pClear">Clear</button>' +
       (cur.allow_na || !isStep ? '<button class="btn small" id="pNA">N/A</button>' : "") +
       (isStep && cur.settings && cur.settings.allow_no ? '<button class="btn small" id="pNo">No / issue</button>' : "") + "</div>" +
-      '<div class="hint" style="margin-top:6px">' + (isStep ? "Entering a date ticks the step too." : "3/12/26 works too.") + "</div>");
-    var t = p.querySelector("#popDate"), cal = p.querySelector("#popCal");
+      '<div class="hint" style="margin-top:6px">' + (isStep ? "Picking a date ticks the step too. " : "") + "Press Enter after typing.</div>");
+    var t = p.querySelector("#popDate");
     t.focus(); t.select();
-    cal.addEventListener("change", function () { if (cal.value) t.value = C.showDate(cal.value); });
+    p.querySelector("#popCal").addEventListener("click", function (e) {
+      var nav = e.target.closest("[data-cal]");
+      if (nav) { cm += +nav.getAttribute("data-cal"); if (cm < 0) { cm = 11; cy--; } if (cm > 11) { cm = 0; cy++; } p.querySelector("#popCal").innerHTML = calHTML(cy, cm, cur0); return; }
+      var d = e.target.closest("[data-day]"); if (d) commit(d.getAttribute("data-day"));
+    });
     function commit(iso, na) {
       closePop();
       if (isStep) {
@@ -1205,12 +1226,13 @@
       if (!iso) { t.style.borderColor = "#c23a3a"; p.querySelector(".hint").textContent = "That isn't a date. Use DD/MM/YYYY, e.g. 14/12/2026."; return; }
       commit(iso);
     }
-    p.querySelector("#pSave").onclick = save;
     p.querySelector("#pToday").onclick = function () { commit(C.todayISO()); };
     p.querySelector("#pClear").onclick = function () { commit(""); };
     var na = p.querySelector("#pNA"); if (na) na.onclick = function () { commit("", true); };
     var no = p.querySelector("#pNo"); if (no) no.onclick = function () { closePop(); var s = rec.steps[col.id]; saveStep(rec, col, { v: "no", d: s && s.d }); };
     t.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); save(); } });
+    // typing a valid date moves the calendar to it
+    t.addEventListener("input", function () { var iso = C.parseDate(t.value.trim()); if (iso) { var d = new Date(iso + "T00:00:00"); cy = d.getFullYear(); cm = d.getMonth(); p.querySelector("#popCal").innerHTML = calHTML(cy, cm, iso); } });
   }
 
   function rowMenu(rec, anchor) {
@@ -2374,9 +2396,9 @@
       var tickMulti = tpl && tpl.step_id && (plan.multi || []).indexOf(tpl.step_id) >= 0;
       var tick = tpl && tpl.step_id && plan.send.indexOf(tpl.step_id) >= 0 && (tickMulti || rs.some(function (r) { return !C.stepOn(r, tpl.step_id); }));
       m.q("#mlTickWrap").style.display = "";
-      var renNote = rs.some(function (r) { return C.chaseState(sec, r, plan).state === "expired"; }) ? " (this also starts the renewal - the old round is kept in history)" : "";
+      var renNote = rs.some(function (r) { var st = C.chaseState(sec, r, plan); return st.state === "expired" || st.renewal; }) ? "x" : "";
       if (tickMulti && !renNote) { m.q("#mlTickTxt").textContent = "When I open it, add a follow-up to “" + stepLabel(sec, tpl.step_id) + "” with today's date and note it on the " + (rs.length > 1 ? "rows" : "row"); }
-      else m.q("#mlTickTxt").textContent = renNote ? "When I open it, restart the steps for renewal, tick “" + (tpl && tpl.step_id ? stepLabel(sec, tpl.step_id) : "the first email step") + "” and note it" + renNote : tick ? "When I open it, tick “" + stepLabel(sec, tpl.step_id) + "” with today's date and note it on the " + (rs.length > 1 ? "rows" : "row")
+      else m.q("#mlTickTxt").textContent = renNote ? "When I open it, note it on the " + (rs.length > 1 ? "rows" : "row") + " so the chase list knows a renewal email went today. The ticks stay as they are - use ⋯ → Start renewal when you're ready to restart them." : tick ? "When I open it, tick “" + stepLabel(sec, tpl.step_id) + "” with today's date and note it on the " + (rs.length > 1 ? "rows" : "row")
         : "When I open it, note it on the " + (rs.length > 1 ? "rows" : "row") + " (so the chase list knows it was sent today)";
       m.q("#mlHint").textContent = emails.length ? "" : "No email address on " + (rs.length > 1 ? "these rows" : "this row") + " - type one into To.";
     }
@@ -2422,17 +2444,13 @@
   // Record that an email went: tick the step, keep a log on the row, add a comment everyone can see.
   async function logSent(sec, recs, tpl, to, subject, tick, plan) {
     var today = C.todayISO(), errs = [];
-    var stepId = tick && tpl && tpl.step_id && plan.send.indexOf(tpl.step_id) >= 0 ? tpl.step_id : null;
+    var baseStep = tick && tpl && tpl.step_id && plan.send.indexOf(tpl.step_id) >= 0 ? tpl.step_id : null, stepId = null;
     for (var i = 0; i < recs.length; i++) {
       var r = byId[recs[i].id] || recs[i];
       var before = { steps: r.steps, meta: r.meta, is_new: r.is_new };
-      if (C.chaseState(sec, r, plan).state === "expired") {
-        // Emailing about an expired, finished row starts its renewal: ticks restart, the old round goes to history.
-        var rp = C.renewalPatch(sec, r, new Date().toISOString(), "Renewal email sent");
-        var ru = await sb.from("records").update(rp).eq("id", r.id).select().single();
-        if (ru.error) { errs.push(ru.error); continue; }
-        Object.assign(r, ru.data);
-      }
+      // An expired, finished row: just note the email - its ticks stay as they are until you choose "Start renewal".
+      var st0 = C.chaseState(sec, r, plan), expiredRow = st0.state === "expired" || !!st0.renewal;
+      stepId = expiredRow ? null : baseStep;
       var isMulti = stepId && (plan.multi || []).indexOf(stepId) >= 0;
       if (stepId && (isMulti || !C.stepOn(r, stepId))) {
         var newState = isMulti ? followState(C.followLog(r, stepId).concat([{ d: today, by: me.email }])) : { v: true, d: today };

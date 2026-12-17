@@ -1293,31 +1293,42 @@
   function rowMenu(rec, anchor) {
     var ign = rec.ignored, byRules = C.matchingRules(rec, rules);
     var keyCols = cols().filter(function (c) { return c.kind === "key"; });
-    var items = [];
-    items.push(ign ? ["unignore", "Stop ignoring this row"] : ["ignore", "Ignore just this row"]);
+    // Grouped so each kind of action is clearly separate: Email / This row / Hide from the list / Delete.
+    var groups = [];
+    if (C.emailPlan(cur).enabled) {
+      var emP = C.emailPlan(cur), sameL = [], g1 = [];
+      if (emP.group) { var e0 = (C.splitEmails(rec.fields[emP.to])[0] || "").toLowerCase(); if (e0) sameL = records.filter(function (x) { return x.id !== rec.id && !C.isIgnored(x, rules) && (C.splitEmails(x.fields[emP.to])[0] || "").toLowerCase() === e0 && C.chaseState(cur, x, emP).state !== "replied"; }); }
+      g1.push(["email", "✉ Email…"]);
+      if (sameL.length) g1.push(["emailAll", "✉ Email this landlord about all " + (sameL.length + 1) + " outstanding properties…"]);
+      groups.push(["Email", g1]);
+    }
+    var g2 = [];
+    g2.push(["comments", "Comments" + (commentCounts[rec.id] ? " (" + commentCounts[rec.id] + ")" : "")]);
+    g2.push(["history", "Change history"]);
+    if (rec.meta && rec.meta.tenninety) g2.push(["ten90", "10ninety details"]);
+    g2.push(["copy", "Copy " + keyCols.map(function (c) { return c.label.toLowerCase(); }).join(" + ")]);
+    if (C.progressBand(cur, rec) === 4) g2.push(["renew", "Start renewal (restart the steps)"]);
+    groups.push(["This row", g2]);
+    var g3 = [];
+    g3.push(ign ? ["unignore", "Stop ignoring this row"] : ["ignore", "Ignore just this row"]);
     if (me.is_admin) {
       cols().filter(function (c) { return c.kind === "key" || c.kind === "text"; }).slice(0, 4).forEach(function (c) {
         var v = rec.fields[c.id];
-        if (v) items.push(["rule:" + c.id, "Ignore all where " + c.label + " is '" + (v.length > 40 ? v.slice(0, 40) + "…" : v) + "'"]);
+        if (v) g3.push(["rule:" + c.id, "Ignore all where " + c.label + " is '" + (v.length > 40 ? v.slice(0, 40) + "…" : v) + "'"]);
       });
     }
-    byRules.forEach(function (r) { items.push(["info", "Hidden by rule: " + (r.label || r.field + " " + r.mode + " '" + r.value + "'")]); });
-    items.push(["-"]);
-    if (rec.meta && rec.meta.tenninety) items.push(["ten90", "10ninety details"]);
-    if (C.emailPlan(cur).enabled) {
-      var emP = C.emailPlan(cur), sameL = [];
-      if (emP.group) { var e0 = (C.splitEmails(rec.fields[emP.to])[0] || "").toLowerCase(); if (e0) sameL = records.filter(function (x) { return x.id !== rec.id && !C.isIgnored(x, rules) && (C.splitEmails(x.fields[emP.to])[0] || "").toLowerCase() === e0 && C.chaseState(cur, x, emP).state !== "replied"; }); }
-      items.push(["email", "✉ Email…"]);
-      if (sameL.length) items.push(["emailAll", "✉ Email this landlord about all " + (sameL.length + 1) + " outstanding properties…"]);
-    }
-    items.push(["comments", "Comments" + (commentCounts[rec.id] ? " (" + commentCounts[rec.id] + ")" : "")]);
-    if (C.progressBand(cur, rec) === 4) items.push(["renew", "Start renewal (restart the steps)"]);
-    items.push(["history", "Change history"]);
-    items.push(["copy", "Copy " + keyCols.map(function (c) { return c.label.toLowerCase(); }).join(" + ")]);
-    items.push(["-"]);
-    items.push(["delete", "Delete this row…"]);
+    byRules.forEach(function (r) { g3.push(["info", "Hidden by rule: " + (r.label || r.field + " " + r.mode + " '" + r.value + "'")]); });
+    groups.push(["Hide from the list", g3]);
+    groups.push(["", [["delete", "Delete this row…"]]]);
+    var items = [];
+    groups.forEach(function (g, i) {
+      if (i) items.push(["-"]);
+      if (g[0]) items.push(["h", g[0]]);
+      items = items.concat(g[1]);
+    });
     var p = openPop(anchor, '<div class="menu-list">' + items.map(function (it) {
       if (it[0] === "-") return "<hr>";
+      if (it[0] === "h") return '<div class="mhead">' + esc(it[1]) + "</div>";
       if (it[0] === "info") return '<div class="hint" style="padding:6px 10px">' + esc(it[1]) + "</div>";
       return '<button data-m="' + esc(it[0]) + '"' + (it[0] === "delete" ? ' style="color:#c23a3a"' : "") + ">" + esc(it[1]) + "</button>";
     }).join("") + "</div>");

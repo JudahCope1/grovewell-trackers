@@ -169,6 +169,13 @@ tr.grp .cnt{font-weight:400;color:var(--muted);margin-left:8px}
 .menu-list{display:flex;flex-direction:column;min-width:240px;padding:4px}
 .menu-list button{border:0;background:none;text-align:left;padding:8px 10px;border-radius:6px}
 .menu-list button:hover{background:#eef2f8}
+.menu-list .msub{position:relative}
+.menu-list .msubbtn{width:100%;display:flex;justify-content:space-between;align-items:center}
+.menu-list .submenu button{white-space:nowrap}
+.menu-list .marr{color:var(--muted);font-size:16px;line-height:1}
+.menu-list .submenu{display:none;position:absolute;left:calc(100% - 4px);top:-6px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(20,30,50,.22);padding:6px;min-width:280px;z-index:2}
+.menu-list .msub:hover>.submenu,.menu-list .msub.open>.submenu{display:flex}
+.menu-list .msub:hover>.msubbtn,.menu-list .msub.open>.msubbtn{background:#eef2f8}
 .menu-list .mhead{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);padding:6px 10px 2px}
 .menu-list hr{border:0;border-top:1px solid var(--line);margin:6px 0;width:100%}
 .modal-back{position:fixed;inset:0;background:rgba(15,22,38,.45);z-index:40;display:grid;place-items:center;padding:20px}

@@ -1293,14 +1293,14 @@
   function rowMenu(rec, anchor) {
     var ign = rec.ignored, byRules = C.matchingRules(rec, rules);
     var keyCols = cols().filter(function (c) { return c.kind === "key"; });
-    // Grouped so each kind of action is clearly separate: Email / This row / Hide from the list / Delete.
+    // Separate kinds of action, divided by lines: Email / Ignore (sub-menu) / this row's details / Delete.
     var groups = [];
     if (C.emailPlan(cur).enabled) {
       var emP = C.emailPlan(cur), sameL = [], g1 = [];
       if (emP.group) { var e0 = (C.splitEmails(rec.fields[emP.to])[0] || "").toLowerCase(); if (e0) sameL = records.filter(function (x) { return x.id !== rec.id && !C.isIgnored(x, rules) && (C.splitEmails(x.fields[emP.to])[0] || "").toLowerCase() === e0 && C.chaseState(cur, x, emP).state !== "replied"; }); }
       g1.push(["email", "✉ Email…"]);
       if (sameL.length) g1.push(["emailAll", "✉ Email this landlord about all " + (sameL.length + 1) + " outstanding properties…"]);
-      groups.push(["Email", g1]);
+      groups.push(["", g1]);
     }
     var g2 = [];
     g2.push(["comments", "Comments" + (commentCounts[rec.id] ? " (" + commentCounts[rec.id] + ")" : "")]);
@@ -1308,7 +1308,6 @@
     if (rec.meta && rec.meta.tenninety) g2.push(["ten90", "10ninety details"]);
     g2.push(["copy", "Copy " + keyCols.map(function (c) { return c.label.toLowerCase(); }).join(" + ")]);
     if (C.progressBand(cur, rec) === 4) g2.push(["renew", "Start renewal (restart the steps)"]);
-    groups.push(["This row", g2]);
     var g3 = [];
     g3.push(ign ? ["unignore", "Stop ignoring this row"] : ["ignore", "Ignore just this row"]);
     if (me.is_admin) {
@@ -1318,7 +1317,8 @@
       });
     }
     byRules.forEach(function (r) { g3.push(["info", "Hidden by rule: " + (r.label || r.field + " " + r.mode + " '" + r.value + "'")]); });
-    groups.push(["Hide from the list", g3]);
+    groups.push(["", [["sub", rec.ignored ? "Ignored" : "Ignore", g3]]]);
+    groups.push(["", g2]);
     groups.push(["", [["delete", "Delete this row…"]]]);
     var items = [];
     groups.forEach(function (g, i) {
@@ -1326,12 +1326,18 @@
       if (g[0]) items.push(["h", g[0]]);
       items = items.concat(g[1]);
     });
-    var p = openPop(anchor, '<div class="menu-list">' + items.map(function (it) {
+    function itemHTML(it) {
       if (it[0] === "-") return "<hr>";
       if (it[0] === "h") return '<div class="mhead">' + esc(it[1]) + "</div>";
       if (it[0] === "info") return '<div class="hint" style="padding:6px 10px">' + esc(it[1]) + "</div>";
+      if (it[0] === "sub") return '<div class="msub"><button type="button" class="msubbtn">' + esc(it[1]) + '<span class="marr">›</span></button><div class="menu-list submenu">' + it[2].map(itemHTML).join("") + "</div></div>";
       return '<button data-m="' + esc(it[0]) + '"' + (it[0] === "delete" ? ' style="color:#c23a3a"' : "") + ">" + esc(it[1]) + "</button>";
-    }).join("") + "</div>");
+    }
+    var p = openPop(anchor, '<div class="menu-list">' + items.map(itemHTML).join("") + "</div>");
+    p.style.overflow = "visible";
+    p.querySelectorAll(".msubbtn").forEach(function (b) {
+      b.addEventListener("click", function (e) { e.stopPropagation(); b.parentNode.classList.toggle("open"); });
+    });
     p.addEventListener("click", function (e) {
       var b = e.target.closest("[data-m]"); if (!b) return;
       var m = b.getAttribute("data-m");

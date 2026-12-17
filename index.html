@@ -93,7 +93,10 @@ a.plainlink:hover span:last-child,a.plainlink:hover{text-decoration:underline}
 .page h1{font-size:28px;margin:0 0 4px;letter-spacing:-.01em}
 .page h2{font-size:18px;margin:26px 0 10px}
 .page .sub{color:var(--muted);margin:0 0 16px}
-.hgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.hgrid{display:grid;grid-template-columns:repeat(var(--n,3),minmax(0,1fr));gap:14px}
+@media (max-width:1250px){.hgrid{grid-template-columns:repeat(var(--n2,2),minmax(0,1fr))}}
+@media (max-width:700px){.hgrid{grid-template-columns:minmax(0,1fr)}}
+.hcard[style*="--sc"]{border-top:4px solid var(--sc)}
 .hcard{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
 .hcard .top{display:flex;gap:12px;align-items:center;cursor:pointer}
 .hcard .top img,.hcard .top .tile{width:40px;height:40px;border-radius:8px}
@@ -317,20 +320,26 @@ tr.grp .fold.mail:hover{background:#d4e3fd}
   mark.hl{background:#ffe066;color:inherit;border-radius:2px;padding:0 1px}
   #matchIn{color:#5b6472;margin-left:10px}
 
-/* ---------- subtle section colour-coding (audit, templates, settings, pop-ups) ---------- */
-/* Muted: the section colour blended well into grey, used only as thin lines. */
-.stag,tr.scrow,.tpltab,.tplwrap,.modal.sc{--scm:color-mix(in srgb,var(--sc) 45%,#d5d9e1)}
-.stag{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
-.stag .tile{width:18px;height:18px;font-size:8px}
-.stag .tile img{width:18px;height:18px}
-tr.scrow>td:first-child{box-shadow:inset 2px 0 0 var(--scm)}
-.tpltab.on{border-color:var(--scm);background:#f7f8fa;box-shadow:none}
-.tplwrap .panel{border-top:2px solid var(--scm,var(--line))}
-.tplwrap .tplitem.on{box-shadow:inset 2px 0 0 var(--scm)}
-.modal.sc{border-top:2px solid var(--scm)}
+/* ---------- section colour-coding (audit, templates, settings, pop-ups) ---------- */
+.stag{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;padding:1px 8px 1px 2px;border-radius:7px;background:color-mix(in srgb,var(--sc) 9%,#fff)}
+.stag .tile{width:20px;height:20px;font-size:9px}
+.stag .tile img{width:20px;height:20px}
+tr.scrow>td:first-child{box-shadow:inset 3px 0 0 var(--sc)}
+.tpltab{border-bottom:3px solid transparent}
+.tpltab.on{border-bottom-color:var(--sc);background:color-mix(in srgb,var(--sc) 8%,#fff)}
+.tplwrap .panel{border-top:3px solid var(--sc,var(--line))}
+.tplwrap .tplitem.on{box-shadow:inset 3px 0 0 var(--sc)}
+.modal.sc{border-top:4px solid var(--sc)}
 .modal.sc header h3{display:flex;align-items:center;gap:8px}
-.modal.sc header h3 .tile{width:22px;height:22px;font-size:9px}
-.modal.sc header h3 .tile img{width:22px;height:22px}
+.modal.sc header h3 .tile{width:24px;height:24px;font-size:10px}
+.modal.sc header h3 .tile img{width:24px;height:24px}
+.audtabs{margin-bottom:10px}
+.audtabs .tpltab:not([style]){--sc:#8a94a6}
+.grid td.contact{white-space:nowrap;padding:2px 4px;text-overflow:clip}
+.grid td.contact .cic{border:0;background:none;padding:3px;border-radius:6px;color:#4b5b78;cursor:pointer;line-height:0;vertical-align:middle}
+.grid td.contact .cic:hover{background:rgba(0,0,0,.07);color:#1f2a44}
+.grid td.contact .cic.none{color:#b9c0cc;opacity:.6}
+.grid td.contact .cic.nomail{color:#b42318;background:#fde8e6}
 </style>
 </head>
 <body>

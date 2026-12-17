@@ -462,39 +462,84 @@
   function cols() { return C.columnsOf(cur); }
   function colById(id) { return cols().filter(function (c) { return c.id === id; })[0]; }
   function isShown(c) { return c.id in prefs.vis ? !!prefs.vis[c.id] : c.visible !== false; }
-  function shownCols() { return cols().filter(isShown); }
+  // Phone and email are tucked into one narrow "Contact" column of icons (hover to see, click to copy or edit).
+  function isContactCol(c) { return c.kind === "text" && /phone|mobile|\btel\b|e-?mail/i.test(c.id + " " + c.label); }
+  function isNoEmailStep(c) { return c.kind === "step" && !c.multi && /need(s)?( an)? email|no email|email (address )?(missing|needed)/i.test(c.label + " " + (c.short || "")); }
+  function shownCols() {
+    var out = [], contact = null, flag = null;
+    var all = cols().filter(isShown);
+    var hasContact = all.some(isContactCol);
+    all.forEach(function (c) {
+      if (hasContact && isNoEmailStep(c)) { flag = c; return; }
+      if (!isContactCol(c)) { out.push(c); return; }
+      if (!contact) { contact = { id: "__contact", kind: "contact", label: "Contact (phone and email)", short: "Contact", parts: [] }; out.push(contact); }
+      contact.parts.push(c);
+    });
+    if (contact && flag) contact.flag = flag;   // the "no email address" tick lives on the email icon
+    return out;
+  }
   var DEFAULT_W = { key: 220, text: 160, longtext: 240, step: 132, date: 112 };
-  function baseW(c) { if (c.multi) return 140; return c.id === "property" ? 260 : c.id === "email" ? 210 : DEFAULT_W[c.kind] || 150; }
-  function minW(c) { if (c.multi) return 124; return c.kind === "step" ? 92 : c.kind === "date" ? 86 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.id === "phone" ? 112 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
+  function baseWidth(c) { return baseW(c); }
+  function baseW(c) { if (c.kind === "contact") return 30 + 26 * c.parts.length; if (c.multi) return 140; return c.id === "property" ? 260 : c.id === "email" ? 210 : DEFAULT_W[c.kind] || 150; }
+  function minW(c) { if (c.kind === "contact") return 22 + 24 * c.parts.length; if (c.multi) return 124; return c.kind === "step" ? 92 : c.kind === "date" ? 86 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.id === "phone" ? 112 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
   // Columns you haven't sized yourself share out the screen width so there's no sideways scroll (when it can fit).
   var fitW = {}, fitTimer = null;
   window.addEventListener("resize", function () { clearTimeout(fitTimer); fitTimer = setTimeout(function () { if (view === "section" && cur) render(); }, 200); });
+  // Which columns matter most when squeezing to fit: names and addresses keep their width,
+  // dates next, and phone numbers, emails, notes and tick boxes give way first.
+  function fitTier(c) {
+    if (c.kind === "key" || (cur && c.id === cur.group_col)) return 2;
+    if (c.kind === "step" || c.kind === "contact") return 0;
+    if (c.kind === "date") return 1;
+    var t = (c.id + " " + c.label).toLowerCase();
+    if (/phone|mobile|tel|email|note|info|comment|resp/.test(t)) return 0;
+    if (/name|tenant|landlord|company|supplier|property|address/.test(t)) return 2;
+    return 0;
+  }
+  // Width the column's longest entry actually needs (names are bold in the grid), so short names don't hog space.
+  var measureCtx = null;
+  function contentW(c) {
+    try {
+      if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
+      measureCtx.font = (c.kind === "key" ? "600 " : "") + "14px \"Segoe UI\", system-ui, sans-serif";
+      var max = measureCtx.measureText(shortLabel(c)).width + 8;
+      (records || []).forEach(function (r) { var v = r.fields && r.fields[c.id]; if (v) max = Math.max(max, measureCtx.measureText(String(v)).width); });
+      return Math.ceil(max) + 22;   // cell padding
+    } catch (e) { return baseW(c); }
+  }
+  function hardW(c) { if (c.kind === "contact") return 18 + 22 * c.parts.length; return c.multi ? 40 : c.kind === "step" ? 30 : fitTier(c) === 2 ? 90 : c.kind === "date" ? 44 : 36; }
   function computeFit(shown) {
     fitW = {};
     var wrap = $("gridwrap"), avail = (wrap && wrap.clientWidth ? wrap.clientWidth : window.innerWidth - 240) - MENU_W - 6 - shown.length;   // 1px border per column
     var free = shown.filter(function (c) { return !prefs.widths[c.id]; });
     if (!free.length) return;
+    var cw = {}; free.forEach(function (c) { if (fitTier(c) === 2) cw[c.id] = Math.max(minW(c), Math.min(DEFAULT_W.key + 120, contentW(c))); });
+    var baseW = function (c) { return cw[c.id] || baseWidth(c); };
     var fixed = shown.reduce(function (s, c) { return s + (prefs.widths[c.id] || 0); }, 0), space = avail - fixed;
     var base = free.reduce(function (s, c) { return s + baseW(c); }, 0);
-    var mins = free.reduce(function (s, c) { return s + minW(c); }, 0);
-    if (space >= base) {   // room to spare: widen text columns, keep tick columns modest
-      var textCols = free.filter(function (c) { return c.kind !== "step" && c.kind !== "date"; });
-      var extra = space - base, tw = textCols.reduce(function (s, c) { return s + baseW(c); }, 0) || 1;
-      free.forEach(function (c) { fitW[c.id] = Math.floor(baseW(c) + (textCols.indexOf(c) >= 0 ? extra * baseW(c) / tw : 0)); });
-    } else if (space >= mins) {
-      // Squeeze the text columns first; tick columns only shrink once those are as small as they go,
-      // so the tick dates stay readable.
-      var need = base - space, isTxt = function (c) { return c.kind !== "step"; };
-      var txtCap = free.filter(isTxt).reduce(function (s2, c) { return s2 + baseW(c) - minW(c); }, 0);
-      var stepCap = free.filter(function (c) { return !isTxt(c); }).reduce(function (s2, c) { return s2 + baseW(c) - minW(c); }, 0);
-      var kt = txtCap ? Math.min(1, need / txtCap) : 1, ks = need > txtCap && stepCap ? Math.min(1, (need - txtCap) / stepCap) : 0;
-      free.forEach(function (c) { fitW[c.id] = Math.floor(baseW(c) - (baseW(c) - minW(c)) * (isTxt(c) ? kt : ks)); });
-    } else {
-      // Still too wide: shrink everything in proportion (dates get shorter, text gets "…") so it fits the window.
-      var hard = function (c) { return c.multi ? 40 : c.kind === "step" ? 30 : c.kind === "key" ? 56 : 36; };
-      var k2 = Math.max(0, space) / mins;
-      free.forEach(function (c) { fitW[c.id] = Math.max(hard(c), Math.floor(minW(c) * k2)); });
+    if (space >= base) {   // room to spare: widen text columns (names and addresses most), keep tick columns modest
+      var wt = function (c) { return c.kind === "step" || c.kind === "date" ? 0 : baseW(c) * (fitTier(c) === 2 ? 2 : 1); };
+      var extra = space - base, tw = free.reduce(function (s, c) { return s + wt(c); }, 0) || 1;
+      free.forEach(function (c) { fitW[c.id] = Math.floor(baseW(c) + extra * wt(c) / tw); });
+      return;
     }
+    // Too wide: take width away tier by tier - least important first - first down to each column's
+    // comfortable minimum, then (only if still needed) down to the bare minimum.
+    var w = {}; free.forEach(function (c) { w[c.id] = baseW(c); });
+    var need = base - space;
+    // Names and addresses (tier 2) are only touched once everything else is as narrow as it goes.
+    [[0, minW], [1, minW], [0, hardW], [1, hardW], [2, minW], [2, hardW]].forEach(function (st) {
+      var tier = st[0], target = st[1];
+      (function () {
+        if (need <= 0) return;
+        var cs = free.filter(function (c) { return fitTier(c) === tier; });
+        var cap = cs.reduce(function (s, c) { return s + Math.max(0, w[c.id] - Math.min(w[c.id], target(c))); }, 0);
+        if (!cap) return;
+        var k = Math.min(1, need / cap);
+        cs.forEach(function (c) { var room = Math.max(0, w[c.id] - target(c)); var cut = Math.ceil(room * k); w[c.id] -= cut; need -= cut; });
+      })();
+    });
+    free.forEach(function (c) { fitW[c.id] = Math.floor(w[c.id]); });
   }
   function widthOf(c) { return prefs.widths[c.id] || fitW[c.id] || baseW(c); }
 
@@ -789,6 +834,17 @@
     return '<td data-col="' + esc(c.id) + '"><div class="step"><button class="box' + cls + '" data-act="step" title="' + esc(title) + '">' + mark + "</button>" +
       (v === "na" ? "" : '<button class="dt' + (date ? "" : " empty") + '" data-act="sdate" title="Set the date">' + (date ? fitDate(s.d, widthOf(c), 128, 92, 72) || "·" : "date") + "</button>") + "</div></td>";
   }
+  function contactCell(r, c) {
+    var noMail = c.flag && C.stepOn(r, c.flag.id);
+    return '<td class="contact" data-col="__contact">' + c.parts.map(function (p) {
+      var v = String((r.fields || {})[p.id] || "").trim(), mail = /mail/i.test(p.id + " " + p.label);
+      if (mail && noMail) return '<button class="cic nomail" data-act="contact" data-part="' + esc(p.id) + '" title="' + esc(c.flag.label + (v ? " (current: " + v + ")" : "") + " - click to add one or clear this") + '">' +
+        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/><path d="M2 3l20 18" stroke-width="2.4"/></svg></button>';
+      return '<button class="cic' + (v ? "" : " none") + '" data-act="contact" data-part="' + esc(p.id) + '" title="' + esc(p.label + ": " + (v || "none yet - click to add")) + '">' +
+        (mail ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>'
+              : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>') + "</button>";
+    }).join("") + "</td>";
+  }
   function textCell(r, c, first) {
     var raw = (r.fields && r.fields[c.id]) || "";
     var v = c.kind === "date" ? fitDate(raw, widthOf(c), 96, 76, 0) || C.showDate(raw) : raw;
@@ -827,12 +883,12 @@
     var band = bandOf(r);
     // Colour shows progress only (a finished row stays green even once it has expired); the EXPIRED label says it has expired.
     var bg = band === 5 ? C.PROGRESS_COLORS[4] : band >= 0 ? C.PROGRESS_COLORS[band] : "#fff";
-    var firstText = shown.filter(function (c) { return c.kind !== "step"; })[0];
+    var firstText = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "contact"; })[0];
     var cc = commentCounts[r.id] || 0;
     return '<tr data-id="' + esc(r.id) + '"' + (picked[r.id] ? ' class="picked"' : r.__kept ? ' class="kept" title="Kept on screen after your change - it no longer matches the filter and will go when you change the filter"' : "") + ' style="background:' + bg + '"><td class="menu sticky" style="left:0"><input type="checkbox" class="selbox" data-act="sel"' + (selected[r.id] ? " checked" : "") + ' aria-label="Select row">' +
       '<button class="rowmenu" data-act="menu" title="More options">⋯</button>' +
       (cc ? '<button class="cmt" data-act="cmt" title="' + cc + ' comment' + (cc > 1 ? "s" : "") + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16v12H8l-4 4z"/></svg>' + cc + "</button>" : "") + "</td>" +
-      shown.map(function (c) { return c.kind === "step" ? stepCell(r, c) : textCell(r, c, c === firstText); }).join("") + "</tr>";
+      shown.map(function (c) { return c.kind === "step" ? stepCell(r, c) : c.kind === "contact" ? contactCell(r, c) : textCell(r, c, c === firstText); }).join("") + "</tr>";
   }
 
   var aiSearch = { key: "", ids: null }, freshView = false, picked = {};
@@ -903,12 +959,12 @@
       (aiNote ? ' <span class="ainote">· ✨ ' + esc(aiNote) + "</span>" : '<span id="matchIn">' + esc(matchSummary(list)) + "</span>");
     renderSummary();
     var sortCol = prefs.sort && prefs.sort.col;
-    var firstShownText = shown.filter(function (c) { return c.kind !== "step"; })[0];
+    var firstShownText = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "contact"; })[0];
     var head = "<colgroup><col style=\"width:" + MENU_W + "px\">" + shown.map(function (c) { return '<col data-col="' + esc(c.id) + '" style="width:' + widthOf(c) + 'px">'; }).join("") + "</colgroup>" +
       '<thead><tr><th class="menu sticky" style="left:0"><input type="checkbox" class="selbox" data-act="selall" title="Select all shown"' + (list.length && list.every(function (r) { return selected[r.id]; }) ? " checked" : "") + '></th>' + shown.map(function (c) {
         var first = c === firstShownText;
         return '<th data-col="' + esc(c.id) + '" class="' + (sortCol === c.id ? "sorted" + (prefs.sort.desc ? " desc" : "") : "") + (first ? " sticky" : "") + (c.kind === "step" ? " stepcol" : "") + '" style="' + (first ? "left:" + MENU_W + "px" : "") + '">' +
-          '<span class="lab" data-act="sort" title="' + esc(c.label) + ' - click to sort">' + esc(shortLabel(c)) + '</span><span class="rz" data-act="resize" title="Drag to resize"></span></th>';
+          '<span class="lab"' + (c.kind === "contact" ? "" : ' data-act="sort"') + ' title="' + esc(c.label) + (c.kind === "contact" ? "" : " - click to sort") + '">' + esc(shortLabel(c)) + '</span><span class="rz" data-act="resize" title="Drag to resize"></span></th>';
       }).join("") + "</tr></thead>";
     var body = "";
     var span = shown.length + 1;
@@ -1039,6 +1095,7 @@
     var td = e.target.closest("td[data-col]");
     var col = td && colById(td.getAttribute("data-col"));
     if (act === "menu") { rowMenu(rec, actEl); return; }
+    if (act === "contact") { contactPop(actEl, rec, colById(actEl.getAttribute("data-part"))); return; }
     if (act === "sel") { if (actEl.checked) selected[rec.id] = true; else delete selected[rec.id]; renderBulkBar(); return; }
     if (act === "cmt") { showComments(rec); return; }
     if (act === "step") { toggleStep(rec, col); return; }
@@ -1196,6 +1253,25 @@
       if (a === "add") saveStep(rec, col, followState(log.concat([{ d: C.todayISO(), by: me.email }])));
       else if (a === "rm") saveStep(rec, col, followState(log.slice(0, -1)));
     });
+  }
+  // Contact icon clicked: show the number/address with Copy, Call/Email and Edit.
+  function contactPop(btn, rec, col) {
+    if (!col) return;
+    var flag = (shownCols().filter(function (x) { return x.kind === "contact"; })[0] || {}).flag;
+    var v = String(rec.fields[col.id] || "").trim(), mail = /mail/i.test(col.id + " " + col.label);
+    var link = v ? (mail ? "mailto:" + C.splitEmails(v).join(",") : "tel:" + v.replace(/[^\d+]/g, "")) : "";
+    var p = openPop(btn, '<div class="hint" style="margin-bottom:4px">' + esc(col.label) + "</div>" +
+      '<input type="text" id="popVal" value="' + esc(v) + '" placeholder="' + (mail ? "name@example.com" : "07700 900123") + '" style="width:260px">' +
+      '<div class="row"><button class="btn primary small" id="popSave">Save</button>' + (v ? '<button class="btn small" id="popCopy">Copy</button><a class="btn small" href="' + esc(link) + '">' + (mail ? "Email" : "Call") + "</a>" : "") +
+      '<span class="hint">Enter to save · Esc to cancel</span></div>' +
+      (mail && flag ? '<label class="chk" style="margin-top:8px;color:#b42318"><input type="checkbox" id="popNoMail"' + (C.stepOn(rec, flag.id) ? " checked" : "") + "> " + esc(flag.label) + "</label>" : ""));
+    var inp = p.querySelector("#popVal");
+    var nm = p.querySelector("#popNoMail");
+    if (nm) nm.onchange = function () { var on = nm.checked; closePop(); saveStep(rec, flag, on ? { v: true, d: C.todayISO() } : null); };
+    function go() { var nv = inp.value.trim(); closePop(); if (nv !== v) saveField(rec, col, nv); }
+    p.querySelector("#popSave").onclick = go;
+    if (v) p.querySelector("#popCopy").onclick = function () { copyText(v); };
+    inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); go(); } });
   }
   function textPop(td, rec, col) {
     var long = col.kind === "longtext";
@@ -2514,6 +2590,7 @@
     if (st.state === "expired") return "expired - needs renewing";
     if (st.state === "new") return "not emailed yet";
     var ago = st.since == null ? "" : st.since === 0 ? " today" : st.since === 1 ? " yesterday" : " " + st.since + " days ago";
+    if (st.since == null) return (st.count === 1 ? "emailed once" : st.count + " emails") + " - date not recorded";
     return (st.count === 1 ? "emailed" : st.count + " emails,") + " last" + ago;
   }
   // Record that an email went: tick the step, keep a log on the row, add a comment everyone can see.
@@ -2820,12 +2897,12 @@
     var seenKey = "gw:seen:" + me.email, prevSeen = null;
     try { prevSeen = localStorage.getItem(seenKey); localStorage.setItem(seenKey, new Date().toISOString()); } catch (e) { /* ignore */ }
     var hello = pickGreeting(prevSeen);
-    page.innerHTML = '<div class="page"><h1>' + esc(hello) + '</h1><p class="sub" id="hStatus">&nbsp;</p><div class="hgrid" id="hCards"><p class="hint">Loading…</p></div>' +
+    page.innerHTML = '<div class="page"><h1>' + esc(hello) + '</h1><p class="sub" id="hStatus">&nbsp;</p><div class="hgrid" id="hCards" style="--n:' + Math.max(1, Math.min(sections.length, 4)) + ';--n2:' + Math.max(1, Math.min(Math.ceil(sections.length / 2), 2)) + '"><p class="hint">Loading…</p></div>' +
       '<h2>Who to chase <span class="hint" id="hChaseN"></span></h2><p class="note" style="margin-top:-6px">Emailed a while ago with no reply yet. ✉ Email opens the right template, addressed and filled in - one email per landlord covers all their properties.</p>' +
       '<div class="panel"><table class="plain" id="hChase"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
       '<h2>10ninety exports</h2><p class="note" style="margin-top:-6px">When each section last had a fresh export imported, and when the next one is due.' + (me.is_admin ? " Change how often in the How often column." : "") + '</p>' +
       '<div class="panel"><table class="plain" id="hImports"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
-      '<h2>Recent changes</h2><div class="panel"><table class="plain" id="hRecent"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div></div>';
+      '<h2>Recent changes</h2><div class="tpltabs audtabs" id="hRecTabs"></div><div class="panel"><table class="plain" id="hRecent"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div></div>';
     var all;
     try { all = await loadAll(); } catch (e) { fail(e); return; }
     if (view !== "home") return;
@@ -2843,7 +2920,7 @@
       info.push({ s: s, act: act, dups: dups, nounS: nounS });
       var nounS = (s.settings && s.settings.noun) || (s.import_preset === "rtr_10ninety" ? "tenants" : s.import_preset === "ins_10ninety" ? "properties" : "rows");
       function stat(kind, val, label, cls) { return val ? '<a class="hstat ' + cls + '" href="' + sectHref(s.id, "k=" + kind) + '" data-nav><b>' + val + "</b>" + label + "</a>" : '<span class="hstat ' + cls + '" disabled><b>0</b>' + label + "</span>"; }
-      return '<div class="hcard"><a class="top" href="' + sectHref(s.id) + '" data-nav>' + (s.icon ? '<img src="assets/' + esc(s.icon) + '" alt="">' : tileHTML(s)) +
+      return '<div class="hcard"' + scStyle(s) + '><a class="top" href="' + sectHref(s.id) + '" data-nav>' + (s.icon ? '<img src="assets/' + esc(s.icon) + '" alt="">' : tileHTML(s)) +
         "<div><b>" + esc(s.name) + '</b><div class="hint">' + act.length + " active " + esc(nounS) + (rs.length - act.length ? " · " + (rs.length - act.length) + " ignored" : "") + "</div></div></a>" +
         '<div class="hstats">' +
         (hasSteps ? stat("outstanding", n("outstanding"), "in progress", "warn") + stat("complete", n("complete"), "complete", "good") + stat("issues", n("issues"), "No / issue", "bad") : "") +
@@ -2862,9 +2939,19 @@
     if (view !== "home") return;
     $("hStatus").textContent = situationLine(prevSeen, h.data || []);
     var recIdx = {}; all.records.forEach(function (r) { recIdx[r.id] = r; });
-    $("hRecent").innerHTML = h.error ? "<tbody><tr><td>" + esc(friendlyError(h.error)) + "</td></tr></tbody>" :
-      "<thead><tr><th>When</th><th>Who</th><th>Section</th><th>What</th></tr></thead><tbody>" + (h.data.length ? auditRowsHTML(h.data, recIdx, null, 12).replace(/ <span class="hint">click to see each one<\/span>/g, "") :
-      '<tr><td colspan="4" class="hint">Nothing yet.</td></tr>') + "</tbody>";
+    if (h.error) { $("hRecent").innerHTML = "<tbody><tr><td>" + esc(friendlyError(h.error)) + "</td></tr></tbody>"; return; }
+    var recTab = "";
+    function drawRecent() {
+      var list = h.data.filter(function (x) { return auditTabMatch(x, recTab); });
+      $("hRecTabs").innerHTML = auditTabsHTML(h.data, recTab);
+      $("hRecent").innerHTML = "<thead><tr><th>When</th><th>Who</th><th>Section</th><th>What</th></tr></thead><tbody>" + (list.length ? auditRowsHTML(list, recIdx, null, 12).replace(/ <span class="hint">click to see each one<\/span>/g, "") :
+        '<tr><td colspan="4" class="hint">Nothing recent here.</td></tr>') + "</tbody>";
+    }
+    $("hRecTabs").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-au]"); if (!b) return;
+      recTab = b.getAttribute("data-au"); drawRecent();
+    });
+    drawRecent();
   }
 
   // ---------- Home: a greeting that changes, and a rotating line of things worth knowing
@@ -3040,6 +3127,20 @@
       return esc(cl(k)) + (to && typeof to === "object" ? " → " + esc(histValue(to).replace(/ \d\d\/\d\d\/\d{4}$/, "")) : " changed");
     }).join(", ") + " on " + n + " " + esc(nounS) + "</b>";
   }
+  // Section tabs for change lists (Audit trail and Home's Recent changes).
+  function auditTabMatch(x, id) {
+    if (!id) return true;
+    if (id === "_admin") return x.kind !== "records" && x.kind !== "auth";
+    if (id === "_auth") return x.kind === "auth";
+    return x.section_id === id;
+  }
+  function auditTabsHTML(rows, active) {
+    var n = function (id) { return rows.filter(function (x) { return auditTabMatch(x, id); }).length; };
+    var tab = function (id, inner, sec) { return '<button class="tpltab' + (active === id ? " on" : "") + '"' + (sec ? scStyle(sec) : "") + ' data-au="' + esc(id) + '">' + inner + '<span class="tcount">' + n(id) + "</span></button>"; };
+    return tab("", "<span>All sections</span>") +
+      sections.map(function (s2) { return tab(s2.id, tileHTML(s2) + "<span>" + esc(s2.name) + "</span>", s2); }).join("") +
+      tab("_admin", "<span>Settings, staff &amp; rules</span>") + tab("_auth", "<span>Sign-ins</span>");
+  }
   function auditRowsHTML(list, recIdx, open, maxGroups) {
     var groups = groupAudit(list);
     if (maxGroups) groups = groups.slice(0, maxGroups);
@@ -3058,12 +3159,14 @@
     showView("audit");
     var page = $("page");
     page.innerHTML = '<div class="page"><h1>Audit trail</h1><p class="sub">Every change, by whom and when, across all sections.</p>' +
-      '<div class="filters"><label>Section<select id="auSec"><option value="">All</option>' + sections.map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.name) + "</option>"; }).join("") +
-      '<option value="_admin">Settings, staff &amp; rules</option><option value="_auth">Sign-ins</option></select></label><label>Person<select id="auWho"><option value="">Everyone</option></select></label>' +
+      '<div class="tpltabs audtabs" id="auTabs"></div>' +
+      '<div class="filters"><label>Person<select id="auWho"><option value="">Everyone</option></select></label>' +
       '<label>From<input type="date" id="auFrom"></label><label>To<input type="date" id="auTo"></label><label style="flex:1 1 200px">Search<input type="search" id="auQ" placeholder="Name, address, step…"></label>' +
       '<button class="btn" id="auExport">Export to Excel</button></div><div class="panel"><table class="plain"><thead><tr><th>When</th><th>Who</th><th>Section</th><th>What changed</th></tr></thead><tbody id="auBody"><tr><td colspan="4" class="hint">Loading…</td></tr></tbody></table></div>' +
       '<div style="margin-top:10px;display:flex;gap:10px;align-items:center"><button class="btn" id="auMore">Load older</button><span class="hint" id="auCount"></span></div></div>';
-    var rows = [], recIdx = {}, from = 0, openGroups = {};
+    var rows = [], recIdx = {}, from = 0, openGroups = {}, auSec = "";
+    function drawTabs() { $("auTabs").innerHTML = auditTabsHTML(rows, auSec); }
+    var tabMatch = auditTabMatch;
     try { (await loadAll()).records.forEach(function (r) { recIdx[r.id] = r; }); } catch (e) { /* labels fall back to stored names */ }
     async function more() {
       var q = sb.from("record_history").select("*").order("changed_at", { ascending: false });
@@ -3078,11 +3181,9 @@
       draw();
     }
     function filtered() {
-      var s = $("auSec").value, w = $("auWho").value, f = $("auFrom").value, t = $("auTo").value, q = C.norm($("auQ").value);
+      var s = auSec, w = $("auWho").value, f = $("auFrom").value, t = $("auTo").value, q = C.norm($("auQ").value);
       return rows.filter(function (x) {
-        if (s === "_admin" && (x.kind === "records" || x.kind === "auth")) return false;
-        if (s === "_auth" && x.kind !== "auth") return false;
-        if (s && s !== "_admin" && s !== "_auth" && x.section_id !== s) return false;
+        if (!tabMatch(x, s)) return false;
         if (w && x.changed_by !== w) return false;
         var day = (x.changed_at || "").slice(0, 10);
         if (f && day < f) return false;
@@ -3095,8 +3196,13 @@
       var list = filtered();
       $("auBody").innerHTML = list.length ? auditRowsHTML(list, recIdx, openGroups) : '<tr><td colspan="4" class="hint">Nothing matches.</td></tr>';
       $("auCount").textContent = "Showing " + list.length + " of " + rows.length + " loaded changes";
+      drawTabs();
     }
-    ["auSec", "auWho", "auFrom", "auTo"].forEach(function (id) { $(id).addEventListener("change", draw); });
+    $("auTabs").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-au]"); if (!b) return;
+      auSec = b.getAttribute("data-au"); openGroups = {}; draw();
+    });
+    ["auWho", "auFrom", "auTo"].forEach(function (id) { $(id).addEventListener("change", draw); });
     $("auQ").addEventListener("input", draw);
     $("auBody").addEventListener("click", function (e) {
       var g = e.target.closest("tr.agrp"); if (!g) return;

@@ -318,18 +318,19 @@ tr.grp .fold.mail:hover{background:#d4e3fd}
   #matchIn{color:#5b6472;margin-left:10px}
 
 /* ---------- subtle section colour-coding (audit, templates, settings, pop-ups) ---------- */
-.stag{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;padding:1px 8px 1px 2px;border-radius:7px;background:color-mix(in srgb,var(--sc) 9%,#fff)}
-.stag .tile{width:20px;height:20px;font-size:9px}
-.stag .tile img{width:20px;height:20px}
-tr.scrow>td:first-child{box-shadow:inset 3px 0 0 var(--sc)}
-.tpltab{border-bottom:3px solid transparent}
-.tpltab.on{border-bottom-color:var(--sc);background:color-mix(in srgb,var(--sc) 8%,#fff)}
-.tplwrap .panel{border-top:3px solid var(--sc,var(--line))}
-.tplwrap .tplitem.on{box-shadow:inset 3px 0 0 var(--sc)}
-.modal.sc{border-top:4px solid var(--sc)}
+/* Muted: the section colour blended well into grey, used only as thin lines. */
+.stag,tr.scrow,.tpltab,.tplwrap,.modal.sc{--scm:color-mix(in srgb,var(--sc) 45%,#d5d9e1)}
+.stag{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.stag .tile{width:18px;height:18px;font-size:8px}
+.stag .tile img{width:18px;height:18px}
+tr.scrow>td:first-child{box-shadow:inset 2px 0 0 var(--scm)}
+.tpltab.on{border-color:var(--scm);background:#f7f8fa;box-shadow:none}
+.tplwrap .panel{border-top:2px solid var(--scm,var(--line))}
+.tplwrap .tplitem.on{box-shadow:inset 2px 0 0 var(--scm)}
+.modal.sc{border-top:2px solid var(--scm)}
 .modal.sc header h3{display:flex;align-items:center;gap:8px}
-.modal.sc header h3 .tile{width:24px;height:24px;font-size:10px}
-.modal.sc header h3 .tile img{width:24px;height:24px}
+.modal.sc header h3 .tile{width:22px;height:22px;font-size:9px}
+.modal.sc header h3 .tile img{width:22px;height:22px}
 </style>
 </head>
 <body>

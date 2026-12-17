@@ -475,6 +475,7 @@
       if (!contact) { contact = { id: "__contact", kind: "contact", label: "Contact (phone and email)", short: "Contact", parts: [] }; out.push(contact); }
       contact.parts.push(c);
     });
+    if (contact) contact.parts.sort(function (a, b) { return (/mail/i.test(a.id + " " + a.label) ? 1 : 0) - (/mail/i.test(b.id + " " + b.label) ? 1 : 0); });
     if (contact && flag) contact.flag = flag;   // the "no email address" tick lives on the email icon
     return out;
   }
@@ -834,15 +835,18 @@
     return '<td data-col="' + esc(c.id) + '"><div class="step"><button class="box' + cls + '" data-act="step" title="' + esc(title) + '">' + mark + "</button>" +
       (v === "na" ? "" : '<button class="dt' + (date ? "" : " empty") + '" data-act="sdate" title="Set the date">' + (date ? fitDate(s.d, widthOf(c), 128, 92, 72) || "·" : "date") + "</button>") + "</div></td>";
   }
+  // Same look in every section: blue icon = we have it; red crossed-out icon = missing (or ticked "Need email address").
+  var ICON_PHONE = '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>';
+  var ICON_MAIL = '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>';
   function contactCell(r, c) {
-    var noMail = c.flag && C.stepOn(r, c.flag.id);
+    var flagged = c.flag && C.stepOn(r, c.flag.id);
     return '<td class="contact" data-col="__contact">' + c.parts.map(function (p) {
       var v = String((r.fields || {})[p.id] || "").trim(), mail = /mail/i.test(p.id + " " + p.label);
-      if (mail && noMail) return '<button class="cic nomail" data-act="contact" data-part="' + esc(p.id) + '" title="' + esc(c.flag.label + (v ? " (current: " + v + ")" : "") + " - click to add one or clear this") + '">' +
-        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/><path d="M2 3l20 18" stroke-width="2.4"/></svg></button>';
-      return '<button class="cic' + (v ? "" : " none") + '" data-act="contact" data-part="' + esc(p.id) + '" title="' + esc(p.label + ": " + (v || "none yet - click to add")) + '">' +
-        (mail ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>'
-              : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>') + "</button>";
+      var missing = !v || (mail && flagged);
+      var what = mail ? "email address" : "phone number";
+      var title = missing ? (mail && flagged ? c.flag.label : "No " + what) + (v ? " (saved: " + v + ")" : "") + " - click to add" : p.label + ": " + v + " - click to copy or edit";
+      return '<button class="cic' + (missing ? " miss" : "") + '" data-act="contact" data-part="' + esc(p.id) + '" title="' + esc(title) + '">' +
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' + (mail ? ICON_MAIL : ICON_PHONE) + (missing ? '<path d="M3 3l18 18" stroke-width="2.6"/>' : "") + "</svg></button>";
     }).join("") + "</td>";
   }
   function textCell(r, c, first) {
@@ -1261,7 +1265,7 @@
     var v = String(rec.fields[col.id] || "").trim(), mail = /mail/i.test(col.id + " " + col.label);
     var link = v ? (mail ? "mailto:" + C.splitEmails(v).join(",") : "tel:" + v.replace(/[^\d+]/g, "")) : "";
     var p = openPop(btn, '<div class="hint" style="margin-bottom:4px">' + esc(col.label) + "</div>" +
-      '<input type="text" id="popVal" value="' + esc(v) + '" placeholder="' + (mail ? "name@example.com" : "07700 900123") + '" style="width:260px">' +
+      '<input type="text" id="popVal" value="' + esc(v) + '" style="width:260px">' +
       '<div class="row"><button class="btn primary small" id="popSave">Save</button>' + (v ? '<button class="btn small" id="popCopy">Copy</button><a class="btn small" href="' + esc(link) + '">' + (mail ? "Email" : "Call") + "</a>" : "") +
       '<span class="hint">Enter to save · Esc to cancel</span></div>' +
       (mail && flag ? '<label class="chk" style="margin-top:8px;color:#b42318"><input type="checkbox" id="popNoMail"' + (C.stepOn(rec, flag.id) ? " checked" : "") + "> " + esc(flag.label) + "</label>" : ""));

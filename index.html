@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
+<meta name="gw-build" content="2026-12-17d">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -105,6 +106,7 @@ a.plainlink:hover span:last-child,a.plainlink:hover{text-decoration:underline}
 .hstat{border:1px solid var(--line2);background:#f8fafc;border-radius:9px;padding:6px 9px;text-align:left;font-size:12px;color:var(--muted)}
 .hstat b{display:block;font-size:20px;color:var(--ink)}
 .hstat:hover:not([disabled]){border-color:var(--accent)}.hstat[disabled]{cursor:default;opacity:.55}
+.hstat{min-height:52px}.hstat.na{opacity:.45;background:#fbfcfd;cursor:default}.hstat.na b{color:var(--muted)}
 .hstat.bad b{color:#b42318}.hstat.warn b{color:#b54708}.hstat.good b{color:#1f6b3d}
 .panel{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:auto}
 .filters{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px}
@@ -336,13 +338,13 @@ tr.scrow>td:first-child{box-shadow:inset 3px 0 0 var(--sc)}
 .audtabs{margin-bottom:10px}
 .audtabs .tpltab:not([style]){--sc:#8a94a6}
 .grid td.contact{white-space:nowrap;padding:2px 4px;text-overflow:clip}
-.grid td.contact .cic{border:0;background:none;padding:3px;border-radius:6px;color:#2563c9;cursor:pointer;line-height:0;vertical-align:middle}
-.grid td.contact .cic:hover{background:rgba(37,99,201,.12)}
-.grid td.contact .cic.miss{color:#c0392b}
-.grid td.contact .cic.miss:hover{background:rgba(192,57,43,.12)}
+.grid td.contact .cic{border:0;background:none;padding:3px;border-radius:6px;color:#3d4a63;cursor:pointer;line-height:0;vertical-align:middle}
+.grid td.contact .cic:hover{background:rgba(0,0,0,.08);color:#1f2a44}
+.grid td.contact .cic.miss{color:#b3bac6}
 .syncbm{display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:#f3f7ff;border:1px dashed #9db8ea;border-radius:10px;padding:12px 14px;margin:8px 0}
 .syncbm a.btn{cursor:grab;color:#fff}
 .navgap{height:1px;background:rgba(255,255,255,.12);margin:10px 8px 10px}
+#updBar{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#2563c9;color:#fff;padding:9px 16px;border-radius:9px;z-index:70;box-shadow:0 8px 20px rgba(0,0,0,.25)}
 </style>
 </head>
 <body>
@@ -439,10 +441,10 @@ tr.scrow>td:first-child{box-shadow:inset 3px 0 0 var(--sc)}
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js"></script>
+<script src="core.js?v=2026-12-17d"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=2026-12-17d"></script>
 </body>
 </html>

@@ -847,7 +847,7 @@
       var what = mail ? "email address" : "phone number";
       var title = missing ? (mail && flagged ? c.flag.label : "No " + what) + (v ? " (saved: " + v + ")" : "") + " - click to add" : p.label + ": " + v + " - click to copy or edit";
       return '<button class="cic' + (missing ? " miss" : "") + '" data-act="contact" data-part="' + esc(p.id) + '" title="' + esc(title) + '">' +
-        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' + (mail ? ICON_MAIL : ICON_PHONE) + (missing ? '<path d="M3 3l18 18" stroke-width="2.6"/>' : "") + "</svg></button>";
+        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' + (mail ? ICON_MAIL : ICON_PHONE) + (missing ? '<path d="M21 3L3 21" stroke-width="2.4"/>' : "") + "</svg></button>";
     }).join("") + "</td>";
   }
   function textCell(r, c, first) {
@@ -2675,7 +2675,19 @@
         });
       } else items.forEach(function (x) { if (isDue(x)) rows.push({ sec: sec, plan: plan, items: [x] }); else if (x.st.state === "new") newRows.push({ sec: sec, plan: plan, items: [x] }); });
     });
-    window.__chaseRows = rows.concat(newRows);
+    // Section tabs, then only the first few (like 10ninety's home page) until you ask for all of them.
+    var tabsEl = $("hChaseTabs");
+    if (tabsEl) {
+      var secsWith = chaseData.map(function (d) { return d.sec; }).filter(function (sec) { var p = C.emailPlan(sec); return p.enabled && p.send.length; });
+      if (chaseTab && !secsWith.some(function (x) { return x.id === chaseTab; })) chaseTab = "";
+      var cnt = function (id) { return rows.filter(function (g) { return !id || g.sec.id === id; }).length; };
+      var tb = function (id, inner, sec) { return '<button class="tpltab' + (chaseTab === id ? " on" : "") + '"' + (sec ? scStyle(sec) : "") + ' data-ctab="' + esc(id) + '">' + inner + '<span class="tcount">' + cnt(id) + "</span></button>"; };
+      tabsEl.innerHTML = tb("", "<span>All sections</span>") + secsWith.map(function (x) { return tb(x.id, tileHTML(x) + "<span>" + esc(x.name) + "</span>", x); }).join("");
+    }
+    if (chaseTab) { rows = rows.filter(function (g) { return g.sec.id === chaseTab; }); newRows = newRows.filter(function (g) { return g.sec.id === chaseTab; }); }
+    var totalDue = rows.length;
+    var shownRows = chaseShowAll ? rows : rows.slice(0, CHASE_FEW);
+    window.__chaseRows = shownRows.concat(newRows);
     function line(g, idx) {
       var sec = g.sec, n = g.items.length;
       var x0 = g.items.filter(function (x) { return x.st.state === "due" || x.st.state === "escalate" || x.st.state === "expired"; })[0] || g.items[0], st = x0.st;
@@ -2692,19 +2704,26 @@
         '<td style="text-align:right;white-space:nowrap">' + (st.state === "escalate" ? '<button class="btn small" data-esc="' + idx + '">Mark escalated</button> ' : "") +
         '<button class="btn small primary" data-mail="' + idx + '">✉ Email</button></td></tr>';
     }
-    var html = rows.length ? rows.map(line).join("") : '<tr><td class="hint" colspan="5">Nobody needs chasing today 🎉</td></tr>';
+    var html = shownRows.length ? shownRows.map(line).join("") : '<tr><td class="hint" colspan="5">Nobody needs chasing today 🎉</td></tr>';
+    if (totalDue > CHASE_FEW) html += '<tr><td colspan="5"><button class="btn small" id="chAllTog">' + (chaseShowAll ? "▴ Show fewer" : "▾ Show all " + totalDue) + "</button></td></tr>";
     if (newRows.length) {
       html += '<tr><td colspan="5"><button class="btn small" id="chNewTog">' + (chaseShowNew ? "▾" : "▸") + " Not emailed yet (" + newRows.length + ")</button></td></tr>";
-      if (chaseShowNew) html += newRows.slice(0, chaseNewMax).map(function (g, i) { return line(g, rows.length + i); }).join("") +
+      if (chaseShowNew) html += newRows.slice(0, chaseNewMax).map(function (g, i) { return line(g, shownRows.length + i); }).join("") +
         (newRows.length > chaseNewMax ? '<tr><td colspan="5"><button class="btn small" id="chMore">Show more</button></td></tr>' : "");
     }
     host.innerHTML = "<thead><tr><th></th><th>Who</th><th>So far</th><th>Next</th><th></th></tr></thead><tbody>" + html + "</tbody>";
-    var lead = $("hChaseN"); if (lead) lead.textContent = rows.length ? "(" + rows.length + ")" : "";
+    var lead = $("hChaseN"); if (lead) lead.textContent = "";
   }
-  var chaseShowNew = false, chaseNewMax = 25;
+  var chaseShowNew = false, chaseNewMax = 25, chaseShowAll = false, chaseTab = "", CHASE_FEW = 5;
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest("#hChaseTabs [data-ctab]");
+    if (!t) return;
+    chaseTab = t.getAttribute("data-ctab"); chaseShowAll = false; chaseShowNew = false; drawChase();
+  });
   document.addEventListener("click", function (e) {
     if (!e.target.closest("#hChase")) return;
     if (e.target.closest("#chNewTog")) { chaseShowNew = !chaseShowNew; drawChase(); return; }
+    if (e.target.closest("#chAllTog")) { chaseShowAll = !chaseShowAll; drawChase(); return; }
     if (e.target.closest("#chMore")) { chaseNewMax += 50; drawChase(); return; }
     var all = window.__chaseRows || [];
     var mb = e.target.closest("[data-mail]");
@@ -2908,7 +2927,7 @@
     var hello = pickGreeting(prevSeen);
     page.innerHTML = '<div class="page"><h1>' + esc(hello) + '</h1><p class="sub" id="hStatus">&nbsp;</p><div class="hgrid" id="hCards" style="--n:' + Math.max(1, Math.min(sections.length, 4)) + ';--n2:' + Math.max(1, Math.min(Math.ceil(sections.length / 2), 2)) + '"><p class="hint">Loading…</p></div>' +
       '<h2>Who to chase <span class="hint" id="hChaseN"></span></h2><p class="note" style="margin-top:-6px">Emailed a while ago with no reply yet. ✉ Email opens the right template, addressed and filled in - one email per landlord covers all their properties.</p>' +
-      '<div class="panel"><table class="plain" id="hChase"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
+      '<div class="tpltabs audtabs" id="hChaseTabs"></div><div class="panel"><table class="plain" id="hChase"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
       '<h2>10ninety exports <a class="btn small" href="#sync10" data-nav style="margin-left:8px;vertical-align:middle">⇅ Sync from 10ninety</a></h2><p class="note" style="margin-top:-6px">When each section last had a fresh export imported, and when the next one is due.' + (me.is_admin ? " Change how often in the How often column." : "") + '</p>' +
       '<div class="panel"><table class="plain" id="hImports"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
       '<h2>Recent changes</h2><div class="tpltabs audtabs" id="hRecTabs"></div><div class="panel"><table class="plain" id="hRecent"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div></div>';
@@ -2931,12 +2950,16 @@
       function stat(kind, val, label, cls) { return val ? '<a class="hstat ' + cls + '" href="' + sectHref(s.id, "k=" + kind) + '" data-nav><b>' + val + "</b>" + label + "</a>" : '<span class="hstat ' + cls + '" disabled><b>0</b>' + label + "</span>"; }
       return '<div class="hcard"' + scStyle(s) + '><a class="top" href="' + sectHref(s.id) + '" data-nav>' + (s.icon ? '<img src="assets/' + esc(s.icon) + '" alt="">' : tileHTML(s)) +
         "<div><b>" + esc(s.name) + '</b><div class="hint">' + act.length + " active " + esc(nounS) + (rs.length - act.length ? " · " + (rs.length - act.length) + " ignored" : "") + "</div></div></a>" +
-        '<div class="hstats">' +
-        (hasSteps ? stat("outstanding", n("outstanding"), "in progress", "warn") + stat("complete", n("complete"), "complete", "good") + stat("issues", n("issues"), "No / issue", "bad") : "") +
-        (hasWarn ? stat("expired", n("expired"), "expired", "bad") + stat("soon", n("soon"), "expiring in 30 days", "warn") : "") +
-        (C.columnsOf(s).some(function (c) { return c.due; }) ? stat("insp", n("insp"), "inspections due", "bad") : "") +
-        (C.emailPlan(s).enabled && C.emailPlan(s).send.length ? stat("chase", n("chase"), "due a chaser", "warn") : "") +
-        stat("dupes", dups, "possible duplicates", "warn") + "</div></div>";
+        // The same tiles in the same places on every card; ones that don't apply to a section show a dash.
+        '<div class="hstats">' + [
+          [hasSteps, "outstanding", "in progress", "warn"], [hasSteps, "complete", "complete", "good"], [hasSteps, "issues", "No / issue", "bad"],
+          [hasSteps && C.emailPlan(s).enabled && C.emailPlan(s).send.length > 0, "chase", "due a chaser", "warn"],
+          [hasWarn, "expired", "expired", "bad"], [hasWarn, "soon", "expiring in 30 days", "warn"],
+          [C.columnsOf(s).some(function (c) { return c.due; }), "insp", "inspections due", "bad"], [true, "dupes", "possible duplicates", "warn"]
+        ].map(function (t) {
+          if (!t[0]) return '<span class="hstat na" title="Not tracked in ' + esc(s.name) + '"><b>–</b>' + t[2] + "</span>";
+          return stat(t[1], t[1] === "dupes" ? dups : n(t[1]), t[2], t[3]);
+        }).join("") + "</div></div>";
     }).join("") || '<p class="hint">No sections yet.</p>';
     chaseData = sections.map(function (s) { return { sec: s, records: all.records, rules: all.rules }; });
     if (!tplLoaded) await loadTemplates();
@@ -3467,6 +3490,21 @@
   }
 
   window.__app = { render: function () { render(); }, state: function () { return { cur: cur, records: records, rules: rules, prefs: prefs, F: F }; } };
+  // ---- New version check: when a newer version has been published, load it (only when nothing is open/being typed).
+  var BUILD = (document.querySelector('meta[name="gw-build"]') || {}).content || "";
+  async function checkForUpdate() {
+    try {
+      var t = await (await fetch("index.html?check=" + Date.now(), { cache: "no-store" })).text();
+      var m = t.match(/name="gw-build" content="([^"]+)"/);
+      if (!m || !BUILD || m[1] === BUILD) return;
+      var busy = document.querySelector(".modal-back, .pop") || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+      if (busy) { if (!$("updBar")) { var d = document.createElement("div"); d.id = "updBar"; d.style.cursor = "pointer"; d.textContent = "A new version of the trackers is ready - click here to load it."; d.onclick = function () { location.reload(); }; document.body.appendChild(d); } return; }
+      location.reload();
+    } catch (e) { /* offline - try later */ }
+  }
+  setInterval(checkForUpdate, 5 * 60 * 1000);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) checkForUpdate(); });
+
   // ---- "Sync to GWt" bookmark: 10ninety hands its data to this tab. Kept for this tab only until you've reviewed it.
   var SYNC_ORIGIN = /^https:\/\/[a-z0-9-]+\.10ninety\.co\.uk$/i;
   window.addEventListener("message", function (e) {

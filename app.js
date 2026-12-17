@@ -2686,7 +2686,7 @@
     }
     if (chaseTab) { rows = rows.filter(function (g) { return g.sec.id === chaseTab; }); newRows = newRows.filter(function (g) { return g.sec.id === chaseTab; }); }
     var totalDue = rows.length;
-    var shownRows = chaseShowAll ? rows : rows.slice(0, CHASE_FEW);
+    var shownRows = rows;
     window.__chaseRows = shownRows.concat(newRows);
     function line(g, idx) {
       var sec = g.sec, n = g.items.length;
@@ -2705,16 +2705,27 @@
         '<button class="btn small primary" data-mail="' + idx + '">✉ Email</button></td></tr>';
     }
     var html = shownRows.length ? shownRows.map(line).join("") : '<tr><td class="hint" colspan="5">Nobody needs chasing today 🎉</td></tr>';
-    if (totalDue > CHASE_FEW) html += '<tr><td colspan="5"><button class="btn small" id="chAllTog">' + (chaseShowAll ? "▴ Show fewer" : "▾ Show all " + totalDue) + "</button></td></tr>";
-    if (newRows.length) {
-      html += '<tr><td colspan="5"><button class="btn small" id="chNewTog">' + (chaseShowNew ? "▾" : "▸") + " Not emailed yet (" + newRows.length + ")</button></td></tr>";
-      if (chaseShowNew) html += newRows.slice(0, chaseNewMax).map(function (g, i) { return line(g, shownRows.length + i); }).join("") +
-        (newRows.length > chaseNewMax ? '<tr><td colspan="5"><button class="btn small" id="chMore">Show more</button></td></tr>' : "");
-    }
+    if (newRows.length) html += '<tr class="subhead"><td colspan="5">Not emailed yet (' + newRows.length + ")</td></tr>" + newRows.map(function (g, i) { return line(g, shownRows.length + i); }).join("");
     host.innerHTML = "<thead><tr><th></th><th>Who</th><th>So far</th><th>Next</th><th></th></tr></thead><tbody>" + html + "</tbody>";
     var lead = $("hChaseN"); if (lead) lead.textContent = "";
   }
   var chaseShowNew = false, chaseNewMax = 25, chaseShowAll = false, chaseTab = "", CHASE_FEW = 5;
+  // Scroll boxes (Who to chase, Recent changes): drag the bottom-right corner to make them taller or shorter; the size is remembered.
+  function initScrollBoxes(root) {
+    (root || document).querySelectorAll(".scrollbox[data-box]").forEach(function (b) {
+      if (b.__sized) return; b.__sized = true;
+      var key = "gw:box:" + b.getAttribute("data-box");
+      try { var h = +localStorage.getItem(key); if (h > 80) { b.style.maxHeight = "none"; b.style.height = h + "px"; } } catch (e) { /* ignore */ }
+      b.addEventListener("pointerdown", function (e) {   // grabbing the resize corner: let it grow past the default limit
+        var r = b.getBoundingClientRect();
+        if (e.clientX > r.right - 20 && e.clientY > r.bottom - 20) { b.style.height = r.height + "px"; b.style.maxHeight = "none"; }
+      });
+      if (window.ResizeObserver) new ResizeObserver(function () {
+        if (!b.style.height) return;
+        try { localStorage.setItem(key, String(Math.round(b.getBoundingClientRect().height))); } catch (e) { /* ignore */ }
+      }).observe(b);
+    });
+  }
   document.addEventListener("click", function (e) {
     var t = e.target.closest("#hChaseTabs [data-ctab]");
     if (!t) return;
@@ -2927,14 +2938,15 @@
     var hello = pickGreeting(prevSeen);
     page.innerHTML = '<div class="page"><h1>' + esc(hello) + '</h1><p class="sub" id="hStatus">&nbsp;</p><div class="hgrid" id="hCards" style="--n:' + Math.max(1, Math.min(sections.length, 4)) + ';--n2:' + Math.max(1, Math.min(Math.ceil(sections.length / 2), 2)) + '"><p class="hint">Loading…</p></div>' +
       '<h2>Who to chase <span class="hint" id="hChaseN"></span></h2><p class="note" style="margin-top:-6px">Emailed a while ago with no reply yet. ✉ Email opens the right template, addressed and filled in - one email per landlord covers all their properties.</p>' +
-      '<div class="tpltabs audtabs" id="hChaseTabs"></div><div class="panel"><table class="plain" id="hChase"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
+      '<div class="tpltabs audtabs" id="hChaseTabs"></div><div class="panel scrollbox" data-box="chase"><table class="plain" id="hChase"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
       '<h2>10ninety exports <a class="btn small" href="#sync10" data-nav style="margin-left:8px;vertical-align:middle">⇅ Sync from 10ninety</a></h2>' +
       (syncWaiting() ? '<div class="syncwait">A sync from ' + esc(nowStampFrom(syncData().at)) + " has " + syncWaiting() + " section" + (syncWaiting() > 1 ? "s" : "") + ' still to review. <a class="btn small primary" href="#sync10" data-nav>Continue reviewing</a></div>' : "") + ' <p class="note" style="margin-top:-6px">When each section last had a fresh export imported, and when the next one is due.' + (me.is_admin ? " Change how often in the How often column." : "") + '</p>' +
       '<div class="panel"><table class="plain" id="hImports"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
-      '<h2>Recent changes</h2><div class="tpltabs audtabs" id="hRecTabs"></div><div class="panel"><table class="plain" id="hRecent"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div></div>';
+      '<h2>Recent changes</h2><div class="tpltabs audtabs" id="hRecTabs"></div><div class="panel scrollbox" data-box="recent"><table class="plain" id="hRecent"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div></div>';
     var all;
     try { all = await loadAll(); } catch (e) { fail(e); return; }
     if (view !== "home") return;
+    initScrollBoxes(page);
     var info = [], aiBySec = {};
     await Promise.all(sections.map(function (s) { return loadAiPairs(s).then(function (p) { aiBySec[s.id] = p; }); }));
     if (view !== "home") return;
@@ -2977,7 +2989,7 @@
     function drawRecent() {
       var list = h.data.filter(function (x) { return auditTabMatch(x, recTab); });
       $("hRecTabs").innerHTML = auditTabsHTML(h.data, recTab);
-      $("hRecent").innerHTML = "<thead><tr><th>When</th><th>Who</th><th>Section</th><th>What</th></tr></thead><tbody>" + (list.length ? auditRowsHTML(list, recIdx, null, 12).replace(/ <span class="hint">click to see each one<\/span>/g, "") :
+      $("hRecent").innerHTML = "<thead><tr><th>When</th><th>Who</th><th>Section</th><th>What</th></tr></thead><tbody>" + (list.length ? auditRowsHTML(list, recIdx, null, 80).replace(/ <span class="hint">click to see each one<\/span>/g, "") :
         '<tr><td colspan="4" class="hint">Nothing recent here.</td></tr>') + "</tbody>";
     }
     $("hRecTabs").addEventListener("click", function (e) {

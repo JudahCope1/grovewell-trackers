@@ -50,6 +50,14 @@
   function authView(mode, msg, isErr) {
     $("auth").classList.remove("hidden");
     $("app").classList.add("hidden");
+    // Show the sections as they were last seen (so new ones appear); the built-in list is the fallback.
+    try {
+      var known = JSON.parse(localStorage.getItem("gw:sections") || "null");
+      if (known && known.length) $("authSubs").innerHTML = known.map(function (k) {
+        return "<span>" + (k.icon ? '<img src="assets/' + esc(k.icon.replace(/\.png$/, "-128.png")) + '" alt="" onerror="this.src=\'assets/' + esc(k.icon) + '\'">' :
+          '<span class="tile" style="width:20px;height:20px;font-size:8px;border-width:1px;border-color:' + esc(k.color) + ";color:" + esc(k.color) + '">' + esc(k.code || k.name.slice(0, 2)) + "</span>") + esc(k.name) + "</span>";
+      }).join("");
+    } catch (e) { /* keep the built-in list */ }
     $("loginForm").classList.toggle("hidden", mode !== "login");
     $("setPassForm").classList.toggle("hidden", mode !== "setpass");
     $("authSub").textContent = mode === "setpass" ? "Choose a password for your account." :
@@ -219,7 +227,25 @@
     if (s.icon) return '<span class="tile' + (big ? " big" : "") + '" style="border:0;background:none"><img src="assets/' + esc(s.icon) + '" alt=""></span>';
     return '<span class="tile' + (big ? " big" : "") + '" style="border-color:' + esc(s.color) + ';color:' + esc(s.color) + '">' + esc(s.short_code || s.name.slice(0, 3)) + "</span>";
   }
+  // Subtle section colour-coding outside the section pages: a small icon + name tag,
+  // and a thin stripe in the section's colour.
+  function secTag(s) {
+    if (!s) return "";
+    return '<span class="stag" style="--sc:' + esc(s.color || "#8a94a6") + '">' + tileHTML(s) + "<span>" + esc(s.name) + "</span></span>";
+  }
+  function scStyle(s) { return s && s.color ? ' style="--sc:' + esc(s.color) + '"' : ""; }
+  function secModal(m, s) {
+    if (!m || !s) return m;
+    var box = m.querySelector(".modal"); box.classList.add("sc"); box.style.setProperty("--sc", s.color || "#8a94a6");
+    var h = box.querySelector("header h3");
+    if (h && !h.querySelector(".tile")) h.insertAdjacentHTML("afterbegin", tileHTML(s));
+    return m;
+  }
+  function rememberSections() {
+    try { localStorage.setItem("gw:sections", JSON.stringify(sections.map(function (s) { return { name: s.name, icon: s.icon || "", color: s.color || "", code: s.short_code || "" }; }))); } catch (e) { /* storage off */ }
+  }
   function renderSidebar() {
+    rememberSections();
     $("sectList").innerHTML = sections.map(function (s) {
       var st = importStatus(s);
       var dot = st.tracked && (st.overdue || st.today) ? '<span class="duedot" title="Due a fresh 10ninety export">' + "</span>" : "";
@@ -445,7 +471,7 @@
   window.addEventListener("resize", function () { clearTimeout(fitTimer); fitTimer = setTimeout(function () { if (view === "section" && cur) render(); }, 200); });
   function computeFit(shown) {
     fitW = {};
-    var wrap = $("gridwrap"), avail = (wrap && wrap.clientWidth ? wrap.clientWidth : window.innerWidth - 240) - MENU_W - 4;
+    var wrap = $("gridwrap"), avail = (wrap && wrap.clientWidth ? wrap.clientWidth : window.innerWidth - 240) - MENU_W - 6 - shown.length;   // 1px border per column
     var free = shown.filter(function (c) { return !prefs.widths[c.id]; });
     if (!free.length) return;
     var fixed = shown.reduce(function (s, c) { return s + (prefs.widths[c.id] || 0); }, 0), space = avail - fixed;
@@ -465,7 +491,7 @@
       free.forEach(function (c) { fitW[c.id] = Math.floor(baseW(c) - (baseW(c) - minW(c)) * (isTxt(c) ? kt : ks)); });
     } else {
       // Still too wide: shrink everything in proportion (dates get shorter, text gets "…") so it fits the window.
-      var hard = function (c) { return c.multi ? 64 : c.kind === "step" ? 44 : c.kind === "date" ? 64 : 60; };
+      var hard = function (c) { return c.multi ? 40 : c.kind === "step" ? 30 : c.kind === "key" ? 56 : 36; };
       var k2 = Math.max(0, space) / mins;
       free.forEach(function (c) { fitW[c.id] = Math.max(hard(c), Math.floor(minW(c) * k2)); });
     }
@@ -1327,6 +1353,7 @@
     back.querySelector(".x").onclick = function () { back.remove(); };
     back.addEventListener("mousedown", function (e) { if (e.target === back) back.remove(); });
     back.q = function (s) { return back.querySelector(s); };
+    if (view === "section" && cur) secModal(back, cur);
     return back;
   }
   function confirmBox(title, html, okLabel, onOk) {
@@ -2412,6 +2439,7 @@
       modeBtn("eml", "Download for classic Outlook", "Downloads a ready-to-send email that classic Outlook opens with all the formatting") +
       modeBtn("web", "Outlook on the web", "Opens a new email in Outlook in the browser, already addressed and written") +
       modeBtn("mailto", "Open in my email", "Opens a new email in your email program (e.g. new Outlook) already addressed and written"), true);
+    secModal(m, sec);
     var body = richEditor(m.q("#mlBody"), "", fieldNames(sec));
     function chosen() { return recs.filter(function (r) { return include[r.id]; }); }
     function fill() {
@@ -2620,9 +2648,9 @@
         '<p class="hint" style="margin-top:-6px">Write each email once - names, properties, expiry dates and your signature fill themselves in. Use ✉ Email on a row, on a landlord heading, or in “Who to chase” on Home.</p>' +
         '<div class="tpltabs">' + sections.map(function (s2) {
           var n = templates.filter(function (t) { return t.section_id === s2.id && tplValid(t); }).length;
-          return '<button class="tpltab' + (s2.id === tabSec ? " on" : "") + '" data-tab="' + esc(s2.id) + '">' + tileHTML(s2) + "<span>" + esc(s2.name) + '</span><span class="tcount">' + n + "</span></button>";
+          return '<button class="tpltab' + (s2.id === tabSec ? " on" : "") + '"' + scStyle(s2) + ' data-tab="' + esc(s2.id) + '">' + tileHTML(s2) + "<span>" + esc(s2.name) + '</span><span class="tcount">' + n + "</span></button>";
         }).join("") + (templates.some(function (t) { return !t.section_id; }) ? '<button class="tpltab' + (tabSec === "" ? " on" : "") + '" data-tab="">Any section</button>' : "") + "</div>" +
-        '<div class="tplwrap"><div class="tpllist panel">' +
+        '<div class="tplwrap"' + scStyle(tsec) + '><div class="tpllist panel">' +
         '<button class="btn" id="tpSig" style="width:100%;margin-bottom:8px">✍ My signature' + (me.signature ? "" : " (not set yet)") + "</button>" +
         '<button class="btn primary" id="tpNew" style="width:100%;margin-bottom:10px">+ New ' + esc(tsec ? tsec.name : "") + " template</button>" +
         (used.length ? used.map(item).join("") : '<p class="hint">No templates for this section yet.</p>') +
@@ -2709,7 +2737,7 @@
         sections.map(function (s) {
           var plan = C.emailPlan(s), cols = C.columnsOf(s), steps = cols.filter(function (c) { return c.kind === "step"; });
           var dis = me.is_admin ? "" : " disabled";
-          return '<tr data-cs="' + esc(s.id) + '"><td style="white-space:nowrap">' + tileHTML(s) + " " + esc(s.name) + "</td>" +
+          return '<tr class="scrow"' + scStyle(s) + ' data-cs="' + esc(s.id) + '"><td style="white-space:nowrap">' + secTag(s) + "</td>" +
             '<td><input type="number" min="1" max="90" data-k="every" value="' + plan.every + '" style="width:64px"' + dis + "> days</td>" +
             '<td><select data-k="to"' + dis + '><option value="">(none - no emails)</option>' + cols.filter(function (c) { return c.kind !== "step"; }).map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === plan.to ? " selected" : "") + ">" + esc(c.label) + "</option>"; }).join("") + "</select></td>" +
             "<td>" + steps.map(function (c) { return '<label class="chk" style="display:inline-flex;margin-right:10px"><input type="checkbox" data-send="' + esc(c.id) + '"' + (plan.send.indexOf(c.id) >= 0 ? " checked" : "") + dis + "> " + esc(c.label) + "</label>"; }).join("") + "</td>" +
@@ -2961,7 +2989,7 @@
   }
   function auditRow(x, recIdx) {
     var sec = sectById(x.section_id);
-    return "<tr><td style=\"white-space:nowrap\">" + esc(nowStampFrom(x.changed_at)) + "</td><td>" + esc(x.changed_by || "system") + "</td><td>" + esc(sec ? sec.name : x.kind === "staff" ? "Settings" : x.kind === "auth" ? "Sign-in" : "") + "</td><td>" + auditWhat(x, recIdx) + "</td></tr>";
+    return "<tr" + (sec ? ' class="scrow"' + scStyle(sec) : "") + "><td style=\"white-space:nowrap\">" + esc(nowStampFrom(x.changed_at)) + "</td><td>" + esc(x.changed_by || "system") + "</td><td>" + (sec ? secTag(sec) : esc(x.kind === "staff" ? "Settings" : x.kind === "auth" ? "Sign-in" : "")) + "</td><td>" + auditWhat(x, recIdx) + "</td></tr>";
   }
   // Bulk actions (one person changing many rows the same way within a minute, or an import)
   // are shown as one line that can be opened to see each row.
@@ -3002,11 +3030,11 @@
       if (g.rows.length < 3) return g.rows.map(function (x) { return auditRow(x, recIdx); }).join("");
       var x = g.rows[0], sec = sectById(x.section_id), isOpen = open && open[x.id];
       var first = g.rows[g.rows.length - 1];
-      return '<tr class="agrp" data-ag="' + x.id + '"><td style="white-space:nowrap">' + esc(nowStampFrom(x.changed_at)) +
+      return '<tr class="agrp' + (sec ? " scrow" : "") + '"' + scStyle(sec) + ' data-ag="' + x.id + '"><td style="white-space:nowrap">' + esc(nowStampFrom(x.changed_at)) +
         (nowStampFrom(first.changed_at) !== nowStampFrom(x.changed_at) ? '<div class="hint">from ' + esc(nowStampFrom(first.changed_at).slice(-5)) + "</div>" : "") +
-        "</td><td>" + esc(x.changed_by || "system") + "</td><td>" + esc(sec ? sec.name : "") + '</td><td><span class="caret">' + (isOpen ? "▾" : "▸") + "</span> " +
+        "</td><td>" + esc(x.changed_by || "system") + "</td><td>" + secTag(sec) + '</td><td><span class="caret">' + (isOpen ? "▾" : "▸") + "</span> " +
         auditGroupSummary(g) + ' <span class="hint">' + (isOpen ? "click to close" : "click to see each one") + "</span></td></tr>" +
-        (isOpen ? g.rows.map(function (y) { return auditRow(y, recIdx).replace("<tr>", '<tr class="achild">'); }).join("") : "");
+        (isOpen ? g.rows.map(function (y) { return auditRow(y, recIdx).replace(/^<tr( class="scrow")?/, function (m0, c) { return '<tr class="achild' + (c ? " scrow" : "") + '"'; }); }).join("") : "");
     }).join("");
   }
   async function showAudit() {
@@ -3140,8 +3168,8 @@
       var r = await sb.from("records").select("section_id");
       if (!r.error) r.data.forEach(function (x) { counts[x.section_id] = (counts[x.section_id] || 0) + 1; });
       $("scBody").innerHTML = sections.map(function (s, i) {
-        return '<tr data-s="' + esc(s.id) + '"><td style="white-space:nowrap"><button class="btn small" data-f="up"' + (i ? "" : " disabled") + '>↑</button> <button class="btn small" data-f="down"' + (i < sections.length - 1 ? "" : " disabled") + ">↓</button></td>" +
-          '<td><span style="display:inline-flex;gap:8px;align-items:center">' + tileHTML(s) + esc(s.name) + "</span></td><td>" + (counts[s.id] || 0) + '</td><td style="white-space:nowrap"><button class="btn small" data-f="edit">Columns and settings</button> <button class="btn small danger" data-f="del">Delete…</button></td></tr>';
+        return '<tr class="scrow"' + scStyle(s) + ' data-s="' + esc(s.id) + '"><td style="white-space:nowrap"><button class="btn small" data-f="up"' + (i ? "" : " disabled") + '>↑</button> <button class="btn small" data-f="down"' + (i < sections.length - 1 ? "" : " disabled") + ">↓</button></td>" +
+          '<td>' + secTag(s) + "</td><td>" + (counts[s.id] || 0) + '</td><td style="white-space:nowrap"><button class="btn small" data-f="edit">Columns and settings</button> <button class="btn small danger" data-f="del">Delete…</button></td></tr>';
       }).join("");
     }
     $("scBody").addEventListener("click", async function (e) {

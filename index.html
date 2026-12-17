@@ -308,6 +308,20 @@ tr.grp .fold.mail:hover{background:#d4e3fd}
   .startbar select{margin:0 6px}
   mark.hl{background:#ffe066;color:inherit;border-radius:2px;padding:0 1px}
   #matchIn{color:#5b6472;margin-left:10px}
+
+/* ---------- subtle section colour-coding (audit, templates, settings, pop-ups) ---------- */
+.stag{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;padding:1px 8px 1px 2px;border-radius:7px;background:color-mix(in srgb,var(--sc) 9%,#fff)}
+.stag .tile{width:20px;height:20px;font-size:9px}
+.stag .tile img{width:20px;height:20px}
+tr.scrow>td:first-child{box-shadow:inset 3px 0 0 var(--sc)}
+.tpltab{border-bottom:3px solid transparent}
+.tpltab.on{border-bottom-color:var(--sc);background:color-mix(in srgb,var(--sc) 8%,#fff)}
+.tplwrap .panel{border-top:3px solid var(--sc,var(--line))}
+.tplwrap .tplitem.on{box-shadow:inset 3px 0 0 var(--sc)}
+.modal.sc{border-top:4px solid var(--sc)}
+.modal.sc header h3{display:flex;align-items:center;gap:8px}
+.modal.sc header h3 .tile{width:24px;height:24px;font-size:10px}
+.modal.sc header h3 .tile img{width:24px;height:24px}
 </style>
 </head>
 <body>
@@ -317,10 +331,11 @@ tr.grp .fold.mail:hover{background:#d4e3fd}
     <div class="suite">
       <img class="main" src="assets/gwt-128.png" alt="GWt">
       <div><h1 id="authTitle">Grovewell Trackers</h1>
-        <div class="subs">
+        <div class="subs" id="authSubs">
           <span><img src="assets/rtr-128.png" alt="">Right to Rent</span>
           <span><img src="assets/lli-128.png" alt="">Landlord Insurance</span>
           <span><img src="assets/si-128.png" alt="">Supplier Insurance</span>
+          <span><img src="assets/lic-128.png" alt="">Licensing</span>
         </div></div>
     </div>
     <p id="authSub">Sign in with your work email.</p>

@@ -301,6 +301,7 @@
         else if (q.k) { F.special = q.k; render(); renderChip(); }
       } else if ("audit" in q) await showAudit();
       else if ("templates" in q) await showTemplates();
+      else if ("sync10" in q) await showSync10();
       else if ("settings" in q && me.is_admin) await showSettings();
       else await showHome();
     } finally { routing = false; }
@@ -2051,6 +2052,10 @@
     refreshImportStatus();
     if (stats.renewed) msg += ", " + stats.renewed + " restarted for renewal";
     toast("Import done: " + msg + (stats["new"] ? ". Showing just the new ones; choose All imports to see everyone." : "."));
+    if (window.__syncKind && /^10ninety|Insurance|HMO|Tenants|Suppliers/.test(fileName)) {
+      syncDone[window.__syncKind] = msg; window.__syncKind = null;
+      setTimeout(function () { setUrl("#sync10"); route("#sync10"); }, 1500);
+    }
   }
 
   // ---------- one-off: the desktop tracker's JSON file
@@ -2904,7 +2909,7 @@
     page.innerHTML = '<div class="page"><h1>' + esc(hello) + '</h1><p class="sub" id="hStatus">&nbsp;</p><div class="hgrid" id="hCards" style="--n:' + Math.max(1, Math.min(sections.length, 4)) + ';--n2:' + Math.max(1, Math.min(Math.ceil(sections.length / 2), 2)) + '"><p class="hint">Loading…</p></div>' +
       '<h2>Who to chase <span class="hint" id="hChaseN"></span></h2><p class="note" style="margin-top:-6px">Emailed a while ago with no reply yet. ✉ Email opens the right template, addressed and filled in - one email per landlord covers all their properties.</p>' +
       '<div class="panel"><table class="plain" id="hChase"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
-      '<h2>10ninety exports</h2><p class="note" style="margin-top:-6px">When each section last had a fresh export imported, and when the next one is due.' + (me.is_admin ? " Change how often in the How often column." : "") + '</p>' +
+      '<h2>10ninety exports <a class="btn small" href="#sync10" data-nav style="margin-left:8px;vertical-align:middle">⇅ Sync from 10ninety</a></h2><p class="note" style="margin-top:-6px">When each section last had a fresh export imported, and when the next one is due.' + (me.is_admin ? " Change how often in the How often column." : "") + '</p>' +
       '<div class="panel"><table class="plain" id="hImports"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
       '<h2>Recent changes</h2><div class="tpltabs audtabs" id="hRecTabs"></div><div class="panel"><table class="plain" id="hRecent"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div></div>';
     var all;
@@ -3159,6 +3164,105 @@
         (isOpen ? g.rows.map(function (y) { return auditRow(y, recIdx).replace(/^<tr( class="scrow")?/, function (m0, c) { return '<tr class="achild' + (c ? " scrow" : "") + '"'; }); }).join("") : "");
     }).join("");
   }
+  // ================================================================= Sync from 10ninety
+  var BOOKMARK_JS = "javascript:(function(){var s=document.createElement('script');s.src='https://judahcope1.github.io/grovewell-trackers/sync10.js?'+Date.now();document.body.appendChild(s);})()";
+  var syncDone = {};
+  function syncData() {
+    try { var t = sessionStorage.getItem("gw:sync10"); if (t) return JSON.parse(t); } catch (e) { /* ignore */ }
+    return window.__sync10 || null;
+  }
+  function syncSection(kind) {
+    return sections.filter(function (s) {
+      if (kind === "rtr") return s.import_preset === "rtr_10ninety";
+      if (kind === "lic") return /licen/i.test(s.name);
+      if (kind === "ins") return s.import_preset === "ins_10ninety" && !/licen/i.test(s.name);
+      if (kind === "sup") return /supplier/i.test(s.name);
+      return false;
+    })[0] || null;
+  }
+  function bookmarkHTML() {
+    return '<div class="syncbm"><a class="btn primary" href="' + esc(BOOKMARK_JS) + '" onclick="event.preventDefault();" title="Drag me to your bookmarks bar">⇅ Sync to GWt</a>' +
+      '<span class="hint">One-off setup: drag this button onto your bookmarks bar (press Ctrl+Shift+B if the bar is hidden). Then, whenever you want to sync, open 10ninety and click the bookmark.</span></div>';
+  }
+  async function showSync10() {
+    showView("sync10");
+    var page = $("page"), data = syncData();
+    if (!data) {
+      page.innerHTML = '<div class="page"><h1>Sync from 10ninety</h1><p class="sub">Brings what you\'ve entered on 10ninety into the trackers, so you don\'t type it twice. Nothing is changed until you\'ve seen it and clicked Import.</p>' + bookmarkHTML() + "</div>";
+      return;
+    }
+    var all = await loadAll(); if (view !== "sync10") return;
+    var when = nowStampFrom(data.at);
+    var labels = { rtr: "Right to Rent alert (Fully managed)", ins: "Insurance alert (Fully managed)", lic: "HMO licence alert (Fully managed)", sup: "Supplier insurance alert" };
+    var rowsHTML = data.files.map(function (f) {
+      var sec = syncSection(f.kind);
+      if (!sec) return "";
+      var d = syncDone[f.kind];
+      return '<tr class="scrow"' + scStyle(sec) + "><td>" + secTag(sec) + "</td><td>" + esc(labels[f.kind]) + '<div class="hint">' + f.rows + " row" + (f.rows === 1 ? "" : "s") + (f.all !== f.rows ? " (of " + f.all + " on 10ninety)" : "") + "</div></td><td>" +
+        (d ? '<span class="pill same">Done</span> <span class="hint">' + esc(d) + "</span>" : !f.rows ? '<span class="hint">Nothing on this alert</span>' : '<button class="btn primary small" data-sync="' + esc(f.kind) + '">Review and import</button>') + "</td></tr>";
+    }).join("");
+    // Right to Rent: tenants in the tracker who are no longer on 10ninety's "without Right to Rent" list.
+    var rtrSec = syncSection("rtr"), dropped = [];
+    if (rtrSec) {
+      var onAlert = {}; (data.rtrNames || []).forEach(function (x) { onAlert[C.norm(x).replace(/[^a-z0-9|]/g, "")] = true; });
+      var keyOf = function (name, prop) { return (C.norm(name) + "|" + C.norm(prop)).replace(/[^a-z0-9|]/g, ""); };
+      var ten = (data.tenants || []).map(function (t) { return { n: C.norm(t.name).replace(/[^a-z0-9]/g, ""), a: C.norm(t.address).replace(/[^a-z0-9]/g, "") }; });
+      var rl = all.rules.filter(function (r) { return r.section_id === rtrSec.id; });
+      all.records.filter(function (r) { return r.section_id === rtrSec.id && !C.isIgnored(r, rl) && !(rtrSec.confirmed_col && C.stepOn(r, rtrSec.confirmed_col)); }).forEach(function (r) {
+        var f = r.fields || {};
+        if (onAlert[keyOf(f.name, f.property)]) return;
+        var nm = C.norm(f.name).replace(/^(mr|mrs|ms|miss|dr|mx)\s+/, "").replace(/[^a-z0-9]/g, "");
+        var pc = (String(f.property || "").match(/([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})\s*$/i) || [])[1];
+        pc = pc ? pc.toLowerCase().replace(/\s/g, "") : "";
+        var live = nm && ten.some(function (t) { return t.n.indexOf(nm) >= 0 && (!pc || t.a.slice(-pc.length) === pc); });
+        dropped.push({ r: r, live: live });
+      });
+    }
+    var dropHTML = rtrSec && dropped.length ? '<h2>Right to Rent: no longer on 10ninety\'s list</h2><p class="note" style="margin-top:-6px">These tenants were on the "without Right to Rent" list and aren\'t any more. If they still have an active tenancy, their Right to Rent has been added on 10ninety. Untick any you\'re not sure about.</p>' +
+      '<div class="panel"><table class="plain"><thead><tr><th style="width:34px"></th><th>Tenant</th><th>Property</th><th>What it looks like</th></tr></thead><tbody>' +
+      dropped.map(function (x, i) {
+        return '<tr><td><input type="checkbox" data-drop="' + i + '"' + (x.live ? " checked" : "") + "></td><td><b>" + esc(x.r.fields.name || "") + "</b></td><td>" + esc(x.r.fields.property || "") + "</td><td>" +
+          (x.live ? '<span class="pill update">Right to Rent added</span> <span class="hint">tick “' + esc((colByIdIn(rtrSec, rtrSec.confirmed_col) || {}).label || "Confirmed") + "”</span>" :
+            '<span class="pill review">No active tenancy found</span> <span class="hint">moved out? Tick to move them to Ignored</span>') + "</td></tr>";
+      }).join("") + '</tbody></table></div><div style="margin-top:10px;display:flex;gap:10px;align-items:center"><button class="btn primary" id="dropGo">Apply ticked</button><span class="hint" id="dropMsg"></span></div>' : "";
+    page.innerHTML = '<div class="page"><h1>Sync from 10ninety</h1><p class="sub">Read from 10ninety at ' + esc(when) + ". Each section opens the usual import preview: you see every change before anything is saved, and your own ticks, dates and notes are never overwritten.</p>" +
+      '<div class="panel"><table class="plain"><tbody>' + rowsHTML + "</tbody></table></div>" + dropHTML +
+      '<h2>Sync again later</h2>' + bookmarkHTML() + "</div>";
+    page.querySelectorAll("[data-sync]").forEach(function (b) {
+      b.onclick = async function () {
+        var kind = b.getAttribute("data-sync"), f = data.files.filter(function (x) { return x.kind === kind; })[0], sec = syncSection(kind);
+        window.__syncKind = kind;
+        await openSection(sec.id);
+        $("importBtn").click();
+        var inp = document.querySelector("#impFile");
+        var dt = new DataTransfer(); dt.items.add(new File([f.html], f.name, { type: "application/vnd.ms-excel" })); inp.files = dt.files;
+        inp.dispatchEvent(new Event("change", { bubbles: true }));
+      };
+    });
+    var go = $("dropGo");
+    if (go) go.onclick = async function () {
+      go.disabled = true;
+      var today = C.todayISO(), nowIso = new Date().toISOString(), n1 = 0, n2 = 0;
+      var tasks = [];
+      page.querySelectorAll("[data-drop]").forEach(function (cb) {
+        if (!cb.checked) return;
+        var x = dropped[+cb.getAttribute("data-drop")], r = x.r;
+        var meta = Object.assign({}, r.meta, { sync10: { on: nowIso, by: me.email, outcome: x.live ? "Right to Rent added on 10ninety" : "No active tenancy on 10ninety" } });
+        if (x.live && rtrSec.confirmed_col) {
+          var steps = Object.assign({}, r.steps); steps[rtrSec.confirmed_col] = { v: true, d: today };
+          tasks.push(function () { return sb.from("records").update({ steps: steps, meta: meta }).eq("id", r.id).then(function (q) { if (q.error) throw q.error; n1++; }); });
+        } else {
+          tasks.push(function () { return sb.from("records").update({ ignored: true, meta: meta }).eq("id", r.id).then(function (q) { if (q.error) throw q.error; n2++; }); });
+        }
+      });
+      var errs = await pool(tasks, 6);
+      if (errs.length) fail(errs[0]);
+      $("dropMsg").textContent = n1 + " confirmed" + (n2 ? ", " + n2 + " moved to Ignored" : "") + ". It's in the audit trail.";
+      toast("Right to Rent updated from 10ninety");
+    };
+  }
+  function colByIdIn(sec, id) { return C.columnsOf(sec).filter(function (c) { return c.id === id; })[0]; }
+
   async function showAudit() {
     showView("audit");
     var page = $("page");
@@ -3363,5 +3467,14 @@
   }
 
   window.__app = { render: function () { render(); }, state: function () { return { cur: cur, records: records, rules: rules, prefs: prefs, F: F }; } };
+  // ---- "Sync to GWt" bookmark: 10ninety hands its data to this tab. Kept for this tab only until you've reviewed it.
+  var SYNC_ORIGIN = /^https:\/\/[a-z0-9-]+\.10ninety\.co\.uk$/i;
+  window.addEventListener("message", function (e) {
+    if (!SYNC_ORIGIN.test(e.origin) || !e.data || e.data.type !== "gw10-data") return;
+    try { sessionStorage.setItem("gw:sync10", JSON.stringify(e.data)); } catch (x) { window.__sync10 = e.data; }
+    try { e.source.postMessage("gw10-got", e.origin); } catch (x) { /* tab closed */ }
+    if (me && !$("app").classList.contains("hidden")) { setUrl("#sync10"); route("#sync10"); }
+  });
+  if (/sync10/.test(location.hash) && window.opener) { try { window.opener.postMessage("gw10-ready", "*"); } catch (e) { /* ignore */ } }
   boot().catch(function (e) { console.error(e); authView("login", friendlyError(e), true); });
 })();

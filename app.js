@@ -2053,7 +2053,7 @@
     if (stats.renewed) msg += ", " + stats.renewed + " restarted for renewal";
     toast("Import done: " + msg + (stats["new"] ? ". Showing just the new ones; choose All imports to see everyone." : "."));
     if (window.__syncKind && /^10ninety|Insurance|HMO|Tenants|Suppliers/.test(fileName)) {
-      syncDone[window.__syncKind] = msg; window.__syncKind = null;
+      markSyncDone(window.__syncKind, msg); window.__syncKind = null;
       setTimeout(function () { setUrl("#sync10"); route("#sync10"); }, 1500);
     }
   }
@@ -2928,7 +2928,8 @@
     page.innerHTML = '<div class="page"><h1>' + esc(hello) + '</h1><p class="sub" id="hStatus">&nbsp;</p><div class="hgrid" id="hCards" style="--n:' + Math.max(1, Math.min(sections.length, 4)) + ';--n2:' + Math.max(1, Math.min(Math.ceil(sections.length / 2), 2)) + '"><p class="hint">Loading…</p></div>' +
       '<h2>Who to chase <span class="hint" id="hChaseN"></span></h2><p class="note" style="margin-top:-6px">Emailed a while ago with no reply yet. ✉ Email opens the right template, addressed and filled in - one email per landlord covers all their properties.</p>' +
       '<div class="tpltabs audtabs" id="hChaseTabs"></div><div class="panel"><table class="plain" id="hChase"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
-      '<h2>10ninety exports <a class="btn small" href="#sync10" data-nav style="margin-left:8px;vertical-align:middle">⇅ Sync from 10ninety</a></h2><p class="note" style="margin-top:-6px">When each section last had a fresh export imported, and when the next one is due.' + (me.is_admin ? " Change how often in the How often column." : "") + '</p>' +
+      '<h2>10ninety exports <a class="btn small" href="#sync10" data-nav style="margin-left:8px;vertical-align:middle">⇅ Sync from 10ninety</a></h2>' +
+      (syncWaiting() ? '<div class="syncwait">A sync from ' + esc(nowStampFrom(syncData().at)) + " has " + syncWaiting() + " section" + (syncWaiting() > 1 ? "s" : "") + ' still to review. <a class="btn small primary" href="#sync10" data-nav>Continue reviewing</a></div>' : "") + ' <p class="note" style="margin-top:-6px">When each section last had a fresh export imported, and when the next one is due.' + (me.is_admin ? " Change how often in the How often column." : "") + '</p>' +
       '<div class="panel"><table class="plain" id="hImports"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
       '<h2>Recent changes</h2><div class="tpltabs audtabs" id="hRecTabs"></div><div class="panel"><table class="plain" id="hRecent"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div></div>';
     var all;
@@ -3189,10 +3190,19 @@
   }
   // ================================================================= Sync from 10ninety
   var BOOKMARK_JS = "javascript:(function(){var s=document.createElement('script');s.src='https://judahcope1.github.io/grovewell-trackers/sync10.js?'+Date.now();document.body.appendChild(s);})()";
-  var syncDone = {};
   function syncData() {
-    try { var t = sessionStorage.getItem("gw:sync10"); if (t) return JSON.parse(t); } catch (e) { /* ignore */ }
-    return window.__sync10 || null;
+    var d = window.__sync10 || null;
+    if (!d) { try { var t = localStorage.getItem("gw:sync10") || sessionStorage.getItem("gw:sync10"); if (t) d = JSON.parse(t); } catch (e) { /* ignore */ } }
+    if (d && Date.now() - new Date(d.at).getTime() > 3 * 86400000) return null;   // older than 3 days: sync again for fresh data
+    return d;
+  }
+  function syncDoneMap() { try { return JSON.parse(localStorage.getItem("gw:sync10done") || "{}"); } catch (e) { return {}; } }
+  function markSyncDone(kind, msg) { var m = syncDoneMap(); m[kind] = msg; try { localStorage.setItem("gw:sync10done", JSON.stringify(m)); } catch (e) { /* ignore */ } }
+  // How many sections of the last sync are still waiting to be reviewed.
+  function syncWaiting() {
+    var d = syncData(); if (!d) return 0;
+    var done = syncDoneMap();
+    return d.files.filter(function (f) { return f.rows && !done[f.kind] && syncSection(f.kind); }).length;
   }
   function syncSection(kind) {
     return sections.filter(function (s) {
@@ -3203,15 +3213,25 @@
       return false;
     })[0] || null;
   }
-  function bookmarkHTML() {
-    return '<div class="syncbm"><a class="btn primary" href="' + esc(BOOKMARK_JS) + '" onclick="event.preventDefault();" title="Drag me to your bookmarks bar">⇅ Sync to GWt</a>' +
-      '<span class="hint">One-off setup: drag this button onto your bookmarks bar (press Ctrl+Shift+B if the bar is hidden). Then, whenever you want to sync, open 10ninety and click the bookmark.</span></div>';
+  function bookmarkHTML(compact) {
+    var drag = '<a class="btn primary syncdrag" href="' + esc(BOOKMARK_JS) + '" onclick="event.preventDefault();toast(\'Drag this button up onto your bookmarks bar - clicking it here does nothing.\')" title="Drag me onto your bookmarks bar">⇅ Sync to GWt</a>';
+    if (compact) return '<div class="syncbm">' + drag + '<span class="hint">Lost the bookmark? Drag this button onto your bookmarks bar again.</span></div>';
+    var step = function (n, title, body) { return '<li><span class="sn">' + n + '</span><div><div class="st">' + title + "</div><div>" + body + "</div></div></li>"; };
+    return '<ol class="syncsteps">' +
+      step(1, "Show your bookmarks bar", "Press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd>. A thin bar appears under the address bar. (Skip this if you can already see it.)") +
+      step(2, "Drag this button onto that bar", drag + '<div class="hint" style="margin-top:6px">Hold the mouse down on the blue button, move it up onto the bookmarks bar and let go. You only do this once on each computer.</div>') +
+      step(3, "Open 10ninety", '<a class="btn small" href="https://litke.10ninety.co.uk/" target="_blank" rel="noopener">Open 10ninety ↗</a> <span class="hint">Sign in as normal. Any page will do.</span>') +
+      step(4, "Click “Sync to GWt” on your bookmarks bar", "A small box in the corner of 10ninety shows the progress (about a minute). When it's finished, the tracker opens with everything it found.") +
+      step(5, "Review and import", "For each section click <b>Review and import</b>. You'll see every change before anything is saved, and your own ticks, dates and notes are never overwritten. 10ninety itself is never changed.") +
+      "</ol>";
   }
   async function showSync10() {
+    document.querySelectorAll(".modal-back").forEach(function (x) { x.remove(); });
     showView("sync10");
     var page = $("page"), data = syncData();
     if (!data) {
-      page.innerHTML = '<div class="page"><h1>Sync from 10ninety</h1><p class="sub">Brings what you\'ve entered on 10ninety into the trackers, so you don\'t type it twice. Nothing is changed until you\'ve seen it and clicked Import.</p>' + bookmarkHTML() + "</div>";
+      page.innerHTML = '<div class="page"><h1>Sync from 10ninety</h1><p class="sub">Brings what you\'ve entered on 10ninety (expiry dates, licences, Right to Rent) into the trackers, so you don\'t type it twice. Nothing changes until you\'ve seen it and clicked Import.</p>' +
+        '<h2>How to sync</h2>' + bookmarkHTML() + "</div>";
       return;
     }
     var all = await loadAll(); if (view !== "sync10") return;
@@ -3220,7 +3240,7 @@
     var rowsHTML = data.files.map(function (f) {
       var sec = syncSection(f.kind);
       if (!sec) return "";
-      var d = syncDone[f.kind];
+      var d = syncDoneMap()[f.kind];
       return '<tr class="scrow"' + scStyle(sec) + "><td>" + secTag(sec) + "</td><td>" + esc(labels[f.kind]) + '<div class="hint">' + f.rows + " row" + (f.rows === 1 ? "" : "s") + (f.all !== f.rows ? " (of " + f.all + " on 10ninety)" : "") + "</div></td><td>" +
         (d ? '<span class="pill same">Done</span> <span class="hint">' + esc(d) + "</span>" : !f.rows ? '<span class="hint">Nothing on this alert</span>' : '<button class="btn primary small" data-sync="' + esc(f.kind) + '">Review and import</button>') + "</td></tr>";
     }).join("");
@@ -3250,7 +3270,7 @@
       }).join("") + '</tbody></table></div><div style="margin-top:10px;display:flex;gap:10px;align-items:center"><button class="btn primary" id="dropGo">Apply ticked</button><span class="hint" id="dropMsg"></span></div>' : "";
     page.innerHTML = '<div class="page"><h1>Sync from 10ninety</h1><p class="sub">Read from 10ninety at ' + esc(when) + ". Each section opens the usual import preview: you see every change before anything is saved, and your own ticks, dates and notes are never overwritten.</p>" +
       '<div class="panel"><table class="plain"><tbody>' + rowsHTML + "</tbody></table></div>" + dropHTML +
-      '<h2>Sync again later</h2>' + bookmarkHTML() + "</div>";
+      '<h2>Next time</h2><p class="note" style="margin-top:-6px">Open 10ninety and click <b>Sync to GWt</b> on your bookmarks bar.</p>' + bookmarkHTML(true) + "</div>";
     page.querySelectorAll("[data-sync]").forEach(function (b) {
       b.onclick = async function () {
         var kind = b.getAttribute("data-sync"), f = data.files.filter(function (x) { return x.kind === kind; })[0], sec = syncSection(kind);
@@ -3281,6 +3301,7 @@
       var errs = await pool(tasks, 6);
       if (errs.length) fail(errs[0]);
       $("dropMsg").textContent = n1 + " confirmed" + (n2 ? ", " + n2 + " moved to Ignored" : "") + ". It's in the audit trail.";
+      markSyncDone("rtrdrop", n1 + " confirmed" + (n2 ? ", " + n2 + " ignored" : ""));
       toast("Right to Rent updated from 10ninety");
     };
   }
@@ -3509,7 +3530,9 @@
   var SYNC_ORIGIN = /^https:\/\/[a-z0-9-]+\.10ninety\.co\.uk$/i;
   window.addEventListener("message", function (e) {
     if (!SYNC_ORIGIN.test(e.origin) || !e.data || e.data.type !== "gw10-data") return;
-    try { sessionStorage.setItem("gw:sync10", JSON.stringify(e.data)); } catch (x) { window.__sync10 = e.data; }
+    // Kept on this computer (any tab, survives Back and refresh) until every section has been reviewed or a newer sync arrives.
+    window.__sync10 = e.data;
+    try { localStorage.setItem("gw:sync10", JSON.stringify(e.data)); localStorage.removeItem("gw:sync10done"); } catch (x) { /* too big for storage - this tab keeps it */ }
     try { e.source.postMessage("gw10-got", e.origin); } catch (x) { /* tab closed */ }
     if (me && !$("app").classList.contains("hidden")) { setUrl("#sync10"); route("#sync10"); }
   });

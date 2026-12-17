@@ -139,7 +139,7 @@
     $("app").classList.remove("hidden");
     $("meBox").textContent = (me.name ? me.name + " · " : "") + me.email + (me.is_admin ? " (admin)" : "");
     document.querySelectorAll(".adminonly").forEach(function (el) { el.classList.toggle("hidden", !me.is_admin); });
-    $("newSectBtn").classList.toggle("hidden", !me.is_admin);
+    $("newSectBtn").classList.add("hidden");   // new sections are added from Settings only
     $("navSettings").classList.toggle("hidden", !me.is_admin);
     sb.from("staff").select("email,name").then(function (r) { (r.data || []).forEach(function (x) { if (x.name) staffNames[x.email] = x.name; }); });
     await loadSections();
@@ -1779,12 +1779,12 @@
     var what = preset === "rtr_10ninety" ? "the 10ninety tenant export (or any Excel/CSV with Tenant and Property columns)" :
       preset === "ins_10ninety" ? "the 10ninety Property Insurance Alerts export" :
       "an Excel or CSV file whose headings match this section's column names (" + cols().filter(function (c) { return c.kind === "key"; }).map(function (c) { return c.label; }).join(", ") + " at least)";
-    var bring = me.is_admin && preset !== "generic";
+    var bring = false;   // the one-off move from the desktop trackers was done long ago
     var first = bring && !records.length;
     var bringHTML = bring ? '<div class="dup" style="background:#f3f7ff;border-color:#c9d8f6"><h4 style="margin-top:0">' + (first ? "A. " : "B. ") + "One-off: bring across from the desktop tracker</h4><p class=\"note\">Choose " +
         (preset === "rtr_10ninety" ? "<b>rtr_data.json</b> from the <i>RTR Tracker</i> folder" : "<b>insurance_tracker_data.json</b> from the <i>Insurance Tracker</i> folder") +
         ' on your Desktop. Everything comes across: ticks, dates, N/A, notes, columns, ignore rules and import history.</p><label class="dropzone" for="impJson"><b>Drag the .json file here</b> or click to choose it<input type="file" id="impJson" accept=".json"></label><div id="jsonOut"></div></div>' : "";
-    var newHTML = '<div class="dup"><h4 style="margin-top:0">' + (first ? "B. " : "A. ") + "Import a new export</h4><p class=\"note\">Choose " + esc(what) +
+    var newHTML = '<div class="dup"><h4 style="margin-top:0">' + "Import a new export</h4><p class=\"note\">Choose " + esc(what) +
       ". You'll see exactly what it will do before anything changes. Existing ticks, dates and notes are never changed by an import.</p>" +
       '<details class="guidebox"><summary>How to get this file from 10ninety</summary>' + guideHTML(cur) + "</details>" +
       '<label class="dropzone" for="impFile"><b>Drag the file here</b> or click to choose it<input type="file" id="impFile" accept=".xls,.xlsx,.xlsm,.xlsb,.csv,.htm,.html,.json"></label><div id="impOut"></div></div>';
@@ -1794,7 +1794,7 @@
     m.q("#impFile").addEventListener("change", function () {
       var f = this.files[0]; if (!f) return;
       if (/\.json$/i.test(f.name)) {
-        if (!bring) { m.q("#impOut").innerHTML = '<p style="color:#c23a3a">That\'s a desktop tracker data file. Only an admin can bring one across.</p>'; return; }
+        if (!bring) { m.q("#impOut").innerHTML = '<p style="color:#c23a3a">That\'s a desktop tracker data file. Those were brought across long ago, so it can\'t be imported here.</p>'; return; }
         importOldJson(m, f, m.q("#impOut")); return;
       }
       previewImport(m, f);

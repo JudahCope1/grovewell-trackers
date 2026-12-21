@@ -472,7 +472,7 @@
     });
     if (contact) contact.parts.sort(function (a, b) { return (/mail/i.test(a.id + " " + a.label) ? 1 : 0) - (/mail/i.test(b.id + " " + b.label) ? 1 : 0); });
     if (contact && flag) contact.flag = flag;   // the "no email address" tick lives on the email icon
-    if (cur && C.progressIds(cur).length) {
+    if (cur && C.progressIds(cur).length && !(prefs && prefs.vis && prefs.vis.__stage === false)) {
       var at = 0; out.forEach(function (c, i) { if (c.kind === "key") at = i + 1; });
       out.splice(at, 0, { id: "__stage", kind: "stage", label: "Stage - where this row is holding", short: "Stage" });
     }
@@ -605,7 +605,7 @@
   function visStepIds() { return cols().filter(function (c) { return c.kind === "step" && isShown(c); }).map(function (c) { return c.id; }); }
   // 5 = was complete, but the expiry date has passed (needs renewing) - shown in red and moved up.
   function bandOf(r) { var b = C.progressBand(cur, r, visStepIds()); return b === 4 && C.isExpired(cur, r) ? 5 : b; }
-  function isComplete(r) { return bandOf(r) === 4; }
+  function isComplete(r) { return bandOf(r) === 4 && !(r.meta && r.meta.due_again); }   // "Due again" isn't finished
   function dueAgain(r) { return bandOf(r) === 5 || (bandOf(r) === 4 && !!(r.meta && r.meta.due_again)); }
   function allComplete(rows) { return rows.length > 0 && rows.every(isComplete); }
   function groupColId() { return ""; }   // no grouping: sort by any column instead
@@ -707,9 +707,11 @@
     var dir = prefs.sort && prefs.sort.desc ? -1 : 1, dl = doneLast();
     return list.slice().sort(function (a, b) {
       if (prefs.newTop && a.is_new !== b.is_new) return a.is_new ? -1 : 1;
-      if (dl && !(prefs.sort && prefs.sort.col)) {   // a column you've sorted by wins; the pinning is for the normal order
-        var ea = dueAgain(a), eb = dueAgain(b); if (ea !== eb) return ea ? -1 : 1;   // finished but due again (expired or listed by 10ninety): top
+      if (dl) {
+        // "Completed last" always holds - whatever you sort by, finished rows stay at the bottom.
         var ca = isComplete(a), cb = isComplete(b); if (ca !== cb) return ca ? 1 : -1;
+        // In the normal order, finished-but-due-again rows also go to the top.
+        if (!(prefs.sort && prefs.sort.col)) { var ea = dueAgain(a), eb = dueAgain(b); if (ea !== eb) return ea ? -1 : 1; }
       }
       var va = sortValue(a, c), vb = sortValue(b, c);
       if (!va && vb) return 1;      // blanks last
@@ -1545,8 +1547,9 @@
   // ---------- your columns (show / hide, widths)
   $("viewColsBtn").addEventListener("click", function () {
     var m = modal("Columns - your view", '<p class="note">Choose which columns you see. This only changes your own screen. Drag a column\'s right edge in the grid to make it wider or narrower (double-click the edge to reset).</p>' +
-      '<div class="collist">' + cols().map(function (c) {
-        return '<label class="chk" style="padding:6px;border:1px solid #eef1f5;border-radius:8px"><input type="checkbox" data-v="' + esc(c.id) + '"' + (isShown(c) ? " checked" : "") + "> " +
+      '<div class="collist">' + (C.progressIds(cur).length ? [{ id: "__stage", label: "Stage", kind: "stage" }] : []).concat(cols()).map(function (c) {
+        var on = c.id === "__stage" ? prefs.vis.__stage !== false : isShown(c);
+        return '<label class="chk" style="padding:6px;border:1px solid #eef1f5;border-radius:8px"><input type="checkbox" data-v="' + esc(c.id) + '"' + (on ? " checked" : "") + "> " +
           esc(c.label) + ' <span class="hint" style="margin-left:auto">' + kindName(c.kind) + "</span></label>";
       }).join("") + "</div>",
       '<button class="btn" id="cvAll">Show all</button><button class="btn" id="cvReset">Reset to standard</button><button class="btn" id="cvW">Reset widths</button><button class="btn primary" id="cvDone">Done</button>');
@@ -1554,12 +1557,48 @@
       var cb = e.target.closest("[data-v]"); if (!cb) return;
       prefs.vis[cb.getAttribute("data-v")] = cb.checked; savePrefs(); render();
     });
-    m.q("#cvAll").onclick = function () { cols().forEach(function (c) { prefs.vis[c.id] = true; }); savePrefs(); render(); m.querySelectorAll("[data-v]").forEach(function (x) { x.checked = true; }); };
-    m.q("#cvReset").onclick = function () { prefs.vis = {}; savePrefs(); render(); m.querySelectorAll("[data-v]").forEach(function (x) { x.checked = isShown(colById(x.getAttribute("data-v"))); }); };
+    m.q("#cvAll").onclick = function () { prefs.vis.__stage = true; cols().forEach(function (c) { prefs.vis[c.id] = true; }); savePrefs(); render(); m.querySelectorAll("[data-v]").forEach(function (x) { x.checked = true; }); };
+    m.q("#cvReset").onclick = function () { prefs.vis = {}; savePrefs(); render(); m.querySelectorAll("[data-v]").forEach(function (x) { var c = colById(x.getAttribute("data-v")); x.checked = c ? isShown(c) : true; }); };
     m.q("#cvW").onclick = function () { prefs.widths = {}; savePrefs(); render(); toast("Column widths reset"); };
     m.q("#cvDone").onclick = function () { m.remove(); };
   });
-  function kindName(k) { return { key: "Identifies the row", text: "Text", longtext: "Long text", step: "Checkbox + date", date: "Date" }[k] || k; }
+  // ---------- right-click a column heading: hide it (just for you or for everyone) or delete it
+  $("grid").addEventListener("contextmenu", function (e) {
+    var th = e.target.closest("th[data-col]"); if (!th) return;
+    e.preventDefault();
+    var id = th.getAttribute("data-col"), sc = shownCols().filter(function (c) { return c.id === id; })[0]; if (!sc) return;
+    var real = sc.kind === "contact" ? sc.parts : sc.kind === "stage" ? [] : [sc];
+    var name = sc.kind === "contact" ? "Contact" : sc.label;
+    var items = '<button data-cm="sortA">Sort A → Z</button><button data-cm="sortZ">Sort Z → A</button><hr>' +
+      '<button data-cm="hideMe">Hide "' + esc(name) + '" - just for me</button>' +
+      (me.is_admin && real.length ? '<button data-cm="hideAll">Hide "' + esc(name) + '" - for everyone</button>' : "") +
+      (me.is_admin && real.length && !real.some(function (c) { return c.kind === "key"; }) ? '<hr><button data-cm="del" style="color:#c23a3a">Delete "' + esc(name) + '"…</button>' : "") +
+      '<hr><div class="hint" style="padding:6px 10px">Bring it back in ' + (me.is_admin ? "Columns (yours) or Manage columns (everyone's)" : "Columns") + "</div>";
+    var p = openPop(th, '<div class="menu-list">' + items + "</div>");
+    p.addEventListener("click", async function (ev) {
+      var b = ev.target.closest("[data-cm]"); if (!b) return;
+      var m = b.getAttribute("data-cm"); closePop();
+      if (m === "sortA" || m === "sortZ") { prefs.sort = { col: id, desc: m === "sortZ" }; savePrefs(); render(); return; }
+      if (m === "hideMe") {
+        if (sc.kind === "stage") prefs.vis.__stage = false; else real.forEach(function (c) { prefs.vis[c.id] = false; });
+        savePrefs(); render(); toast('"' + name + '" hidden for you. Bring it back in Columns.'); return;
+      }
+      var ids = real.map(function (c) { return c.id; });
+      async function saveCols(newCols, msg) {
+        var r = await sb.from("sections").update({ columns: newCols }).eq("id", cur.id).select().single();
+        if (r.error) return fail(r.error);
+        Object.assign(cur, r.data); renderToolbar(); render(); savedNow(); toast(msg);
+      }
+      if (m === "hideAll") {
+        ids.forEach(function (i) { delete prefs.vis[i]; }); savePrefs();
+        saveCols((cur.columns || []).map(function (c) { return ids.indexOf(c.id) >= 0 ? Object.assign({}, c, { visible: false }) : c; }), '"' + name + '" hidden for everyone. Bring it back in Manage columns.');
+      }
+      if (m === "del") confirmBox('Delete "' + name + '"?', "The column goes from this section for everyone. What's in it is kept in the database (and in the backups), so it can be brought back.", "Delete column", function () {
+        saveCols((cur.columns || []).filter(function (c) { return ids.indexOf(c.id) < 0; }), '"' + name + '" deleted');
+      });
+    });
+  });
+  function kindName(k) { return { stage: "Where each row is holding", key: "Identifies the row", text: "Text", longtext: "Long text", step: "Checkbox + date", date: "Date" }[k] || k; }
 
   // ---------- manage columns + section settings (admins)
   $("manageColsBtn").addEventListener("click", function () { manageColumns(); });

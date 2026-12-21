@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-21i">
+<meta name="gw-build" content="2026-12-21l">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -48,11 +48,13 @@ label.chk{display:inline-flex;gap:6px;align-items:center;cursor:pointer;white-sp
 .authmsg.err{color:var(--danger)}
 
 /* ---------- app shell ---------- */
-#app{display:grid;grid-template-columns:220px minmax(0,1fr);height:100%}
-#side{background:var(--nav);color:var(--navtext);display:flex;flex-direction:column;padding:14px 10px;gap:4px;overflow:auto}
-#side .brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:15px;padding:4px 8px 14px;color:#fff}
-#side .brand img{width:32px;height:32px;flex:none}
-.sect{display:flex;align-items:center;gap:10px;padding:8px;border-radius:9px;border:0;background:none;color:var(--navtext);text-align:left;width:100%}
+#app{display:grid;grid-template-rows:auto minmax(0,1fr);grid-template-columns:minmax(0,1fr);height:100%}
+#side{background:var(--nav);color:var(--navtext);display:flex;flex-direction:row;align-items:center;padding:6px 14px;gap:2px;overflow-x:auto;overflow-y:hidden;border-bottom:1px solid rgba(255,255,255,.08)}
+#side #sectList{display:flex;gap:2px}
+#side .brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;padding:0 14px 0 2px;color:#fff;white-space:nowrap}
+#side .brand img{width:28px;height:28px;flex:none}
+.sect{display:flex;align-items:center;gap:7px;padding:6px 10px;border-radius:8px;border:0;background:none;color:var(--navtext);text-align:left;white-space:nowrap;position:relative;font-size:13.5px}
+#side .sect .tile{width:22px;height:22px;font-size:8.5px;border-width:1.5px;border-radius:5px}
 .sect:hover{background:var(--nav2)}
 .sect.on{background:#34446a}
 a.sect,a.hstat,a.plainlink,a.btn,.hcard a.top{text-decoration:none;box-sizing:border-box}
@@ -62,8 +64,8 @@ a.sect{color:var(--navtext)}
 a.plainlink:hover span:last-child,a.plainlink:hover{text-decoration:underline}
 .tile{width:30px;height:30px;border-radius:7px;display:grid;place-items:center;font-weight:800;font-size:11px;flex:none;border:2px solid;background:#141a28}
 .tile img{width:100%;height:100%;border-radius:6px}
-#side .grow{flex:1}
-#side .me{font-size:12px;color:var(--navsub);padding:8px;word-break:break-all}
+#side .grow{flex:1;min-width:12px}
+#side .me{font-size:12px;color:var(--navsub);padding:0 10px;white-space:nowrap}
 #main{display:flex;flex-direction:column;height:100%;overflow:hidden}
 .bar{background:var(--nav);color:#fff;display:flex;align-items:center;gap:14px;padding:12px 18px;flex-wrap:wrap}
 .bar img.logo{width:46px;height:46px;border-radius:9px}
@@ -90,7 +92,7 @@ a.plainlink:hover span:last-child,a.plainlink:hover{text-decoration:underline}
 #stepChip{display:flex;gap:8px;align-items:center;font-size:13px;background:#dbe6fb;border-radius:8px;padding:4px 6px 4px 10px}
 .view{display:flex;flex-direction:column;flex:1;min-height:0}
 #pageView{overflow:auto;background:var(--bg)}
-.page{padding:22px max(4vw,16px) 40px;max-width:1300px}
+.page{padding:22px max(3vw,16px) 40px;max-width:1300px;margin:0 auto}
 .page h1{font-size:28px;margin:0 0 4px;letter-spacing:-.01em}
 .page h2{font-size:18px;margin:26px 0 10px}
 .page .sub{color:var(--muted);margin:0 0 16px}
@@ -170,6 +172,8 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed}
 .grid td.key{font-weight:600}
 .grid .sticky{position:sticky;left:0;z-index:2}
 .grid th.sticky{z-index:5}
+.grid td.sticky{background:#fff}
+.grid td.sticky:not(.menu),.grid th.sticky:not(.menu){box-shadow:6px 0 6px -4px rgba(15,23,42,.14);border-right:1px solid #cfd6e2}
 .grid td.menu,.grid th.menu{width:64px;padding:4px 2px;text-align:left;text-overflow:clip;white-space:nowrap}
 .rowmenu{border:0;background:none;border-radius:5px;width:26px;height:26px;color:var(--muted);font-weight:700}
 .rowmenu:hover{background:rgba(0,0,0,.07)}
@@ -311,7 +315,7 @@ tr.grp .fold.mail:hover{background:#d4e3fd}
 .cal-d:hover{background:#e6eefb}
 .cal-d.today{box-shadow:inset 0 0 0 1px #2f6fdf;color:#2f6fdf;font-weight:600}
 .cal-d.sel{background:#2f6fdf;color:#fff;font-weight:600}
-@media (max-width:800px){#app{grid-template-columns:minmax(0,1fr)}#side{flex-direction:row;overflow-x:auto;padding:8px}#side .brand,#side .me,#side .grow{display:none}.sect span{display:none}}
+@media (max-width:1100px){#side .me{display:none}}@media (max-width:900px){#side .brand span,.sect span:not(.tile):not(.duedot){display:none}}
   tr.grp .fold{margin-left:12px;padding:1px 9px;border-radius:10px;border:1px solid #f0d78a;background:#fff3cd;color:#7a5a00;font-weight:600;font-size:12px;cursor:pointer;font-family:inherit}
   tr.grp .fold:hover{background:#ffe8a3}
   tr.grp .fold.add{background:transparent;border-style:dashed;color:#8a7440;font-weight:500}
@@ -331,7 +335,7 @@ tr.grp .fold.mail:hover{background:#d4e3fd}
   .pulse-dots button{width:7px;height:7px;border-radius:50%;border:0;padding:0;background:#cfd5df;cursor:pointer}
   .pulse-dots button.on{background:#4b5bd6}
   @keyframes pulseIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-  .duedot{width:8px;height:8px;border-radius:50%;background:#e5484d;margin-left:auto;flex:none;box-shadow:0 0 0 3px rgba(229,72,77,.18)}
+  .duedot{width:7px;height:7px;border-radius:50%;background:#e5484d;position:absolute;top:4px;right:4px;box-shadow:0 0 0 2px var(--nav)}
   #hImports select{padding:3px 6px}
   .ainote{color:#6b3fb8}
   ol.guide{margin:6px 0 10px 20px;padding:0;line-height:1.7}
@@ -363,6 +367,7 @@ tr.grp .fold.mail:hover{background:#d4e3fd}
 .stg{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;padding:2px 8px;border-radius:999px;font-size:12px;line-height:1.4}
 .stg.none{background:#f1f3f6;color:#4b5563}.stg.wait{background:#fff4e0;color:#8a4b00}.stg.done{background:#e7f5ec;color:#1f6b3d}.stg.bad{background:#fdecec;color:#a12a1d}
 .grid td.stagec{white-space:nowrap;overflow:hidden}
+.stag2{display:inline-block;font-size:10px;font-weight:700;border-radius:4px;padding:1px 5px;margin-right:5px;vertical-align:1px;color:#fff}.stag2.new{background:var(--new)}.stag2.exp{background:#b42318}
 .stag .tile{width:20px;height:20px;font-size:9px}
 .stag .tile img{width:20px;height:20px}
 
@@ -382,7 +387,7 @@ tr.grp .fold.mail:hover{background:#d4e3fd}
 .grid td.contact .cic.miss{color:#b3bac6}
 .syncbm{display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:#f3f7ff;border:1px dashed #9db8ea;border-radius:10px;padding:12px 14px;margin:8px 0}
 .syncbm a.btn{cursor:grab;color:#fff}
-.navgap{height:1px;background:rgba(255,255,255,.12);margin:10px 8px 10px}
+.navgap{width:1px;height:22px;background:rgba(255,255,255,.18);margin:0 8px;flex:none}
 #updBar{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#2563c9;color:#fff;padding:9px 16px;border-radius:9px;z-index:70;box-shadow:0 8px 20px rgba(0,0,0,.25)}
 .syncsteps{list-style:none;padding:0;margin:6px 0 0;display:flex;flex-direction:column;gap:10px;max-width:760px}
 .syncsteps li{display:flex;gap:12px;align-items:flex-start;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
@@ -395,6 +400,17 @@ kbd{border:1px solid #c9d0db;border-bottom-width:2px;border-radius:5px;padding:0
 .scrollbox thead th{position:sticky;top:0;background:#f8fafc;z-index:1}
 tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:6px 10px}
 .badge.due{background:#fff1d6;color:#8a5300;border:1px solid #f0c674}
+
+/* ---------- section page: a title on the page, then the table in one white card with room around it ---------- */
+#secView{background:var(--bg);padding:18px 22px 14px}
+#secView .bar{background:none;color:var(--ink);padding:0 2px 14px}
+#secView .bar .sub{color:var(--muted)}
+#secView .bar .btn.dark{background:#fff;border-color:var(--line);color:var(--ink)}
+#secView .bar .btn.dark:hover{background:#f1f4f8}
+#secView .tools{border:1px solid var(--line);border-bottom:1px solid var(--line2);border-radius:14px 14px 0 0;padding:12px 16px}
+#secView #summary{border-left:1px solid var(--line);border-right:1px solid var(--line)}
+#secView #gridwrap{border-left:1px solid var(--line);border-right:1px solid var(--line);background:#fff}
+#secView #status{background:#fff;border:1px solid var(--line);border-radius:0 0 14px 14px;padding:8px 16px}
 </style>
 </head>
 <body>
@@ -481,10 +497,10 @@ tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-21i"></script>
+<script src="core.js?v=2026-12-21l"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-21i"></script>
+<script src="app.js?v=2026-12-21l"></script>
 </body>
 </html>

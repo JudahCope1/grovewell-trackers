@@ -129,7 +129,7 @@
     me.is_admin = !!st.data.is_admin;
     $("auth").classList.add("hidden");
     $("app").classList.remove("hidden");
-    $("meBox").textContent = (me.name ? me.name + " · " : "") + me.email + (me.is_admin ? " (admin)" : "");
+    $("meBox").textContent = me.name || me.email; $("meBox").title = me.email + (me.is_admin ? " (admin)" : "");
     document.querySelectorAll(".adminonly").forEach(function (el) { el.classList.toggle("hidden", !me.is_admin); });
     $("newSectBtn").classList.add("hidden");   // new sections are added from Settings only
     $("navSettings").classList.toggle("hidden", !me.is_admin);
@@ -504,8 +504,10 @@
       if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
       measureCtx.font = (c.kind === "key" ? "600 " : "") + "14px \"Segoe UI\", system-ui, sans-serif";
       var max = measureCtx.measureText(shortLabel(c)).width + 8;
-      if (c.kind === "stage") { measureCtx.font = "12px \"Segoe UI\", system-ui, sans-serif"; (records || []).forEach(function (r) { var si = stageInfo(r); if (si) max = Math.max(max, measureCtx.measureText(si.text).width + 18); }); return Math.ceil(max) + 18; }
-      (records || []).forEach(function (r) { var v = r.fields && r.fields[c.id]; if (v) max = Math.max(max, measureCtx.measureText(String(v)).width); });
+      if (c.kind === "stage") { measureCtx.font = "12px \"Segoe UI\", system-ui, sans-serif"; (records || []).forEach(function (r) { var si = stageInfo(r); if (si) max = Math.max(max, measureCtx.measureText(si.text).width + 18 + (si.tag ? 62 * (si.tag.match(/stag2/g) || []).length : 0)); }); return Math.ceil(max) + 18; }
+      var ws = []; (records || []).forEach(function (r) { var v = r.fields && r.fields[c.id]; if (v) ws.push(measureCtx.measureText(String(v)).width); });
+      ws.sort(function (a, b) { return a - b; });
+      if (ws.length) max = Math.max(max, ws[Math.min(ws.length - 1, Math.floor(ws.length * 0.9))]);   // a few very long names don't set the width - they show in full on hover
       return Math.ceil(max) + 22;   // cell padding
     } catch (e) { return baseW(c); }
   }
@@ -527,7 +529,7 @@
     var cw = {}; free.forEach(function (c) { if (fitTier(c) === 2) cw[c.id] = Math.max(minW(c), Math.min(DEFAULT_W.key + 120, contentW(c))); });
     // The first column also carries the NEW / DUE AGAIN / EXPIRED labels: leave room so names aren't cut short.
     var firstCol = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "contact"; })[0];
-    if (firstCol && cw[firstCol.id] && (records || []).some(function (r) { return r.is_new || (r.meta && r.meta.due_again) || (C.isExpired && C.isExpired(cur, r)); })) cw[firstCol.id] += 86;
+    if (firstCol && cw[firstCol.id] && !C.progressIds(cur).length && (records || []).some(function (r) { return r.is_new || (r.meta && r.meta.due_again) || (C.isExpired && C.isExpired(cur, r)); })) cw[firstCol.id] += 86;
     var baseW = function (c) { return cw[c.id] || baseWidth(c); };
     var fixed = shown.reduce(function (s, c) { return s + (prefs.widths[c.id] || 0); }, 0), space = avail - fixed;
     var base = free.reduce(function (s, c) { return s + baseW(c); }, 0);
@@ -604,6 +606,7 @@
   // 5 = was complete, but the expiry date has passed (needs renewing) - shown in red and moved up.
   function bandOf(r) { var b = C.progressBand(cur, r, visStepIds()); return b === 4 && C.isExpired(cur, r) ? 5 : b; }
   function isComplete(r) { return bandOf(r) === 4; }
+  function dueAgain(r) { return bandOf(r) === 5 || (bandOf(r) === 4 && !!(r.meta && r.meta.due_again)); }
   function allComplete(rows) { return rows.length > 0 && rows.every(isComplete); }
   function groupColId() { return ""; }   // no grouping: sort by any column instead
   if ($("foldAll")) $("foldAll").addEventListener("click", function () {
@@ -704,7 +707,7 @@
     return list.slice().sort(function (a, b) {
       if (prefs.newTop && a.is_new !== b.is_new) return a.is_new ? -1 : 1;
       if (dl) {
-        var ea = bandOf(a) === 5, eb = bandOf(b) === 5; if (ea !== eb) return ea ? -1 : 1;   // expired after completion: top
+        var ea = dueAgain(a), eb = dueAgain(b); if (ea !== eb) return ea ? -1 : 1;   // finished but due again (expired or listed by 10ninety): top
         var ca = isComplete(a), cb = isComplete(b); if (ca !== cb) return ca ? 1 : -1;
       }
       var va = sortValue(a, c), vb = sortValue(b, c);
@@ -831,22 +834,29 @@
   function stageInfo(r) {
     var st = C.stageOf(cur, r); if (!st) return null;
     var nm = function (c) { return c ? (c.short || c.label) : ""; };
-    if (st.state === "done") return { cls: "done", text: "Done", title: "All steps done" };
-    if (st.state === "expired") return { cls: "bad", text: "Expired - renew", title: "Finished, but the expiry date has passed" };
-    if (st.state === "issue") return { cls: "bad", text: "Issue: " + nm(st.step), title: nm(st.step) + " is marked No / issue" };
-    if (st.state === "none") return { cls: "none", text: "Not started", title: "Nothing ticked yet - next is " + nm(st.step) };
-    return { cls: "wait", text: "Waiting: " + nm(st.step), title: "Holding at " + (st.step.label) };
+    var tag = r.is_new ? '<span class="stag2 new" title="Came in with the latest import">NEW</span>' : "";
+    // Finished but needing doing again - whether the expiry date has passed or 10ninety lists it as due - is one label: Due again.
+    if (st.state === "expired" || (st.state === "done" && r.meta && r.meta.due_again)) return { cls: "bad", text: "Due again", tag: tag,
+      title: st.state === "expired" ? "Finished, but the expiry date has passed. Start the renewal from the ⋯ menu." : "Finished, but 10ninety lists it as due again (" + C.showDate(r.meta.due_again.on) + "). Start the renewal from the ⋯ menu." };
+    if (C.isExpired(cur, r)) tag += '<span class="stag2 exp" title="The expiry date has passed">EXPIRED</span>';
+    if (st.state === "done") return { cls: "done", text: "Done", title: "All steps done", tag: tag };
+    if (st.state === "issue") return { cls: "bad", text: "Issue: " + nm(st.step), title: nm(st.step) + " is marked No / issue", tag: tag };
+    if (st.state === "none") return { cls: "none", text: r.meta && r.meta.renewal ? "Renewal - not started" : "Not started", title: "Nothing ticked yet - next is " + nm(st.step), tag: tag };
+    return { cls: "wait", text: "Waiting: " + nm(st.step), title: "Holding at " + (st.step.label), tag: tag };
   }
   function stageCell(r) {
     var si = stageInfo(r);
-    return '<td class="stagec" data-col="__stage">' + (si ? '<span class="stg ' + si.cls + '" title="' + esc(si.title) + '">' + esc(si.text) + "</span>" : "") + "</td>";
+    return '<td class="stagec" data-col="__stage">' + (si ? (si.tag || "") + '<span class="stg ' + si.cls + '" title="' + esc(si.title) + '">' + esc(si.text) + "</span>" : "") + "</td>";
   }
   function textCell(r, c, first) {
     var raw = (r.fields && r.fields[c.id]) || "";
     var v = c.kind === "date" ? fitDate(raw, widthOf(c), 96, 76, 0) || C.showDate(raw) : raw;
     var cls = "txt" + (c.kind === "key" ? " key" : "") + (c.kind === "longtext" ? " long" : "");
     var badge = "";
-    if (first) {
+    if (first && C.progressIds(cur).length) {
+      // Sections with steps: NEW / DUE AGAIN / EXPIRED all live in the Stage column.
+      if (F.view !== "active" && C.isIgnored(r, rules)) badge += '<span class="badge ign">IGNORED</span>';
+    } else if (first) {
       // One label for every row whose expiry date has passed, whatever its history.
       if (C.isExpired(cur, r) && !C.progressIds(cur).length) badge += '<span class="badge exp" title="The expiry date has passed - needs renewing">EXPIRED</span>';
       else if (r.meta && r.meta.renewal && !Object.keys(r.steps || {}).length) badge += '<span class="badge renew" title="Started again for renewal - previous rounds are in Change history">RENEWAL' + (r.meta.renewal > 2 ? " " + r.meta.renewal : "") + "</span>";

@@ -1320,14 +1320,40 @@
   }
 
   // Date boxes fill in the slashes as you type: 141226 -> 14/12/26, 14122026 -> 14/12/2026.
+  // Typing a date: slashes go in by themselves, and once a date is there, typing over part of it (say the
+  // day) changes just that part - the month and year stay where they are.
   function dateMask(input) {
     input.setAttribute("inputmode", "numeric");
     if (!input.placeholder || /type a date/i.test(input.placeholder)) input.placeholder = "--/--/----";
+    var MAX = [2, 2, 4];
+    input.addEventListener("beforeinput", function (e) {
+      if (e.inputType !== "insertText" || !e.data || !/^\d$/.test(e.data)) return;
+      var v = input.value;
+      if (v.indexOf("/") < 0 || /[a-z]/i.test(v)) return;           // still typing the first part, or "N/A": the input handler deals with it
+      var s0 = input.selectionStart, s1 = input.selectionEnd;
+      var parts = v.split("/"); while (parts.length < 3) parts.push("");
+      var starts = [0, parts[0].length + 1, parts[0].length + parts[1].length + 2];
+      var seg = s0 >= starts[2] ? 2 : s0 >= starts[1] ? 1 : 0;
+      var ls = s0 - starts[seg], le = Math.min(parts[seg].length, Math.max(ls, s1 - starts[seg]));
+      var cur = parts[seg];
+      if (s1 === s0 && cur.length >= MAX[seg] && ls >= cur.length && seg < 2) { seg++; ls = 0; le = Math.min(parts[seg].length, 0); cur = parts[seg]; }   // part full: carry on into the next
+      var next = (cur.slice(0, ls) + e.data + cur.slice(le)).slice(0, MAX[seg]);
+      parts[seg] = next;
+      e.preventDefault();
+      input.value = parts[0] + "/" + parts[1] + (parts[2] !== "" || parts[1].length === MAX[1] ? "/" + parts[2] : "");
+      var pos = [0, parts[0].length + 1, parts[0].length + parts[1].length + 2][seg] + Math.min(ls + 1, next.length);
+      if (pos === [0, parts[0].length + 1][seg] + MAX[seg] && seg < 2 && next.length === MAX[seg]) pos += 1;   // jump past the slash once a part is full
+      input.setSelectionRange(Math.min(pos, input.value.length), Math.min(pos, input.value.length));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     input.addEventListener("input", function (e) {
       var v = input.value;
       if (/[a-z]/i.test(v)) return;                                // e.g. "N/A"
+      if (v.indexOf("/") >= 0 && input.selectionStart < v.length) return;   // editing inside a date: leave the other parts alone
       var deleting = e.inputType && e.inputType.indexOf("delete") === 0;
+      if (v.indexOf("/") >= 0 && !e.inputType) return;             // our own change from beforeinput
       var d = v.replace(/\D/g, "").slice(0, 8), out = d.slice(0, 2);
+      if (v.indexOf("/") >= 0) return;                             // already has its slashes
       if (d.length > 2 || (d.length === 2 && !deleting)) out += "/" + d.slice(2, 4);
       if (d.length > 4 || (d.length === 4 && !deleting)) out += "/" + d.slice(4, 8);
       if (deleting && /\/$/.test(out)) out = out.slice(0, -1);

@@ -241,7 +241,7 @@
     $("sectList").innerHTML = sections.map(function (s) {
       var st = importStatus(s);
       var dot = st.tracked && (st.overdue || st.today) ? '<span class="duedot" title="Due a fresh 10ninety export">' + "</span>" : "";
-      return '<a class="sect' + (view === "section" && cur && cur.id === s.id ? " on" : "") + '" href="' + sectHref(s.id) + '" data-nav>' + tileHTML(s) + "<span>" + esc(s.name) + "</span>" + dot + "</a>";
+      return '<a class="sect' + (view === "section" && cur && cur.id === s.id ? " on" : "") + '" href="' + sectHref(s.id) + '" title="' + esc(s.name) + '" data-nav>' + tileHTML(s) + "<span>" + esc(s.name) + "</span>" + dot + "</a>";
     }).join("");
   }
   function markNav() {
@@ -841,8 +841,25 @@
     if (C.isExpired(cur, r)) tag += '<span class="stag2 exp" title="The expiry date has passed">EXPIRED</span>';
     if (st.state === "done") return { cls: "done", text: "Done", title: "All steps done", tag: tag };
     if (st.state === "issue") return { cls: "bad", text: "Issue: " + nm(st.step), title: nm(st.step) + " is marked No / issue", tag: tag };
-    if (st.state === "none") return { cls: "none", text: r.meta && r.meta.renewal ? "Renewal - not started" : "Not started", title: "Nothing ticked yet - next is " + nm(st.step), tag: tag };
-    return { cls: "wait", text: "Waiting: " + nm(st.step), title: "Holding at " + (st.step.label), tag: tag };
+    if (st.state === "none") return { cls: "none", text: r.meta && r.meta.renewal ? "Renewal - not started" : "Not started", title: "Nothing ticked yet - next: " + stagePhrase(st.step), tag: tag };
+    return { cls: "wait", text: stagePhrase(st.step), title: "Holding at " + st.step.label, tag: tag };
+  }
+  // What the next step means in plain words ("Waiting for documents", not just the column's name).
+  function stagePhrase(c) {
+    if (c.stage) return c.stage;   // a section can set its own wording on a step
+    var l = (c.label + " " + (c.short || "")).toLowerCase();
+    if (/insurance received|policy received/.test(l)) return "Waiting for insurance";
+    if (/licen[cs]e (received|in)/.test(l)) return "Waiting for licence";
+    if (/doc(ument)?s? received|received/.test(l)) return "Waiting for documents";
+    if (/confirm/.test(l)) return "Ready to confirm";
+    if (/request|initial email|emailed|email sent|^email/.test(l)) return "To email";
+    if (/application|applied/.test(l)) return "Ready to apply";
+    if (/fee/.test(l)) return "Fee to pay";
+    if (/saved/.test(l)) return "To save in folder";
+    if (/copied/.test(l)) return "To copy to property folder";
+    if (/dates entered/.test(l)) return "To enter dates on 10ninety";
+    if (/10ninety/.test(l)) return "To update 10ninety";
+    return "Next: " + (c.short || c.label);
   }
   function stageCell(r) {
     var si = stageInfo(r);

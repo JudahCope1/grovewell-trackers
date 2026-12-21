@@ -435,11 +435,13 @@
     var p = null;
     try { p = JSON.parse(localStorage.getItem(prefKey()) || "null"); } catch (e) { p = null; }
     prefs = Object.assign({ vis: {}, widths: {}, sort: null, newTop: !!(cur.settings && cur.settings.new_on_top),
-                            group: !!cur.group_col, folded: {} }, p || {});
+                            folded: {} }, p || {});
+    // Grouping is chosen per person in the toolbar; the section's setting is only the starting choice.
+    if (!("groupCol" in prefs)) prefs.groupCol = prefs.group === false ? "" : (cur.group_col || "");
     $("fNewTop").checked = !!prefs.newTop;
     $("fDoneLast").checked = prefs.doneLast !== false;
     $("doneLastBox").classList.toggle("hidden", !C.stepIds(cur).length);
-    $("fGroup").checked = !!prefs.group;
+
   }
   function savePrefs() { try { localStorage.setItem(prefKey(), JSON.stringify(prefs)); } catch (e) { /* storage full or blocked */ } }
 
@@ -470,20 +472,25 @@
     });
     if (contact) contact.parts.sort(function (a, b) { return (/mail/i.test(a.id + " " + a.label) ? 1 : 0) - (/mail/i.test(b.id + " " + b.label) ? 1 : 0); });
     if (contact && flag) contact.flag = flag;   // the "no email address" tick lives on the email icon
+    if (cur && C.progressIds(cur).length) {
+      var at = 0; out.forEach(function (c, i) { if (c.kind === "key") at = i + 1; });
+      out.splice(at, 0, { id: "__stage", kind: "stage", label: "Stage - where this row is holding", short: "Stage" });
+    }
     return out;
   }
   var DEFAULT_W = { key: 220, text: 160, longtext: 240, step: 132, date: 112 };
   function baseWidth(c) { return baseW(c); }
-  function baseW(c) { if (c.kind === "contact") return 30 + 26 * c.parts.length; if (c.multi) return 140; return c.id === "property" ? 260 : c.id === "email" ? 210 : DEFAULT_W[c.kind] || 150; }
-  function minW(c) { if (c.kind === "contact") return 22 + 24 * c.parts.length; if (c.multi) return 124; return c.kind === "step" ? 92 : c.kind === "date" ? 86 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.id === "phone" ? 112 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
+  function baseW(c) { if (c.kind === "stage") return Math.min(230, contentW(c)); if (c.kind === "contact") return 30 + 26 * c.parts.length; if (c.multi) return 140; return c.id === "property" ? 260 : c.id === "email" ? 210 : DEFAULT_W[c.kind] || 150; }
+  function minW(c) { if (c.kind === "stage") return 118; if (c.kind === "contact") return 22 + 24 * c.parts.length; if (c.multi) return 124; return c.kind === "step" ? 92 : c.kind === "date" ? 86 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.id === "phone" ? 112 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
   // Columns you haven't sized yourself share out the screen width so there's no sideways scroll (when it can fit).
   var fitW = {}, fitTimer = null;
   window.addEventListener("resize", function () { clearTimeout(fitTimer); fitTimer = setTimeout(function () { if (view === "section" && cur) render(); }, 200); });
   // Which columns matter most when squeezing to fit: names and addresses keep their width,
   // dates next, and phone numbers, emails, notes and tick boxes give way first.
   function fitTier(c) {
-    if (c.kind === "key" || (cur && c.id === cur.group_col)) return 2;
+    if (c.kind === "key" || (cur && prefs && c.id === groupColId())) return 2;
     if (c.kind === "step" || c.kind === "contact") return 0;
+    if (c.kind === "stage") return 2;
     if (c.kind === "date") return 1;
     var t = (c.id + " " + c.label).toLowerCase();
     if (/phone|mobile|tel|email|note|info|comment|resp/.test(t)) return 0;
@@ -497,11 +504,12 @@
       if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
       measureCtx.font = (c.kind === "key" ? "600 " : "") + "14px \"Segoe UI\", system-ui, sans-serif";
       var max = measureCtx.measureText(shortLabel(c)).width + 8;
+      if (c.kind === "stage") { measureCtx.font = "12px \"Segoe UI\", system-ui, sans-serif"; (records || []).forEach(function (r) { var si = stageInfo(r); if (si) max = Math.max(max, measureCtx.measureText(si.text).width + 18); }); return Math.ceil(max) + 18; }
       (records || []).forEach(function (r) { var v = r.fields && r.fields[c.id]; if (v) max = Math.max(max, measureCtx.measureText(String(v)).width); });
       return Math.ceil(max) + 22;   // cell padding
     } catch (e) { return baseW(c); }
   }
-  function hardW(c) { if (c.kind === "contact") return 18 + 22 * c.parts.length; return c.multi ? 40 : c.kind === "step" ? 30 : fitTier(c) === 2 ? 90 : c.kind === "date" ? 44 : 36; }
+  function hardW(c) { if (c.kind === "stage") return 96; if (c.kind === "contact") return 18 + 22 * c.parts.length; return c.multi ? 40 : c.kind === "step" ? 30 : fitTier(c) === 2 ? 90 : c.kind === "date" ? 44 : 36; }
   function computeFit(shown) {
     fitW = {};
     var wrap = $("gridwrap"), avail = (wrap && wrap.clientWidth ? wrap.clientWidth : window.innerWidth - 240) - MENU_W - 6 - shown.length;   // 1px border per column
@@ -551,13 +559,10 @@
     $("fBatch").value = F.batch;
     var hasSteps = C.stepIds(cur).length > 0;
     $("fProg").parentElement.classList.toggle("hidden", !hasSteps);
-    var gcol = cur.group_col && colById(cur.group_col);
-    $("groupBox").classList.toggle("hidden", !gcol);
-    $("groupLabel").textContent = cur.import_preset === "ins_10ninety" ? "Group by landlord" : gcol ? "Group by " + gcol.label : "";
+
     var conf = cur.confirmed_col && colById(cur.confirmed_col);
     var names = ["Nothing done", "Started", "About halfway", "Most steps done", conf ? conf.label : "Complete"];
-    $("legend").innerHTML = hasSteps ? C.PROGRESS_COLORS.map(function (c, i) { return "<span><i style=\"background:" + c + '"></i>' + esc(names[i]) + "</span>"; }).join("") +
-      (warnCols(cur).length ? '<span><span class="badge exp" style="margin:0 4px 0 0">EXPIRED</span>expiry date has passed</span>' : "") : "";
+    $("legend").innerHTML = "";
     var expOpt = $("fProg").querySelector('option[value="exp"]');
     if (expOpt) expOpt.hidden = !warnCols(cur).length;
   }
@@ -591,13 +596,13 @@
   function bandOf(r) { var b = C.progressBand(cur, r, visStepIds()); return b === 4 && C.isExpired(cur, r) ? 5 : b; }
   function isComplete(r) { return bandOf(r) === 4; }
   function allComplete(rows) { return rows.length > 0 && rows.every(isComplete); }
-  $("fGroup").addEventListener("change", function () { prefs.group = this.checked; savePrefs(); render(); });
-  $("foldAll").addEventListener("click", function () {
+  function groupColId() { return ""; }   // no grouping: sort by any column instead
+  if ($("foldAll")) $("foldAll").addEventListener("click", function () {
     prefs.folded = {};
     lastGroups.forEach(function (g) { prefs.folded[g.key] = true; });
     savePrefs(); render();
   });
-  $("unfoldAll").addEventListener("click", function () { prefs.folded = {}; savePrefs(); render(); });
+  if ($("unfoldAll")) $("unfoldAll").addEventListener("click", function () { prefs.folded = {}; savePrefs(); render(); });
 
   // ================================================================= which rows, in what order
   // Rows you change stay on screen until you change the filters yourself,
@@ -666,7 +671,13 @@
     return html;
   }
   var collator = new Intl.Collator("en-GB", { numeric: true, sensitivity: "base" });
+  var STAGE_ORDER = { issue: 0, expired: 1, none: 2, wait: 3, done: 9 };
   function sortValue(r, c) {
+    if (c.kind === "stage") {
+      var st = C.stageOf(cur, r); if (!st) return "";
+      var pos = st.step ? C.progressIds(cur).indexOf(st.step.id) : 0;
+      return STAGE_ORDER[st.state] + (pos < 10 ? "0" : "") + pos;
+    }
     if (c.kind === "step") {
       var s = r.steps && r.steps[c.id];
       return s ? (s.v === true ? "2" + (s.d || "") : "1") : "0";
@@ -678,7 +689,7 @@
   var TITLE_RE = /^(?:(?:mr|mrs|ms|miss|mx|dr|prof|rev|sir|lady|master|messrs)\.?(?:\s*(?:&|and|\/)\s*)?\s+)+/i;
   function sortText(v) { return String(v || "").trim().replace(TITLE_RE, "").trim() || String(v || "").trim(); }
   function sortRecords(list) {
-    var c = prefs.sort && colById(prefs.sort.col);
+    var c = prefs.sort && (prefs.sort.col === "__stage" ? { id: "__stage", kind: "stage" } : colById(prefs.sort.col));
     if (!c) c = cols().filter(function (x) { return x.kind === "key"; })[0] || cols()[0];
     var dir = prefs.sort && prefs.sort.desc ? -1 : 1, dl = doneLast();
     return list.slice().sort(function (a, b) {
@@ -709,52 +720,6 @@
     var n = {}, best = "", bn = 0;
     arr.forEach(function (x) { if (!x) return; n[x] = (n[x] || 0) + 1; if (n[x] > bn) { bn = n[x]; best = x; } });
     return best;
-  }
-  function landlordGroups(list) {
-    var parent = {};
-    function find(x) { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
-    function union(a, b) { a = find(a); b = find(b); if (a !== b) parent[b] = a; }
-    var recKey = {};
-    list.forEach(function (r) {
-      var em = emailsOf(r.fields.email);
-      var key;
-      if (em.length) {
-        em.forEach(function (e) { if (!(("e:" + e) in parent)) parent["e:" + e] = "e:" + e; });
-        for (var i = 1; i < em.length; i++) union("e:" + em[0], "e:" + em[i]);
-        key = "e:" + em[0];
-      } else {
-        key = "c:" + (companyKey(r.fields.company) || "?");
-        if (!(key in parent)) parent[key] = key;
-      }
-      recKey[r.id] = key;
-    });
-    var groups = {};
-    list.forEach(function (r) {
-      var g = find(recKey[r.id]);
-      (groups[g] = groups[g] || []).push(r);
-    });
-    return Object.keys(groups).map(function (g) {
-      var rs = groups[g];
-      var allEmails = [];
-      rs.forEach(function (r) { emailsOf(r.fields.email).forEach(function (e) { allEmails.push(e); }); });
-      var main = mostCommon(allEmails);
-      var others = Object.keys(allEmails.reduce(function (o, e) { o[e] = 1; return o; }, {})).filter(function (e) { return e !== main; }).sort();
-      var subs = {};
-      rs.forEach(function (r) { var k = companyKey(r.fields.company) || "~"; (subs[k] = subs[k] || []).push(r); });
-      var subList = Object.keys(subs).map(function (k) {
-        var label = mostCommon(subs[k].map(function (r) { return (r.fields.company || "").trim(); })) || "(no company name)";
-        return { key: g + "|" + k, label: label, rows: subs[k] };
-      }).sort(function (a, b) {
-        if (doneLast()) { var x = allComplete(a.rows), y = allComplete(b.rows); if (x !== y) return x ? 1 : -1; }
-        return collator.compare(sortText(a.label), sortText(b.label));
-      });
-      var title = main || (subList[0] ? subList[0].label : "(no landlord details)");
-      return { key: g, label: title, extra: others.length ? "also " + others.join(", ") : "", noEmail: !main, subs: subList, rows: rs };
-    }).sort(function (a, b) {
-      if (a.noEmail !== b.noEmail) return a.noEmail ? 1 : -1;
-      if (doneLast()) { var x = allComplete(a.rows), y = allComplete(b.rows); if (x !== y) return x ? 1 : -1; }
-      return collator.compare(sortText(a.label), sortText(b.label));
-    });
   }
   function simpleGroups(list, colId) {
     var g = {};
@@ -845,6 +810,19 @@
         '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' + (mail ? ICON_MAIL : ICON_PHONE) + (missing ? '<path d="M21 3L3 21" stroke-width="2.4"/>' : "") + "</svg></button>";
     }).join("") + "</td>";
   }
+  function stageInfo(r) {
+    var st = C.stageOf(cur, r); if (!st) return null;
+    var nm = function (c) { return c ? (c.short || c.label) : ""; };
+    if (st.state === "done") return { cls: "done", text: "Done", title: "All steps done" };
+    if (st.state === "expired") return { cls: "bad", text: "Expired - renew", title: "Finished, but the expiry date has passed" };
+    if (st.state === "issue") return { cls: "bad", text: "Issue: " + nm(st.step), title: nm(st.step) + " is marked No / issue" };
+    if (st.state === "none") return { cls: "none", text: "Not started", title: "Nothing ticked yet - next is " + nm(st.step) };
+    return { cls: "wait", text: "Waiting: " + nm(st.step), title: "Holding at " + (st.step.label) };
+  }
+  function stageCell(r) {
+    var si = stageInfo(r);
+    return '<td class="stagec" data-col="__stage">' + (si ? '<span class="stg ' + si.cls + '" title="' + esc(si.title) + '">' + esc(si.text) + "</span>" : "") + "</td>";
+  }
   function textCell(r, c, first) {
     var raw = (r.fields && r.fields[c.id]) || "";
     var v = c.kind === "date" ? fitDate(raw, widthOf(c), 96, 76, 0) || C.showDate(raw) : raw;
@@ -852,7 +830,7 @@
     var badge = "";
     if (first) {
       // One label for every row whose expiry date has passed, whatever its history.
-      if (C.isExpired(cur, r)) badge += '<span class="badge exp" title="The expiry date has passed - needs renewing">EXPIRED</span>';
+      if (C.isExpired(cur, r) && !C.progressIds(cur).length) badge += '<span class="badge exp" title="The expiry date has passed - needs renewing">EXPIRED</span>';
       else if (r.meta && r.meta.renewal && !Object.keys(r.steps || {}).length) badge += '<span class="badge renew" title="Started again for renewal - previous rounds are in Change history">RENEWAL' + (r.meta.renewal > 2 ? " " + r.meta.renewal : "") + "</span>";
       else if (r.meta && r.meta.due_again && C.isFinished(cur, r)) badge += '<span class="badge due" title="Finished, but 10ninety lists it as due again (' + esc(C.showDate(r.meta.due_again.on)) + '). Start the renewal from the ⋯ menu when you\'re ready.">DUE AGAIN</span>';
       else if (r.is_new) badge += '<span class="badge">NEW</span>';
@@ -883,13 +861,13 @@
   function rowHTML(r, shown) {
     var band = bandOf(r);
     // Colour shows progress only (a finished row stays green even once it has expired); the EXPIRED label says it has expired.
-    var bg = band === 5 ? C.PROGRESS_COLORS[4] : band >= 0 ? C.PROGRESS_COLORS[band] : "#fff";
-    var firstText = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "contact"; })[0];
+    var bg = "#fff";   // the Stage column says where each row is; rows stay white
+    var firstText = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "contact" && c.kind !== "stage"; })[0];
     var cc = commentCounts[r.id] || 0;
     return '<tr data-id="' + esc(r.id) + '"' + (picked[r.id] ? ' class="picked"' : r.__kept ? ' class="kept" title="Kept on screen after your change - it no longer matches the filter and will go when you change the filter"' : "") + ' style="background:' + bg + '"><td class="menu sticky" style="left:0"><input type="checkbox" class="selbox" data-act="sel"' + (selected[r.id] ? " checked" : "") + ' aria-label="Select row">' +
       '<button class="rowmenu" data-act="menu" title="More options">⋯</button>' +
       (cc ? '<button class="cmt" data-act="cmt" title="' + cc + ' comment' + (cc > 1 ? "s" : "") + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16v12H8l-4 4z"/></svg>' + cc + "</button>" : "") + "</td>" +
-      shown.map(function (c) { return c.kind === "step" ? stepCell(r, c) : c.kind === "contact" ? contactCell(r, c) : textCell(r, c, c === firstText); }).join("") + "</tr>";
+      shown.map(function (c) { return c.kind === "step" ? stepCell(r, c) : c.kind === "contact" ? contactCell(r, c) : c.kind === "stage" ? stageCell(r) : textCell(r, c, c === firstText); }).join("") + "</tr>";
   }
 
   var aiSearch = { key: "", ids: null }, freshView = false, picked = {};
@@ -960,7 +938,7 @@
       (aiNote ? ' <span class="ainote">· ✨ ' + esc(aiNote) + "</span>" : '<span id="matchIn">' + esc(matchSummary(list)) + "</span>");
     renderSummary();
     var sortCol = prefs.sort && prefs.sort.col;
-    var firstShownText = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "contact"; })[0];
+    var firstShownText = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "contact" && c.kind !== "stage"; })[0];
     var head = "<colgroup><col style=\"width:" + MENU_W + "px\">" + shown.map(function (c) { return '<col data-col="' + esc(c.id) + '" style="width:' + widthOf(c) + 'px">'; }).join("") + "</colgroup>" +
       '<thead><tr><th class="menu sticky" style="left:0"><input type="checkbox" class="selbox" data-act="selall" title="Select all shown"' + (list.length && list.every(function (r) { return selected[r.id]; }) ? " checked" : "") + '></th>' + shown.map(function (c) {
         var first = c === firstShownText;
@@ -973,8 +951,8 @@
     if (!list.length) {
       body = '<tr><td colspan="' + span + '" class="empty-state">' + (records.length ? "Nothing matches these filters." :
         "No " + noun() + " yet. Use Import" + (me.is_admin ? " (or bring across your desktop tracker's data there)" : "") + ", or + Add row.") + "</td></tr>";
-    } else if (prefs.group && cur.group_col && colById(cur.group_col)) {
-      var groups = cur.import_preset === "ins_10ninety" ? landlordGroups(list) : simpleGroups(list, cur.group_col);
+    } else if (groupColId()) {
+      var groups = simpleGroups(list, groupColId());
       groups.forEach(function (g) {
         lastGroups.push(g);
         var folded = !!prefs.folded[g.key] && !F.search;   // searching opens the groups so matches are visible
@@ -1017,7 +995,7 @@
     if (freshView && records.length) {
       freshView = false;
       wrap.scrollTop = 0; wrap.scrollLeft = 0;
-      if (prefs.group && lastGroups.length > 1) {
+      if (groupColId() && lastGroups.length > 1) {
         var want = {};
         lastGroups.forEach(function (g) { want[g.key] = true; });
         if (Object.keys(want).some(function (k) { return !prefs.folded[k]; })) { prefs.folded = want; savePrefs(); render(); }
@@ -1503,8 +1481,8 @@
       '<label>Name<input type="text" id="msName" value="' + esc(cur.name) + '"></label>' +
       '<label>Tile letters (if there\'s no logo)<input type="text" id="msShort" maxlength="4" value="' + esc(cur.short_code) + '"></label>' +
       '<label>Colour<input type="color" id="msColor" value="' + esc(cur.color) + '" style="height:34px;width:100%"></label>' +
-      '<label>Row turns green when this is ticked<select id="msConf">' + stepOpts() + "</select></label>" +
-      '<label>Group rows by<select id="msGroup">' + groupOpts() + "</select></label>" +
+      '<label>Counts as Done when this is ticked<select id="msConf">' + stepOpts() + "</select></label>" +
+
       '<label>Words for the rows (e.g. tenants)<input type="text" id="msNoun" value="' + esc(noun()) + '"></label>' +
       '<label class="chk"><input type="checkbox" id="msNA"' + (cur.allow_na ? " checked" : "") + "> Steps can be marked N/A</label>" +
       '<label class="chk"><input type="checkbox" id="msCounts"' + (cur.show_counts ? " checked" : "") + "> Show counts under the title</label>" +
@@ -1512,6 +1490,15 @@
       '<label class="chk"><input type="checkbox" id="msDash"' + (cur.settings && cur.settings.dashboard ? " checked" : "") + "> Summary panel (counts per step)</label></div>" +
       '<h4 style="color:#c23a3a">Delete this section</h4><p class="note">Removes the section and everything in it for everyone.</p><button class="btn danger" id="msDel">Delete section…</button>',
       '<button class="btn" id="mcCancel">Cancel</button><button class="btn primary" id="mcSave">Save changes</button>', true);
+    // A date can be worked out from another date in this section (e.g. Next inspection = Last inspection + 6 months).
+    function autoDateCtl(c) {
+      var others = work.filter(function (o) { return o.kind === "date" && o.id !== c.id && o.auto_from !== c.id; });
+      if (!others.length) return '<span class="colopts"></span>';
+      return '<span class="colopts autod" title="Fill this date in automatically from another date">' +
+        '<select data-f="afrom"><option value="">typed in</option>' + others.map(function (o) {
+          return '<option value="' + esc(o.id) + '"' + (c.auto_from === o.id ? " selected" : "") + ">= " + esc(o.label) + "</option>"; }).join("") + "</select>" +
+        (c.auto_from ? '<span>+</span><input type="number" min="1" max="120" data-f="amonths" value="' + esc(String(+c.auto_months || 6)) + '"><span>months</span>' : "") + "</span>";
+    }
     function drawList() {
       m.q("#mcList").innerHTML = work.map(function (c, i) {
         var locked = c.kind === "key";
@@ -1520,7 +1507,7 @@
           '<input type="text" data-f="short" value="' + esc(c.short || "") + '" placeholder="' + esc(shortLabel(Object.assign({}, c, { short: "" }))) + '" title="Short heading shown in the grid (the full name shows on hover)">' +
           '<span class="kind">' + kindName(c.kind) + "</span>" +
           (c.kind === "step" ? '<span class="colopts"><label class="chk" title="A chaser (follow-up, escalation) is recorded but doesn\'t count towards the row\'s progress colour"><input type="checkbox" data-f="chaser"' + (c.chaser ? " checked" : "") + "> chaser</label>" +
-            '<label class="chk" title="Can be done many times - shows a count and the last date, and clicking it lists each one (e.g. Followed up)"><input type="checkbox" data-f="multi"' + (c.multi ? " checked" : "") + "> repeats</label></span>" : "<span></span>") +
+            '<label class="chk" title="Can be done many times - shows a count and the last date, and clicking it lists each one (e.g. Followed up)"><input type="checkbox" data-f="multi"' + (c.multi ? " checked" : "") + "> repeats</label></span>" : c.kind === "date" ? autoDateCtl(c) : "<span></span>") +
           '<button class="btn small" data-f="up" ' + (i === 0 ? "disabled" : "") + ' title="Move left">↑</button>' +
           '<button class="btn small" data-f="down" ' + (i === work.length - 1 ? "disabled" : "") + ' title="Move right">↓</button>' +
           (locked ? '<span class="hint">used to match rows</span>' : '<button class="btn small danger" data-f="del">Delete</button>') + "<span></span></div>";
@@ -1537,6 +1524,8 @@
       var row = e.target.closest("[data-i]"); if (!row) return;
       if (e.target.getAttribute("data-f") === "vis") work[+row.getAttribute("data-i")].visible = e.target.checked;
       if (e.target.getAttribute("data-f") === "multi") { var mc = work[+row.getAttribute("data-i")]; if (e.target.checked) mc.multi = true; else delete mc.multi; }
+      if (e.target.getAttribute("data-f") === "afrom") { var ac = work[+row.getAttribute("data-i")]; if (e.target.value) { ac.auto_from = e.target.value; ac.auto_months = ac.auto_months || "6"; } else { delete ac.auto_from; delete ac.auto_months; } drawList(); return; }
+      if (e.target.getAttribute("data-f") === "amonths") { var am = Math.round(+e.target.value); if (am >= 1 && am <= 120) work[+row.getAttribute("data-i")].auto_months = String(am); else e.target.value = work[+row.getAttribute("data-i")].auto_months || 6; }
       if (e.target.getAttribute("data-f") === "chaser") { var cc = work[+row.getAttribute("data-i")]; if (e.target.checked) cc.chaser = true; else delete cc.chaser; }
     });
     m.q("#mcList").addEventListener("click", function (e) {
@@ -1546,7 +1535,7 @@
       if (f === "down" && i < work.length - 1) { var t2 = work[i + 1]; work[i + 1] = work[i]; work[i] = t2; }
       if (f === "del") work.splice(i, 1);
       drawList();
-      m.q("#msConf").innerHTML = stepOpts(); m.q("#msGroup").innerHTML = groupOpts();
+      m.q("#msConf").innerHTML = stepOpts();
     });
     m.q("#mcAdd").onclick = function () {
       var label = m.q("#mcNew").value.trim();
@@ -1554,7 +1543,7 @@
       work.push({ id: C.slugId(label, work.map(function (c) { return c.id; }).concat(cols().map(function (c) { return c.id; }))), label: label, kind: m.q("#mcKind").value, visible: true });
       m.q("#mcNew").value = "";
       drawList();
-      m.q("#msConf").innerHTML = stepOpts(); m.q("#msGroup").innerHTML = groupOpts();
+      m.q("#msConf").innerHTML = stepOpts();
     };
     m.q("#mcCancel").onclick = function () { m.remove(); };
     m.q("#mcSave").onclick = async function () {
@@ -1563,13 +1552,15 @@
       var patch = {
         columns: work.map(function (c) { c.label = (c.label || "").trim() || c.id; return c; }),
         name: m.q("#msName").value.trim() || cur.name, short_code: m.q("#msShort").value.trim(),
-        color: m.q("#msColor").value, confirmed_col: m.q("#msConf").value || null, group_col: m.q("#msGroup").value || null,
+        color: m.q("#msColor").value, confirmed_col: m.q("#msConf").value || null, group_col: null,
         allow_na: m.q("#msNA").checked, show_counts: m.q("#msCounts").checked, settings: settings
       };
       var r = await sb.from("sections").update(patch).eq("id", cur.id).select().single();
       if (r.error) return fail(r.error);
       Object.assign(cur, r.data);
       m.remove(); renderSidebar(); renderToolbar(); render(); $("sectTitle").textContent = cur.name; savedNow();
+      // Worked-out dates may have changed: bring every row into line, then show the result.
+      if (work.some(function (c) { return c.auto_from; })) sb.rpc("run_auto_tidy").then(function (t) { if (!t.error && view === "section") loadSectionData(); }, function () { /* nightly run catches it */ });
     };
     m.q("#msDel").onclick = function () { deleteSection(cur, function () { m.remove(); }); };
   }
@@ -2931,14 +2922,9 @@
     try { prevSeen = localStorage.getItem(seenKey); localStorage.setItem(seenKey, new Date().toISOString()); } catch (e) { /* ignore */ }
     var hello = pickGreeting(prevSeen);
     page.innerHTML = '<div class="page"><h1>' + esc(hello) + '</h1><p class="sub" id="hStatus">&nbsp;</p><div class="hgrid" id="hCards" style="--n:' + Math.max(1, Math.min(sections.length, 4)) + ';--n2:' + Math.max(1, Math.min(Math.ceil(sections.length / 2), 2)) + '"><p class="hint">Loading…</p></div>' +
-      '<h2>Needs a look</h2><p class="note" style="margin-top:-6px">Found automatically: things only you can decide. Routine tidying (spacing, email formatting, details 10ninety already has, worked-out dates) happens on its own every night and after each sync.</p>' +
-      '<div class="panel scrollbox" data-box="look"><table class="plain" id="hLook"><tbody><tr><td class="hint">Checking…</td></tr></tbody></table></div>' +
-      '<h2>Who to chase <span class="hint" id="hChaseN"></span></h2><p class="note" style="margin-top:-6px">Emailed a while ago with no reply yet. ✉ Email opens the right template, addressed and filled in - one email per landlord covers all their properties.</p>' +
-      '<div class="tpltabs audtabs" id="hChaseTabs"></div><div class="panel scrollbox" data-box="chase"><table class="plain" id="hChase"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
-      '<h2>10ninety exports <a class="btn small" href="#sync10" data-nav style="margin-left:8px;vertical-align:middle">⇅ Sync from 10ninety</a></h2>' +
-      (syncWaiting() ? '<div class="syncwait">A sync from ' + esc(nowStampFrom(syncData().at)) + " has " + syncWaiting() + " section" + (syncWaiting() > 1 ? "s" : "") + ' still to review. <a class="btn small primary" href="#sync10" data-nav>Continue reviewing</a></div>' : "") + ' <p class="note" style="margin-top:-6px">When each section last had a fresh export imported, and when the next one is due.' + (me.is_admin ? " Change how often in the How often column." : "") + '</p>' +
-      '<div class="panel"><table class="plain" id="hImports"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
-      '<h2>Recent changes</h2><div class="tpltabs audtabs" id="hRecTabs"></div><div class="panel scrollbox" data-box="recent"><table class="plain" id="hRecent"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div></div>';
+      '<div class="hsync" id="hSync"></div>' +
+      foldHTML("look", "Needs a look", '<p class="note">Found automatically: things only you can decide. Routine tidying happens on its own every night and after each sync.</p><div class="panel scrollbox" data-box="look"><table class="plain" id="hLook"><tbody><tr><td class="hint">Checking…</td></tr></tbody></table></div>') +
+      foldHTML("recent", "Recent changes", '<div class="tpltabs audtabs" id="hRecTabs"></div><div class="panel scrollbox" data-box="recent"><table class="plain" id="hRecent"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>') + '</div>';
     var all;
     try { all = await loadAll(); } catch (e) { fail(e); return; }
     if (view !== "home") return;
@@ -2959,24 +2945,15 @@
       function stat(kind, val, label, cls) { return val ? '<a class="hstat ' + cls + '" href="' + sectHref(s.id, "k=" + kind) + '" data-nav><b>' + val + "</b>" + label + "</a>" : '<span class="hstat ' + cls + '" disabled><b>0</b>' + label + "</span>"; }
       return '<div class="hcard"' + scStyle(s) + '><a class="top" href="' + sectHref(s.id) + '" data-nav>' + (s.icon ? '<img src="assets/' + esc(s.icon) + '" alt="">' : tileHTML(s)) +
         "<div><b>" + esc(s.name) + '</b><div class="hint">' + act.length + " active " + esc(nounS) + (rs.length - act.length ? " · " + (rs.length - act.length) + " ignored" : "") + "</div></div></a>" +
-        // The same tiles in the same places on every card; ones that don't apply to a section show a dash.
-        '<div class="hstats">' + [
-          [hasSteps, "outstanding", "in progress", "warn"], [hasSteps, "complete", "complete", "good"], [hasSteps, "issues", "No / issue", "bad"],
-          [hasSteps && C.emailPlan(s).enabled && C.emailPlan(s).send.length > 0, "chase", "due a chaser", "warn"],
-          [hasWarn, "expired", "expired", "bad"], [hasWarn, "soon", "expiring in 30 days", "warn"],
-          [C.columnsOf(s).some(function (c) { return c.due; }), "insp", "inspections due", "bad"], [true, "dupes", "possible duplicates", "warn"]
-        ].map(function (t) {
-          if (!t[0]) return '<span class="hstat na" title="Not tracked in ' + esc(s.name) + '"><b>–</b>' + t[2] + "</span>";
-          return stat(t[1], t[1] === "dupes" ? dups : n(t[1]), t[2], t[3]);
-        }).join("") + "</div></div>";
+        homeStats(s, act, n, hasSteps, hasWarn) + "</div>";
+
     }).join("") || '<p class="hint">No sections yet.</p>';
     chaseData = sections.map(function (s) { return { sec: s, records: all.records, rules: all.rules }; });
-    if (!tplLoaded) await loadTemplates();
-    drawChase();
     drawLook(info);
+    initFolds(page);
     await refreshImportStatus();
     if (view !== "home") return;
-    drawImports();
+    drawSyncLine();
     var h = await sb.from("record_history").select("*").order("changed_at", { ascending: false }).limit(200);
     if (view !== "home") return;
     $("hStatus").textContent = situationLine(prevSeen, h.data || []);
@@ -2994,8 +2971,26 @@
       recTab = b.getAttribute("data-au"); drawRecent();
     });
     drawRecent();
+    var today = C.todayISO(), nToday = h.data.filter(function (x) { return x.kind !== "auth" && String(x.changed_at || "").slice(0, 10) === today; }).length;
+    setFoldCount("recent", nToday ? nToday + " today" : "");
   }
 
+  // ---------- Home card: a wheel showing how much is done, and only what needs doing as numbers
+  function homeStats(s, act, n, hasSteps, hasWarn) {
+    var canChase = hasSteps && C.emailPlan(s).enabled && C.emailPlan(s).send.length > 0;
+    var dueRows = act.filter(function (r) { return (hasWarn && (specialMatchIn(s, r, "expired") || specialMatchIn(s, r, "soon"))) || specialMatchIn(s, r, "insp"); });
+    var todo = hasSteps ? n("outstanding") : 0, chase = canChase ? n("chase") : 0, due = dueRows.length;
+    var bits = [];
+    if (todo) bits.push('<a href="' + sectHref(s.id, "k=outstanding") + '" data-nav>' + todo + " to do</a>");
+
+    if (due) bits.push('<a href="' + sectHref(s.id, "r=" + encodeURIComponent(dueRows.map(function (r) { return r.id; }).join(","))) + '" data-nav class="bad">' + due + " expiring</a>");
+    var info = '<div class="hsum">' + (bits.join('<span class="dot">·</span>') || '<span class="hint">All up to date ✓</span>') + "</div>";
+    if (!hasSteps) return '<div class="hwheel">' + info + "</div>";
+    var done = act.filter(function (r) { return C.progressBand(s, r) === 4; }).length, pd = act.length ? done / act.length * 100 : 0;
+    return '<div class="hwheel" title="' + done + " of " + act.length + ' done"><svg viewBox="0 0 42 42" width="64" height="64" aria-hidden="true"><circle r="15.915" cx="21" cy="21" fill="none" stroke="#e8ecf1" stroke-width="5"/>' +
+      (pd ? '<circle r="15.915" cx="21" cy="21" fill="none" stroke="#475569" stroke-width="5" stroke-linecap="round" stroke-dasharray="' + pd.toFixed(2) + " " + (100 - pd).toFixed(2) + '" stroke-dashoffset="25"/>' : "") +
+      '<text x="21" y="23.5" text-anchor="middle" font-size="8" font-weight="700" fill="#1f2937">' + Math.round(pd) + "%</text></svg>" + info + "</div>";
+  }
   // ---------- Home: "Needs a look" - checks that run by themselves and only list what needs a person
   var EMAIL_OK = /^[^@\s;,]+@[^@\s;,]+\.[a-z]{2,}$/i;
   function lookChecks(s, act, dups) {
@@ -3022,6 +3017,8 @@
       var backwards = act.filter(function (r) { var a = (r.fields || {})[start.id], b = (r.fields || {})[exp.id]; return a && b && b < a; });
       if (backwards.length) out.push({ what: backwards.length + " expiry date" + (backwards.length === 1 ? "" : "s") + " before the start date", why: "One of the two dates is probably a typo.", ids: ids(backwards) });
     }
+    var iss = act.filter(function (r) { var st = C.stageOf(s, r); return st && st.state === "issue"; });
+    if (iss.length) out.push({ what: iss.length + " marked No / issue", why: "A step was marked as a problem. Sort it out, then tick or clear it.", ids: ids(iss) });
     var due = act.filter(function (r) { return r.meta && r.meta.due_again && C.isFinished(s, r); });
     if (due.length) out.push({ what: due.length + " finished but due again", why: "10ninety lists them as due. When you're ready, ⋯ → Start renewal (the ticks are kept in history).", ids: ids(due) });
     return out;
@@ -3030,6 +3027,7 @@
     var host = $("hLook"); if (!host) return;
     var rows = [];
     info.forEach(function (x) { lookChecks(x.s, x.act, x.dups).forEach(function (c) { rows.push({ s: x.s, c: c }); }); });
+    setFoldCount("look", rows.length ? String(rows.length) : "✓");
     host.innerHTML = rows.length ? "<tbody>" + rows.map(function (o) {
       var href = o.c.href || sectHref(o.s.id, "r=" + encodeURIComponent(o.c.ids.join(",")));
       return '<tr class="scrow"' + scStyle(o.s) + "><td style=\"white-space:nowrap\">" + secTag(o.s) + "</td><td><b>" + esc(o.c.what) + '</b><div class="hint">' + esc(o.c.why) + '</div></td><td style="text-align:right"><a class="btn small" href="' + href + '" data-nav>Show</a></td></tr>';
@@ -3087,8 +3085,7 @@
     var bits = [];
     var overdue = sections.filter(function (s) { var st = importStatus(s); return st.tracked && (st.overdue || st.today); });
     var soon = sections.filter(function (s) { var st = importStatus(s); return st.tracked && !st.overdue && !st.today && st.dueIn <= 2; });
-    if (overdue.length) bits.push(listNames(overdue.map(function (s) { return s.name; })) + (overdue.length > 1 ? " are" : " is") + " due a fresh 10ninety export.");
-    else if (soon.length) bits.push(listNames(soon.map(function (s) { return s.name; })) + " export" + (soon.length > 1 ? "s are" : " is") + " due " + (importStatus(soon[0]).dueIn === 1 ? "tomorrow." : "in 2 days."));
+    // (the sync line below the cards says what's due)
     if (prevSeen) {
       var since = new Date(prevSeen), by = {};
       hist.forEach(function (x) {
@@ -3105,6 +3102,30 @@
       return prevSeen ? calm[Math.floor(Math.random() * calm.length)] : "Everything's set up and ready.";
     }
     return bits.join(" ");
+  }
+  // ---------- Home: folded sections that remember whether you left them open
+  function foldHTML(key, title, inner) {
+    var open = false; try { open = localStorage.getItem("gw:fold:" + key) === "1"; } catch (e) { /* ignore */ }
+    return '<details class="hfold" data-fold="' + key + '"' + (open ? " open" : "") + '><summary><span class="ft">' + esc(title) + '</span><span class="fcount" id="hFold_' + key + '"></span></summary><div class="fbody">' + inner + "</div></details>";
+  }
+  function initFolds(root) {
+    root.querySelectorAll("details.hfold").forEach(function (d) {
+      d.addEventListener("toggle", function () { try { localStorage.setItem("gw:fold:" + d.getAttribute("data-fold"), d.open ? "1" : "0"); } catch (e) { /* ignore */ } });
+    });
+  }
+  function setFoldCount(key, text) { var el = $("hFold_" + key); if (el) el.textContent = text; }
+  // ---------- Home: one line about the 10ninety sync
+  function drawSyncLine() {
+    var host = $("hSync"); if (!host) return;
+    var due = sections.filter(function (s) { var st = importStatus(s); return st.tracked && (st.overdue || st.today); });
+    var last = sections.map(function (s) { return lastImport[s.id] && lastImport[s.id].at; }).filter(Boolean).sort().pop();
+    var waiting = syncWaiting();
+    var txt = waiting ? "the sync from " + esc(nowStampFrom(syncData().at)) + " has " + waiting + " section" + (waiting > 1 ? "s" : "") + " still to review"
+      : due.length ? esc(listNames(due.map(function (s) { return s.name; }))) + (due.length > 1 ? " are" : " is") + " due a sync"
+      : last ? "last synced " + (daysSince(last) === 0 ? "today" : daysSince(last) === 1 ? "yesterday" : dayWord(daysSince(last)) + " ago") : "not synced yet";
+    var warn = waiting || due.length;
+    host.className = "hsync" + (warn ? " due" : "");
+    host.innerHTML = "<span>⇅ 10ninety: " + txt + '</span><a class="btn small' + (warn ? " primary" : "") + '" href="#sync10" data-nav>' + (waiting ? "Continue reviewing" : "Sync now") + "</a>";
   }
   function drawImports() {
     var rows = sections.map(function (s) {
@@ -3435,44 +3456,16 @@
       '<label class="chk" style="flex-direction:row;align-self:center"><input type="checkbox" id="stAdmin"> Admin</label><button class="btn primary" id="stAdd">Add and send invite</button></div><div class="hint" id="stMsg"></div>' +
       '<h2>Sections</h2><div class="panel"><table class="plain"><thead><tr><th>Order</th><th>Section</th><th>Rows</th><th></th></tr></thead><tbody id="scBody"></tbody></table></div>' +
       '<div style="margin-top:10px"><button class="btn" id="scNew">+ New section</button></div>' +
-      '<h2>Worked-out dates</h2><p class="note">Dates the tracker fills in for you from another date. Change the gap here and every row updates straight away.</p>' +
-      '<div class="panel"><table class="plain"><thead><tr><th>Section</th><th>Date</th><th>Worked out as</th></tr></thead><tbody id="adBody"></tbody></table></div>' +
+      '<h2>10ninety exports</h2><p class="note">When each section last had a fresh export imported, and how often one is due.</p>' +
+      '<div class="panel"><table class="plain" id="hImports"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
       '<h2>Automatic tidy</h2><p class="note">Runs by itself every night at 03:10 (after the backup) and straight after every import or sync. It only makes safe, mechanical fixes; anything needing a decision goes to <b>Needs a look</b> on Home. Its changes show in the audit trail as "Automatic".</p>' +
       '<div class="panel"><table class="plain"><thead><tr><th>Ran</th><th>What it did</th></tr></thead><tbody id="tdBody"><tr><td colspan="2" class="hint">Loading…</td></tr></tbody></table></div>' +
       '<div style="margin-top:10px"><button class="btn" id="tdNow">Run it now</button></div>' +
       '<h2>Backups</h2><p class="note">A full copy of everything is taken automatically every night (the last 30 are kept). You can also take one now and download it. Keep downloaded backups somewhere safe, such as OneDrive.</p>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="bkNow">Back up now and download</button><button class="btn" id="bkXls">Download everything as Excel</button></div>' +
       '<div class="panel" style="margin-top:10px"><table class="plain"><thead><tr><th>Taken</th><th>Type</th><th>By</th><th>Rows</th><th></th></tr></thead><tbody id="bkBody"><tr><td colspan="5" class="hint">Loading…</td></tr></tbody></table></div></div>';
-    loadStaff(); drawSections(); loadBackups(); drawAutoDates(); loadTidy();
+    loadStaff(); drawSections(); loadBackups(); loadTidy(); refreshImportStatus().then(function () { if (view === "settings") drawImports(); });
 
-    function drawAutoDates() {
-      var rows = [];
-      sections.forEach(function (s) {
-        var cs = C.columnsOf(s);
-        cs.forEach(function (c) {
-          if (c.kind !== "date" || !c.auto_from) return;
-          var src = cs.filter(function (x) { return x.id === c.auto_from; })[0];
-          rows.push('<tr class="scrow"' + scStyle(s) + ' data-s="' + esc(s.id) + '" data-c="' + esc(c.id) + '"><td>' + secTag(s) + "</td><td><b>" + esc(c.label) + "</b></td><td>" + esc(src ? src.label : c.auto_from) +
-            ' + <input type="number" min="1" max="120" step="1" data-f="months" value="' + esc(String(+c.auto_months || 6)) + '" style="width:70px"> months</td></tr>');
-        });
-      });
-      $("adBody").innerHTML = rows.join("") || '<tr><td colspan="3" class="hint">No worked-out dates set up.</td></tr>';
-    }
-    $("adBody").addEventListener("change", async function (e) {
-      var inp = e.target.closest('[data-f="months"]'); if (!inp) return;
-      var tr = inp.closest("[data-s]"), s = sectById(tr.getAttribute("data-s")), cid = tr.getAttribute("data-c");
-      var m = Math.round(+inp.value);
-      if (!(m >= 1 && m <= 120)) { toast("Type a number of months between 1 and 120."); drawAutoDates(); return; }
-      var newCols = (s.columns || []).map(function (c) { return c.id === cid ? Object.assign({}, c, { auto_months: String(m) }) : c; });
-      var r = await sb.from("sections").update({ columns: newCols }).eq("id", s.id);
-      if (r.error) return fail(r.error);
-      await loadSections();
-      var t = await sb.rpc("run_auto_tidy");
-      if (t.error) return fail(t.error);
-      var n = (t.data && t.data.dates_worked_out) || 0;
-      savedNow(); toast("Gap set to " + m + " months" + (n ? " - " + n + " row" + (n === 1 ? "" : "s") + " updated" : "") + ".");
-      drawAutoDates(); loadTidy();
-    });
     function tidyText(r) {
       var parts = [], a = function (n, one, many) { if (n) parts.push(n + " " + (n === 1 ? one : many)); };
       r = r || {};

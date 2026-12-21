@@ -138,6 +138,24 @@
     return Math.min(1 + Math.floor((done - 1) / Math.max(ids.length - 1, 1) * 3), 3);
   }
 
+  // Where a row is holding - the same rule in every section:
+  //   done     the confirming tick is on, or every progress step is ticked / N/A
+  //   issue    a step is marked "No / issue"
+  //   expired  done, but the expiry date has passed (needs renewing)
+  //   none     no progress step ticked yet
+  //   wait     otherwise: waiting on the first unticked progress step, in column order
+  // Chasers (Followed up etc.) never count - they're how you get there, not a stage.
+  function stageOf(section, rec) {
+    var cols = columnsOf(section).filter(function (c) { return c.kind === "step" && !c.chaser; });
+    if (!cols.length) return null;
+    var issue = cols.filter(function (c) { return stepValue(rec, c.id) === "no"; })[0];
+    if (issue) return { state: "issue", step: issue };
+    if (progressBand(section, rec) === 4) return { state: isExpired(section, rec) ? "expired" : "done" };
+    var next = cols.filter(function (c) { return !isDone(stepValue(rec, c.id)); })[0];
+    var anyDone = cols.some(function (c) { return isDone(stepValue(rec, c.id)); });
+    return anyDone && next ? { state: "wait", step: next } : { state: "none", step: next || cols[0] };
+  }
+
   // ------------------------------------------------------------------ ignore rules
   function ruleMatches(rec, rule) {
     var value = norm(rule.value);
@@ -1060,7 +1078,7 @@
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,
     stepMatches: stepMatches, convertOldRtr: convertOldRtr, findDuplicates: findDuplicates, similarTo: similarTo, compareRows: compareRows, aiGate: aiGate, addrInfo: addrInfo, simplifyAddress: simplifyAddress, convertOldIns: convertOldIns,
-    emailPlan: emailPlan, addMonths: addMonths, isFinished: isFinished, chaseState: chaseState, followLog: followLog, followCount: followCount, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
+    emailPlan: emailPlan, addMonths: addMonths, isFinished: isFinished, stageOf: stageOf, chaseState: chaseState, followLog: followLog, followCount: followCount, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Core;
   else root.Core = Core;

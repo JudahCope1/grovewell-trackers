@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-21d">
+<meta name="gw-build" content="2026-12-21f">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -97,7 +97,7 @@ a.plainlink:hover span:last-child,a.plainlink:hover{text-decoration:underline}
 .hgrid{display:grid;grid-template-columns:repeat(var(--n,3),minmax(0,1fr));gap:14px}
 @media (max-width:1250px){.hgrid{grid-template-columns:repeat(var(--n2,2),minmax(0,1fr))}}
 @media (max-width:700px){.hgrid{grid-template-columns:minmax(0,1fr)}}
-.hcard[style*="--sc"]{border-top:4px solid var(--sc)}
+
 .hcard{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
 .hcard .top{display:flex;gap:12px;align-items:center;cursor:pointer}
 .hcard .top img,.hcard .top .tile{width:40px;height:40px;border-radius:8px}
@@ -107,6 +107,26 @@ a.plainlink:hover span:last-child,a.plainlink:hover{text-decoration:underline}
 .hstat b{display:block;font-size:20px;color:var(--ink)}
 .hstat:hover:not([disabled]){border-color:var(--accent)}.hstat[disabled]{cursor:default;opacity:.55}
 .hstat{min-height:52px}.hstat.na{opacity:.45;background:#fbfcfd;cursor:default}.hstat.na b{color:var(--muted)}
+.hlines{display:flex;flex-direction:column;border-top:1px solid var(--line2)}
+.hline{display:flex;align-items:baseline;gap:10px;padding:7px 2px;border-bottom:1px solid var(--line2);font-size:13px;color:var(--muted);text-decoration:none}
+.hline b{min-width:34px;text-align:right;font-size:18px;color:var(--ink)}.hline i{margin-left:auto;font-style:normal;color:var(--muted)}
+.hline.warn b{color:#b54708}.hline.bad b{color:#b42318}.hline.zero b,.hline.na b{color:var(--muted);font-weight:500}.hline.na{opacity:.5}a.hline:hover{background:#f8fafc}
+.hbig{display:flex;align-items:baseline;gap:10px;padding:10px 12px;border:1px solid var(--line2);border-radius:10px;background:#f8fafc;text-decoration:none;color:var(--muted)}
+.hbig b{font-size:30px;color:#b54708}.hbig small{display:block;font-size:12px;margin-top:2px}.hbig i{margin-left:auto;font-style:normal}.hbig:hover{border-color:var(--accent)}
+.hbar{display:flex;height:10px;border-radius:6px;overflow:hidden;background:#eef1f5;gap:2px}.hbar i{display:block}
+.hsum{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:2px}.hsum a{color:var(--ink);font-weight:600;text-decoration:none}.hsum a.bad{color:#b42318}.hsum a:hover{text-decoration:underline}.hsum .dot{display:none}
+.hwheel{display:flex;align-items:center;gap:12px}
+.hsync{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:16px 0 10px;padding:10px 14px;background:#fff;border:1px solid var(--line);border-radius:12px;font-size:14px}
+.hsync.due{background:#fffaf0;border-color:#f3dcae}
+details.hfold{background:#fff;border:1px solid var(--line);border-radius:12px;margin:0 0 10px}
+details.hfold>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:12px 14px;font-weight:600;font-size:15px}
+details.hfold>summary::-webkit-details-marker{display:none}
+details.hfold>summary:before{content:"▸";color:var(--muted);font-size:12px;width:10px}
+details.hfold[open]>summary:before{content:"▾"}
+details.hfold .fcount{margin-left:auto;font-weight:500;font-size:12px;color:#374151;background:#f1f3f6;border-radius:999px;padding:1px 10px}
+details.hfold .fcount:empty{display:none}
+details.hfold .fbody{padding:0 14px 14px}
+details.hfold .fbody .note{margin-top:0}
 .hstat.bad b{color:#b42318}.hstat.warn b{color:#b54708}.hstat.good b{color:#1f6b3d}
 .panel{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:auto}
 .filters{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px}
@@ -131,6 +151,9 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed}
 .grid th{position:sticky;top:0;z-index:3;background:#eef1f5;font-size:12.5px;font-weight:600;color:#26324a;text-align:left;padding:0 8px;height:38px;border-bottom:1px solid #cfd6e2;border-right:1px solid var(--line);user-select:none;vertical-align:middle;white-space:nowrap;line-height:1.2}
 .grid th.stepcol{text-align:left}
 .colopts{display:flex;gap:8px;white-space:nowrap}
+.colopts.autod{gap:4px;align-items:center;font-size:12px;color:var(--muted)}
+.colopts.autod select{max-width:120px;padding:3px 4px;font-size:12px}
+.colopts.autod input{width:44px;padding:3px 4px;font-size:12px}
 .grid th .lab{cursor:pointer;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .grid th .rz{position:absolute;right:-4px;top:0;bottom:0;width:9px;cursor:col-resize;z-index:4}
 .grid th .rz:hover,.grid th .rz.drag{background:rgba(47,111,223,.35)}
@@ -195,7 +218,7 @@ tr.grp .cnt{font-weight:400;color:var(--muted);margin-left:8px}
 .modal h4{margin:16px 0 8px;font-size:14px}
 .modal p.note{color:var(--muted);margin:4px 0 10px;font-size:13px}
 .collist{display:flex;flex-direction:column;gap:6px}
-.colrow{display:grid;grid-template-columns:22px minmax(0,1fr) 130px 104px 170px 34px 34px 130px 0;gap:6px;align-items:center;padding:6px;border:1px solid var(--line2);border-radius:8px}
+.colrow{display:grid;grid-template-columns:22px minmax(0,1fr) 130px 104px 230px 34px 34px 130px 0;gap:6px;align-items:center;padding:6px;border:1px solid var(--line2);border-radius:8px}
 .colrow .kind{font-size:12px;color:var(--muted)}
 .formgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 .formgrid label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
@@ -323,15 +346,18 @@ tr.grp .fold.mail:hover{background:#d4e3fd}
   #matchIn{color:#5b6472;margin-left:10px}
 
 /* ---------- section colour-coding (audit, templates, settings, pop-ups) ---------- */
-.stag{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;padding:1px 8px 1px 2px;border-radius:7px;background:color-mix(in srgb,var(--sc) 9%,#fff)}
+.stag{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;padding:1px 8px 1px 2px;border-radius:7px;background:#f1f3f6;color:#374151}
+.stg{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;padding:2px 8px;border-radius:999px;font-size:12px;line-height:1.4}
+.stg.none{background:#f1f3f6;color:#4b5563}.stg.wait{background:#fff4e0;color:#8a4b00}.stg.done{background:#e7f5ec;color:#1f6b3d}.stg.bad{background:#fdecec;color:#a12a1d}
+.grid td.stagec{white-space:nowrap;overflow:hidden}
 .stag .tile{width:20px;height:20px;font-size:9px}
 .stag .tile img{width:20px;height:20px}
-tr.scrow>td:first-child{box-shadow:inset 3px 0 0 var(--sc)}
+
 .tpltab{border-bottom:3px solid transparent}
-.tpltab.on{border-bottom-color:var(--sc);background:color-mix(in srgb,var(--sc) 8%,#fff)}
-.tplwrap .panel{border-top:3px solid var(--sc,var(--line))}
-.tplwrap .tplitem.on{box-shadow:inset 3px 0 0 var(--sc)}
-.modal.sc{border-top:4px solid var(--sc)}
+.tpltab.on{border-bottom-color:#475569;background:#f1f3f6}
+
+.tplwrap .tplitem.on{box-shadow:inset 3px 0 0 #475569}
+
 .modal.sc header h3{display:flex;align-items:center;gap:8px}
 .modal.sc header h3 .tile{width:24px;height:24px;font-size:10px}
 .modal.sc header h3 .tile img{width:24px;height:24px}
@@ -425,11 +451,6 @@ tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12
       <label class="f"><span>Search in</span><select id="fSearchIn" title="Which column the search looks in"></select></label>
       <div class="f"><span>&nbsp;</span><label class="chk"><input type="checkbox" id="fNewTop"> NEW on top</label></div>
       <div class="f" id="doneLastBox"><span>&nbsp;</span><label class="chk" title="Rows with every step done go to the bottom"><input type="checkbox" id="fDoneLast" checked> Completed last</label></div>
-      <div class="f hidden" id="groupBox"><span>&nbsp;</span>
-        <div style="display:flex;gap:6px;align-items:center">
-          <label class="chk"><input type="checkbox" id="fGroup"> <span id="groupLabel">Group by landlord</span></label>
-          <button class="btn small" id="foldAll">Fold all</button><button class="btn small" id="unfoldAll">Unfold all</button>
-        </div></div>
       <div class="f"><span>&nbsp;</span><button class="btn small hidden" id="sumBtn">Summary ▸</button></div>
       <div class="f"><span>&nbsp;</span><button class="btn small hidden" id="dupBtn">Possible duplicates</button></div>
       <div class="legend" id="legend"></div>
@@ -447,10 +468,10 @@ tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-21d"></script>
+<script src="core.js?v=2026-12-21f"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-21d"></script>
+<script src="app.js?v=2026-12-21f"></script>
 </body>
 </html>

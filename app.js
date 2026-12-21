@@ -481,7 +481,7 @@
   var DEFAULT_W = { key: 220, text: 160, longtext: 240, step: 132, date: 112 };
   function baseWidth(c) { return baseW(c); }
   function baseW(c) { if (c.kind === "step") return chipW(c) + 8; if (c.kind === "stage") return Math.min(230, contentW(c)); if (c.kind === "contact") return 30 + 26 * c.parts.length; if (c.multi) return 140; return c.id === "property" ? 260 : c.id === "email" ? 210 : DEFAULT_W[c.kind] || 150; }
-  function minW(c) { if (c.kind === "step") return chipW(c); if (c.kind === "stage") return 118; if (c.kind === "contact") return 22 + 24 * c.parts.length; if (c.multi) return 124; return c.kind === "step" ? 92 : c.kind === "date" ? 86 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.id === "phone" ? 112 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
+  function minW(c) { if (c.kind === "contact") return Math.max(70, 22 + 24 * c.parts.length); if (c.kind === "step") return chipW(c); if (c.kind === "stage") return 118; if (c.kind === "contact") return 22 + 24 * c.parts.length; if (c.multi) return 124; return c.kind === "step" ? 92 : c.kind === "date" ? 86 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.id === "phone" ? 112 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
   // Columns you haven't sized yourself share out the screen width so there's no sideways scroll (when it can fit).
   var fitW = {}, fitTimer = null;
   window.addEventListener("resize", function () { clearTimeout(fitTimer); fitTimer = setTimeout(function () { if (view === "section" && cur) render(); }, 200); });
@@ -520,7 +520,7 @@
     } catch (e) { return 60; }
   }
   function hardW(c) { if (c.kind === "step") return chipW(c); if (c.kind !== "contact" && c.kind !== "stage") return Math.max(hardW0(c), wordW(c)); return hardW0(c); }
-  function hardW0(c) { if (c.kind === "stage") return 96; if (c.kind === "contact") return 18 + 22 * c.parts.length; return c.multi ? 40 : c.kind === "step" ? 30 : fitTier(c) === 2 ? 90 : c.kind === "date" ? 44 : 36; }
+  function hardW0(c) { if (c.kind === "stage") return 96; if (c.kind === "contact") return Math.max(74, 18 + 22 * c.parts.length); return c.multi ? 40 : c.kind === "step" ? 30 : fitTier(c) === 2 ? 90 : c.kind === "date" ? 44 : 36; }
   function computeFit(shown) {
     fitW = {};
     var wrap = $("gridwrap"), avail = (wrap && wrap.clientWidth ? wrap.clientWidth : window.innerWidth - 240) - MENU_W - 6 - shown.length;   // 1px border per column
@@ -688,7 +688,8 @@
     if (c.kind === "stage") {
       var st = C.stageOf(cur, r); if (!st) return "";
       var pos = st.step ? C.progressIds(cur).indexOf(st.step.id) : 0;
-      return STAGE_ORDER[st.state] + (pos < 10 ? "0" : "") + pos;
+      var state = st.state === "done" && r.meta && r.meta.due_again ? "expired" : st.state;   // both kinds of Due again sort together
+      return STAGE_ORDER[state] + (pos < 10 ? "0" : "") + pos;
     }
     if (c.kind === "step") {
       var s = r.steps && r.steps[c.id];
@@ -706,7 +707,7 @@
     var dir = prefs.sort && prefs.sort.desc ? -1 : 1, dl = doneLast();
     return list.slice().sort(function (a, b) {
       if (prefs.newTop && a.is_new !== b.is_new) return a.is_new ? -1 : 1;
-      if (dl) {
+      if (dl && !(prefs.sort && prefs.sort.col)) {   // a column you've sorted by wins; the pinning is for the normal order
         var ea = dueAgain(a), eb = dueAgain(b); if (ea !== eb) return ea ? -1 : 1;   // finished but due again (expired or listed by 10ninety): top
         var ca = isComplete(a), cb = isComplete(b); if (ca !== cb) return ca ? 1 : -1;
       }
@@ -746,7 +747,7 @@
   // ================================================================= summary panel
   function renderSummary() {
     var box = $("summary");
-    var on = cur && cur.settings && cur.settings.dashboard && C.stepIds(cur).length;
+    var on = cur && C.stepIds(cur).length;   // every section with steps has the Summary panel
     $("sumBtn").classList.toggle("hidden", !on);
     var chip = $("stepChip");
     if (F.step) {
@@ -814,7 +815,7 @@
     try {
       if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
       measureCtx.font = "600 12px \"Segoe UI\", system-ui, sans-serif";
-      return Math.ceil(measureCtx.measureText("✓ " + chipName(c) + (c.multi ? " ×9" : "")).width) + 34;
+      return Math.ceil(measureCtx.measureText((c.multi ? "✓ " : "N/A ") + chipName(c) + (c.multi ? " ×9" : "")).width) + 34;
     } catch (e) { return 96; }
   }
   // Same look in every section: blue icon = we have it; red crossed-out icon = missing (or ticked "Need email address").
@@ -863,7 +864,7 @@
   }
   function stageCell(r) {
     var si = stageInfo(r);
-    return '<td class="stagec" data-col="__stage">' + (si ? (si.tag || "") + '<span class="stg ' + si.cls + '" title="' + esc(si.title) + '">' + esc(si.text) + "</span>" : "") + "</td>";
+    return '<td class="stagec" data-col="__stage">' + (si ? '<span class="stg ' + si.cls + '" title="' + esc(si.title) + '">' + esc(si.text) + "</span>" + (si.tag || "") : "") + "</td>";
   }
   function textCell(r, c, first) {
     var raw = (r.fields && r.fields[c.id]) || "";
@@ -957,6 +958,7 @@
     }).slice(0, 8).map(function (h) { return h.record_id; });
     if (cur === sec) render();
   }
+  var renderToken = 0, FIRST_ROWS = 60;
   function render() {
     if (!cur) return;
     var shown = shownCols();
@@ -976,7 +978,7 @@
         : waiting ? "No exact matches - trying smart search…" : "No matches, even with smart search";
     }
     var total = records.length, ignoredN = records.filter(function (r) { return C.isIgnored(r, rules); }).length;
-    $("sectSub").textContent = cur.show_counts ? total + " " + noun() + " · " + (total - ignoredN) + " active · " + ignoredN + " ignored" : "";
+    $("sectSub").textContent = (total - ignoredN) + " active" + (ignoredN ? " · " + ignoredN + " ignored" : "");   // the same line in every section
     var nk = list.filter(function (r) { return r.__kept; }).length;
     $("shown").innerHTML = esc("Showing " + list.length + " of " + total + " " + noun()) +
       (nk ? ' <span class="keptnote">· ' + nk + " kept on screen after your changes</span>" : "") +
@@ -988,10 +990,11 @@
       '<thead><tr><th class="menu sticky" style="left:0"><input type="checkbox" class="selbox" data-act="selall" title="Select all shown"' + (list.length && list.every(function (r) { return selected[r.id]; }) ? " checked" : "") + '></th>' + shown.map(function (c) {
         var first = c === firstShownText;
         return '<th data-col="' + esc(c.id) + '" class="' + (sortCol === c.id ? "sorted" + (prefs.sort.desc ? " desc" : "") : "") + (first ? " sticky" : "") + (c.kind === "step" ? " stepcol" : "") + '" style="' + (first ? "left:" + MENU_W + "px" : "") + '">' +
-          '<span class="lab"' + (c.kind === "contact" ? "" : ' data-act="sort"') + ' title="' + esc(c.label) + (c.kind === "contact" ? "" : " - click to sort") + '">' + esc(shortLabel(c)) + '</span><span class="rz" data-act="resize" title="Drag to resize"></span></th>';
+          '<span class="lab"' + (c.kind === "contact" ? "" : ' data-act="sort"') + ' title="' + esc(c.label) + (c.kind === "contact" ? "" : " - click to sort (click again to reverse, a third time for the normal order)") + '">' + esc(shortLabel(c)) + '</span><span class="rz" data-act="resize" title="Drag to resize"></span></th>';
       }).join("") + "</tr></thead>";
-    var body = "";
+    var body = "", rest = [];
     var span = shown.length + 1;
+    var token = ++renderToken;
     lastGroups = [];
     if (!list.length) {
       body = '<tr><td colspan="' + span + '" class="empty-state">' + (records.length ? "Nothing matches these filters." :
@@ -1028,10 +1031,21 @@
         });
       });
     } else {
-      list.forEach(function (r) { body += rowHTML(r, shown); });
+      // Draw the first screenful straight away; the rest follow a moment later so a long list appears at once.
+      var gw = $("gridwrap"), firstN = Object.keys(picked).length ? list.length : Math.max(FIRST_ROWS, Math.ceil(((gw ? gw.scrollTop + gw.clientHeight : 0)) / 30) + 20);   // rows you came to see are drawn at once
+      list.slice(0, firstN).forEach(function (r) { body += rowHTML(r, shown); });
+      rest = list.slice(firstN);
     }
     var wrap = $("gridwrap"), top = wrap.scrollTop, left = wrap.scrollLeft;
     $("grid").innerHTML = head + "<tbody>" + body + "</tbody>";
+    if (rest.length) (function more() {
+      requestAnimationFrame(function () {
+        if (token !== renderToken || !rest.length) return;
+        var chunk = rest.splice(0, 150), tb = $("grid").tBodies[0];
+        if (tb) tb.insertAdjacentHTML("beforeend", chunk.map(function (r) { return rowHTML(r, shown); }).join(""));
+        if (rest.length) more();
+      });
+    })();
     $("grid").classList.toggle("tight", shown.some(function (c) { return c.kind === "step" && widthOf(c) < 104; }));
     $("grid").style.width = shown.reduce(function (s, c) { return s + widthOf(c); }, MENU_W) + "px";
     lastList = list;
@@ -1103,7 +1117,8 @@
     var act = actEl && actEl.getAttribute("data-act");
     if (act === "sort") {
       var cid = actEl.closest("th").getAttribute("data-col");
-      prefs.sort = prefs.sort && prefs.sort.col === cid ? { col: cid, desc: !prefs.sort.desc } : { col: cid, desc: false };
+      // Click: A→Z, again: Z→A, a third time: back to the normal order.
+      prefs.sort = prefs.sort && prefs.sort.col === cid ? (prefs.sort.desc ? null : { col: cid, desc: true }) : { col: cid, desc: false };
       savePrefs(); render(); return;
     }
     if (act === "resize") return;
@@ -1302,7 +1317,24 @@
     if (v) p.querySelector("#popCopy").onclick = function () { copyText(v); };
     inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); go(); } });
   }
+  function choicePop(td, rec, col) {
+    var v = rec.fields[col.id] || "", opts = col.options.slice();
+    if (v && opts.indexOf(v) < 0) opts.push(v);
+    var p = openPop(td, '<div class="choices">' + opts.map(function (o) { return '<button class="choice' + (o === v ? " on" : "") + '" data-choice="' + esc(o) + '">' + (o === v ? "✓ " : "") + esc(o) + "</button>"; }).join("") + "</div>" +
+      '<div class="row"><input type="text" id="popVal" placeholder="Someone else…" style="flex:1;min-width:0"><button class="btn small" id="popSave">Save</button>' + (v ? '<button class="btn small" id="popClear">Clear</button>' : "") + "</div>" +
+      '<div class="hint">The list is set in Manage columns → ' + esc(col.label) + " → Choices.</div>");
+    p.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-choice]"); if (!b) return;
+      var nv = b.getAttribute("data-choice"); closePop(); if (nv !== v) saveField(rec, col, nv);
+    });
+    var inp = p.querySelector("#popVal");
+    function go() { var nv = inp.value.trim(); closePop(); if (nv && nv !== v) saveField(rec, col, nv); }
+    p.querySelector("#popSave").onclick = go;
+    if (p.querySelector("#popClear")) p.querySelector("#popClear").onclick = function () { closePop(); saveField(rec, col, ""); };
+    inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); go(); } });
+  }
   function textPop(td, rec, col) {
+    if (col.kind === "text" && col.options && col.options.length) return choicePop(td, rec, col);
     var long = col.kind === "longtext";
     var v = rec.fields[col.id] || "";
     var p = openPop(td, (long ? '<textarea id="popVal">' + esc(v) + "</textarea>" : '<input type="text" id="popVal" value="' + esc(v) + '">') +
@@ -1556,9 +1588,9 @@
 
       '<label>Words for the rows (e.g. tenants)<input type="text" id="msNoun" value="' + esc(noun()) + '"></label>' +
       '<label class="chk"><input type="checkbox" id="msNA"' + (cur.allow_na ? " checked" : "") + "> Steps can be marked N/A</label>" +
-      '<label class="chk"><input type="checkbox" id="msCounts"' + (cur.show_counts ? " checked" : "") + "> Show counts under the title</label>" +
+
       '<label class="chk"><input type="checkbox" id="msNo"' + (cur.settings && cur.settings.allow_no ? " checked" : "") + "> Steps can be marked No / issue</label>" +
-      '<label class="chk"><input type="checkbox" id="msDash"' + (cur.settings && cur.settings.dashboard ? " checked" : "") + "> Summary panel (counts per step)</label></div>" +
+      "</div>" +
       '<h4 style="color:#c23a3a">Delete this section</h4><p class="note">Removes the section and everything in it for everyone.</p><button class="btn danger" id="msDel">Delete section…</button>',
       '<button class="btn" id="mcCancel">Cancel</button><button class="btn primary" id="mcSave">Save changes</button>', true);
     // A date can be worked out from another date in this section (e.g. Next inspection = Last inspection + 6 months).
@@ -1578,7 +1610,7 @@
           '<input type="text" data-f="short" value="' + esc(c.short || "") + '" placeholder="' + esc(shortLabel(Object.assign({}, c, { short: "" }))) + '" title="Short heading shown in the grid (the full name shows on hover)">' +
           '<span class="kind">' + kindName(c.kind) + "</span>" +
           (c.kind === "step" ? '<span class="colopts"><label class="chk" title="A chaser (follow-up, escalation) is recorded but doesn\'t count towards the row\'s progress colour"><input type="checkbox" data-f="chaser"' + (c.chaser ? " checked" : "") + "> chaser</label>" +
-            '<label class="chk" title="Can be done many times - shows a count and the last date, and clicking it lists each one (e.g. Followed up)"><input type="checkbox" data-f="multi"' + (c.multi ? " checked" : "") + "> repeats</label></span>" : c.kind === "date" ? autoDateCtl(c) : "<span></span>") +
+            '<label class="chk" title="Can be done many times - shows a count and the last date, and clicking it lists each one (e.g. Followed up)"><input type="checkbox" data-f="multi"' + (c.multi ? " checked" : "") + "> repeats</label></span>" : c.kind === "date" ? autoDateCtl(c) : c.kind === "text" ? '<span class="colopts"><button class="btn small" data-f="choices" title="A preset list to pick from (e.g. the people who check documents)">Choices' + (c.options && c.options.length ? " (" + c.options.length + ")" : "") + "</button></span>" : "<span></span>") +
           '<button class="btn small" data-f="up" ' + (i === 0 ? "disabled" : "") + ' title="Move left">↑</button>' +
           '<button class="btn small" data-f="down" ' + (i === work.length - 1 ? "disabled" : "") + ' title="Move right">↓</button>' +
           (locked ? '<span class="hint">used to match rows</span>' : '<button class="btn small danger" data-f="del">Delete</button>') + "<span></span></div>";
@@ -1605,6 +1637,19 @@
       if (f === "up" && i > 0) { var t = work[i - 1]; work[i - 1] = work[i]; work[i] = t; }
       if (f === "down" && i < work.length - 1) { var t2 = work[i + 1]; work[i + 1] = work[i]; work[i] = t2; }
       if (f === "del") work.splice(i, 1);
+      if (f === "choices") {
+        var cc = work[i];
+        var cm = modal("Choices for " + (cc.label || ""), '<p class="note">One per line. When you click a cell in this column you pick from this list (you can still type someone else). Leave it empty for a normal text box.</p>' +
+          '<textarea id="chList" style="width:100%;min-height:160px">' + esc((cc.options || []).join("\n")) + "</textarea>",
+          '<button class="btn" id="chNo">Cancel</button><button class="btn primary" id="chOk">Done</button>');
+        cm.q("#chNo").onclick = function () { cm.remove(); };
+        cm.q("#chOk").onclick = function () {
+          var seen = {}, list = cm.q("#chList").value.split(/\n/).map(function (x) { return x.trim(); }).filter(function (x) { var k = x.toLowerCase(); if (!x || seen[k]) return false; seen[k] = 1; return true; });
+          if (list.length) cc.options = list; else delete cc.options;
+          cm.remove(); drawList();
+        };
+        return;
+      }
       drawList();
       m.q("#msConf").innerHTML = stepOpts();
     });
@@ -1619,12 +1664,12 @@
     m.q("#mcCancel").onclick = function () { m.remove(); };
     m.q("#mcSave").onclick = async function () {
       var settings = Object.assign({}, cur.settings || {}, { noun: m.q("#msNoun").value.trim() || undefined,
-        allow_no: m.q("#msNo").checked, dashboard: m.q("#msDash").checked });
+        allow_no: m.q("#msNo").checked });
       var patch = {
         columns: work.map(function (c) { c.label = (c.label || "").trim() || c.id; return c; }),
         name: m.q("#msName").value.trim() || cur.name, short_code: m.q("#msShort").value.trim(),
         color: m.q("#msColor").value, confirmed_col: m.q("#msConf").value || null, group_col: null,
-        allow_na: m.q("#msNA").checked, show_counts: m.q("#msCounts").checked, settings: settings
+        allow_na: m.q("#msNA").checked, settings: settings
       };
       var r = await sb.from("sections").update(patch).eq("id", cur.id).select().single();
       if (r.error) return fail(r.error);
@@ -2834,7 +2879,7 @@
         return '<button class="tplitem' + (t.id === sel ? " on" : "") + (k.o === 9 ? " off" : "") + '" data-tp="' + esc(t.id) + '"><span>' + esc(t.name) + '</span><span class="tkind k' + Math.floor(k.o) + '">' + esc(k.label) + "</span></button>";
       };
       page.innerHTML = '<div class="page"><h1>Email templates</h1>' +
-        '<p class="hint" style="margin-top:-6px">Write each email once - names, properties, expiry dates and your signature fill themselves in. Use ✉ Email on a row, on a landlord heading, or in “Who to chase” on Home.</p>' +
+        '<p class="hint" style="margin-top:-6px">Write each email once - names, properties, expiry dates and your signature fill themselves in. Use ⋯ → Email on a row; one email to a landlord covers all their properties.</p>' +
         '<div class="tpltabs">' + sections.map(function (s2) {
           var n = templates.filter(function (t) { return t.section_id === s2.id && tplValid(t); }).length;
           return '<button class="tpltab' + (s2.id === tabSec ? " on" : "") + '"' + scStyle(s2) + ' data-tab="' + esc(s2.id) + '">' + tileHTML(s2) + "<span>" + esc(s2.name) + '</span><span class="tcount">' + n + "</span></button>";
@@ -3455,7 +3500,7 @@
     page.innerHTML = '<div class="page"><h1>Audit trail</h1><p class="sub">Every change, by whom and when, across all sections.</p>' +
       '<div class="tpltabs audtabs" id="auTabs"></div>' +
       '<div class="filters"><label>Person<select id="auWho"><option value="">Everyone</option></select></label>' +
-      '<label>From<input type="date" id="auFrom"></label><label>To<input type="date" id="auTo"></label><label style="flex:1 1 200px">Search<input type="search" id="auQ" placeholder="Name, address, step…"></label>' +
+      '<label>From<input type="text" data-date id="auFrom" placeholder="dd/mm/yyyy" style="width:120px"></label><label>To<input type="text" data-date id="auTo" placeholder="dd/mm/yyyy" style="width:120px"></label><label style="flex:1 1 200px">Search<input type="search" id="auQ" placeholder="Name, address, step…"></label>' +
       '<button class="btn" id="auExport">Export to Excel</button></div><div class="panel"><table class="plain"><thead><tr><th>When</th><th>Who</th><th>Section</th><th>What changed</th></tr></thead><tbody id="auBody"><tr><td colspan="4" class="hint">Loading…</td></tr></tbody></table></div>' +
       '<div style="margin-top:10px;display:flex;gap:10px;align-items:center"><button class="btn" id="auMore">Load older</button><span class="hint" id="auCount"></span></div></div>';
     var rows = [], recIdx = {}, from = 0, openGroups = {}, auSec = "";
@@ -3475,7 +3520,7 @@
       draw();
     }
     function filtered() {
-      var s = auSec, w = $("auWho").value, f = $("auFrom").value, t = $("auTo").value, q = C.norm($("auQ").value);
+      var s = auSec, w = $("auWho").value, f = C.parseDate($("auFrom").value) || "", t = C.parseDate($("auTo").value) || "", q = C.norm($("auQ").value);
       return rows.filter(function (x) {
         if (!tabMatch(x, s)) return false;
         if (w && x.changed_by !== w) return false;
@@ -3497,6 +3542,7 @@
       auSec = b.getAttribute("data-au"); openGroups = {}; draw();
     });
     ["auWho", "auFrom", "auTo"].forEach(function (id) { $(id).addEventListener("change", draw); });
+    ["auFrom", "auTo"].forEach(function (id) { $(id).addEventListener("input", function () { var v = $(id).value; if (!v || C.parseDate(v)) draw(); }); });
     $("auQ").addEventListener("input", draw);
     $("auBody").addEventListener("click", function (e) {
       var g = e.target.closest("tr.agrp"); if (!g) return;

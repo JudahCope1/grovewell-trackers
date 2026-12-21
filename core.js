@@ -110,6 +110,7 @@
   function renewalPatch(section, rec, nowIso, why) {
     var meta = JSON.parse(JSON.stringify(rec.meta || {}));
     var exp = {}; expiryCols(section).forEach(function (c) { if ((rec.fields || {})[c.id]) exp[c.id] = rec.fields[c.id]; });
+    delete meta.due_again;
     meta.rounds = (Array.isArray(meta.rounds) ? meta.rounds : []).concat([{ ended: nowIso.slice(0, 10), why: why || "", steps: rec.steps || {}, expiry: exp }]);
     meta.renewal = meta.rounds.length + 1;
     return { steps: {}, meta: meta, is_new: true };
@@ -477,6 +478,7 @@
       }
       fields.expiry = incoming;
       t.expiry_changed_on_latest_import = true;
+      delete meta.due_again;   // a new expiry date from 10ninety means it has been renewed there
     }
     meta.last_seen_in_import = nowIso;
     if (!existing) {
@@ -488,7 +490,10 @@
     // Licensing exports also carry the licence type and notes: fill them in when the tracker has none yet.
     var ef = (existing && existing.fields) || {};
     if (cellText(row.licence_type) && !ef.licence_type) fields.licence_type = cellText(row.licence_type);
-    if (cellText(row.licence_notes) && !ef.licence_notes) fields.licence_notes = cellText(row.licence_notes);
+    // Licence notes go into the row's Notes: added when 10ninety's note is new or has changed, never repeated or overwritten.
+    var ln = cellText(row.licence_notes), lastLn = cellText(t.licence_notes_seen);
+    if (ln && ln !== lastLn && String(ef.notes || "").indexOf(ln) < 0) fields.notes = ef.notes ? ef.notes + "\n" + ln : ln;
+    if (ln) t.licence_notes_seen = ln;
     return { fields: fields, meta: meta, note: note };
   }
 
@@ -1055,7 +1060,7 @@
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,
     stepMatches: stepMatches, convertOldRtr: convertOldRtr, findDuplicates: findDuplicates, similarTo: similarTo, compareRows: compareRows, aiGate: aiGate, addrInfo: addrInfo, simplifyAddress: simplifyAddress, convertOldIns: convertOldIns,
-    emailPlan: emailPlan, addMonths: addMonths, chaseState: chaseState, followLog: followLog, followCount: followCount, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
+    emailPlan: emailPlan, addMonths: addMonths, isFinished: isFinished, chaseState: chaseState, followLog: followLog, followCount: followCount, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Core;
   else root.Core = Core;

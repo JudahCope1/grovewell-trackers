@@ -50,14 +50,6 @@
   function authView(mode, msg, isErr) {
     $("auth").classList.remove("hidden");
     $("app").classList.add("hidden");
-    // Show the sections as they were last seen (so new ones appear); the built-in list is the fallback.
-    try {
-      var known = JSON.parse(localStorage.getItem("gw:sections") || "null");
-      if (known && known.length) $("authSubs").innerHTML = known.map(function (k) {
-        return "<span>" + (k.icon ? '<img src="assets/' + esc(k.icon.replace(/\.png$/, "-128.png")) + '" alt="" onerror="this.src=\'assets/' + esc(k.icon) + '\'">' :
-          '<span class="tile" style="width:20px;height:20px;font-size:8px;border-width:1px;border-color:' + esc(k.color) + ";color:" + esc(k.color) + '">' + esc(k.code || k.name.slice(0, 2)) + "</span>") + esc(k.name) + "</span>";
-      }).join("");
-    } catch (e) { /* keep the built-in list */ }
     $("loginForm").classList.toggle("hidden", mode !== "login");
     $("setPassForm").classList.toggle("hidden", mode !== "setpass");
     $("authSub").textContent = mode === "setpass" ? "Choose a password for your account." :
@@ -516,6 +508,9 @@
     var free = shown.filter(function (c) { return !prefs.widths[c.id]; });
     if (!free.length) return;
     var cw = {}; free.forEach(function (c) { if (fitTier(c) === 2) cw[c.id] = Math.max(minW(c), Math.min(DEFAULT_W.key + 120, contentW(c))); });
+    // The first column also carries the NEW / DUE AGAIN / EXPIRED labels: leave room so names aren't cut short.
+    var firstCol = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "contact"; })[0];
+    if (firstCol && cw[firstCol.id] && (records || []).some(function (r) { return r.is_new || (r.meta && r.meta.due_again) || (C.isExpired && C.isExpired(cur, r)); })) cw[firstCol.id] += 86;
     var baseW = function (c) { return cw[c.id] || baseWidth(c); };
     var fixed = shown.reduce(function (s, c) { return s + (prefs.widths[c.id] || 0); }, 0), space = avail - fixed;
     var base = free.reduce(function (s, c) { return s + baseW(c); }, 0);
@@ -859,6 +854,7 @@
       // One label for every row whose expiry date has passed, whatever its history.
       if (C.isExpired(cur, r)) badge += '<span class="badge exp" title="The expiry date has passed - needs renewing">EXPIRED</span>';
       else if (r.meta && r.meta.renewal && !Object.keys(r.steps || {}).length) badge += '<span class="badge renew" title="Started again for renewal - previous rounds are in Change history">RENEWAL' + (r.meta.renewal > 2 ? " " + r.meta.renewal : "") + "</span>";
+      else if (r.meta && r.meta.due_again && C.isFinished(cur, r)) badge += '<span class="badge due" title="Finished, but 10ninety lists it as due again (' + esc(C.showDate(r.meta.due_again.on)) + '). Start the renewal from the ⋯ menu when you\'re ready.">DUE AGAIN</span>';
       else if (r.is_new) badge += '<span class="badge">NEW</span>';
       if (F.view !== "active" && C.isIgnored(r, rules)) badge += '<span class="badge ign">IGNORED</span>';
     }
@@ -1107,6 +1103,11 @@
     if (act === "sdate") { datePop(actEl, rec, col, true); return; }
     if (act === "multi") { multiPop(actEl, rec, col); return; }
     if (td && col && td.classList.contains("txt")) {
+      if (col.kind === "date" && col.auto_from) {
+        var srcC = cols().filter(function (c) { return c.id === col.auto_from; })[0];
+        toast(col.label + " is worked out from " + (srcC ? srcC.label : "another date") + " (+" + (+col.auto_months || 6) + " months). Change that date instead.");
+        return;
+      }
       if (col.kind === "date") datePop(td, rec, col, false); else textPop(td, rec, col);
     }
   });
@@ -1386,7 +1387,7 @@
     var g2 = [];
     g2.push(["comments", "Comments" + (commentCounts[rec.id] ? " (" + commentCounts[rec.id] + ")" : "")]);
     g2.push(["history", "Change history"]);
-    if (rec.meta && rec.meta.tenninety) g2.push(["ten90", "10ninety details"]);
+    if (rec.meta && (rec.meta.tenninety || rec.fields.responsibility)) g2.push(["ten90", "10ninety details"]);
     g2.push(["copy", "Copy " + keyCols.map(function (c) { return c.label.toLowerCase(); }).join(" + ")]);
     if (C.progressBand(cur, rec) === 4) g2.push(["renew", "Start renewal (restart the steps)"]);
     var g3 = [];
@@ -1760,10 +1761,10 @@
     }).join("") + "</tbody></table>" : '<p class="hint">No changes recorded yet.</p>');
   }
   function showTen90(rec) {
-    var t = rec.meta.tenninety || {};
+    var t = (rec.meta && rec.meta.tenninety) || {};
     var rows = [["10ninety ID", t.id], ["Reference", t.reference], ["Address in 10ninety", t.source_address], ["Landlord", t.landlord], ["Landlord email", t.landlord_email],
       ["Landlord tel", t.landlord_tel], ["Tenant", t.tenant], ["Tenant tel", t.tenant_tel], ["Tenant email", t.tenant_email], ["Service", t.service],
-      ["Responsibility", t.responsibility], ["Keys", t.keys], ["Note", t.note], ["Expiry on last import", C.showDate(t.last_import_expiry)],
+      ["Responsibility", t.responsibility || rec.fields.responsibility], ["Keys", t.keys], ["Note", t.note], ["Expiry on last import", C.showDate(t.last_import_expiry)],
       ["First imported", C.showDate(t.first_import_date)], ["Last imported", C.showDate(t.last_import_date)]];
     var hist = (t.expiry_history || []).map(function (h) { return C.showDate(h.previous) + " → " + C.showDate(h["new"]) + " (" + C.showDate(h.imported_on) + ")"; });
     var m = modal("10ninety details", '<table class="plain"><tbody>' + rows.filter(function (x) { return x[1]; }).map(function (x) {
@@ -1893,7 +1894,7 @@
     items.forEach(function (i) {
       if (i.target && (i.status === "matched" || i.status === "update" || i.status === "differs" || i.status === "same") && C.dueAgain(cur, i.target)) {
         i.renew = true; nRenew++;
-        i.reason = "Finished last round and due again - the steps will restart (RENEWAL). " + (i.reason || "");
+        i.reason = "Finished, and due again - it will be labelled DUE AGAIN (the ticks stay; start the renewal from the row's ⋯ menu when you're ready). " + (i.reason || "");
       }
     });
     var keyLabel = function (i) {
@@ -1915,8 +1916,8 @@
         "</div>") +
       ((n["new"] || 0) && C.progressIds(cur).length ? '<div class="startbar">New ' + esc(noun()) + ' start as: <select id="optStart"><option value="">Nothing done (to work through)</option>' +
         '<option value="done">Already complete / valid (e.g. a full portfolio list)</option></select> <span class="hint">Choose "Already complete" when importing everything you have, so only future alerts come up as renewals.</span></div>' : "") +
-      (nRenew ? '<div class="renewbar"><label class="chk"><input type="checkbox" id="optRenew" checked> <b>' + nRenew + " finished " + esc(nRenew === 1 ? noun().replace(/ies$/, "y").replace(/s$/, "") : noun()) +
-        (nRenew === 1 ? " is" : " are") + " due again</b> - restart the steps for renewal (the last round's ticks and dates are kept in history; notes stay)</label></div>" : "") +
+      (nRenew ? '<div class="renewbar"><b>' + nRenew + " finished " + esc(nRenew === 1 ? noun().replace(/ies$/, "y").replace(/s$/, "") : noun()) +
+        (nRenew === 1 ? " is" : " are") + " due again</b> - " + (nRenew === 1 ? "it" : "they") + " will be labelled <span class=\"badge due\">DUE AGAIN</span>. Nothing is cleared: start a renewal from the row's ⋯ menu when you're ready.</div>" : "") +
       (nAsk ? '<div class="askbar"><b>' + nAsk + " row" + (nAsk > 1 ? "s need" : " needs") + " your decision</b> - choose what to do with each one in the list (they're skipped unless you choose)." +
         ' <span style="white-space:nowrap">Set all to: <button class="btn small" data-allask="">Skip</button> <button class="btn small" data-allask="new">Add as new</button>' +
         ' <button class="btn small" data-allask="first">Same as the suggested match</button></span></div>' : "") +
@@ -2000,11 +2001,7 @@
         if (it.status === "matched") {
           stats.matched++;
           var t = it.target, patchI = { fields: Object.assign({}, t.fields, res.fields), meta: res.meta };
-          if (it.renew && opt.renew) {
-            var rpI = C.renewalPatch(cur, t, nowIso, "Due again in import: " + fileName);
-            patchI.meta = Object.assign({}, res.meta, { rounds: rpI.meta.rounds, renewal: rpI.meta.renewal });
-            patchI.steps = {}; patchI.is_new = true; stats.renewed = (stats.renewed || 0) + 1;
-          }
+          if (it.renew) { patchI.meta = Object.assign({}, patchI.meta, { due_again: { on: nowIso.slice(0, 10), source: fileName } }); stats.due_again = (stats.due_again || 0) + 1; }
           updates.push({ rec: t, patch: patchI });
           log.push({ address: it.row.address, outcome: "Matched by " + it.method, reason: [it.reason, res.note].filter(Boolean).join(" ") });
         } else {
@@ -2019,11 +2016,7 @@
           if (opt.diffs && it.diffs) Object.keys(it.diffs).forEach(function (f) { ch[f] = it.diffs[f].to; });
           if (Object.keys(ch).length) stats.updated++;
           var patchG = { fields: Object.assign({}, it.target.fields, ch), meta: Object.assign({}, it.target.meta, { last_seen_in_import: nowIso, last_import_source: fileName }) };
-          if (it.renew && opt.renew) {
-            var rpG = C.renewalPatch(cur, it.target, nowIso, "Due again in import: " + fileName);
-            patchG.meta.rounds = rpG.meta.rounds; patchG.meta.renewal = rpG.meta.renewal;
-            patchG.steps = {}; patchG.is_new = true; stats.renewed = (stats.renewed || 0) + 1;
-          }
+          if (it.renew) { patchG.meta.due_again = { on: nowIso.slice(0, 10), source: fileName }; stats.due_again = (stats.due_again || 0) + 1; }
           updates.push({ rec: it.target, patch: patchG });
         } else if (it.status === "new" && (opt.add !== false || choice === "new")) {
           stats["new"]++;
@@ -2050,8 +2043,9 @@
     var msg = ins ? stats.matched + " matched, " + stats["new"] + " new, " + stats.review + " to check, " + stats.expiry_updates + " expiry dates updated" :
       stats["new"] + " new, " + stats.updated + " updated (nothing overwritten" + (opt.diffs ? " except the values you chose" : "") + ")";
     refreshImportStatus();
-    if (stats.renewed) msg += ", " + stats.renewed + " restarted for renewal";
+    if (stats.due_again) msg += ", " + stats.due_again + " labelled DUE AGAIN";
     toast("Import done: " + msg + (stats["new"] ? ". Showing just the new ones; choose All imports to see everyone." : "."));
+    sb.rpc("run_auto_tidy").then(function () { /* routine tidying after every import */ }, function () { /* the nightly run will catch it */ });
     if (window.__syncKind && /^10ninety|Insurance|HMO|Tenants|Suppliers/.test(fileName)) {
       markSyncDone(window.__syncKind, msg); window.__syncKind = null;
       setTimeout(function () { setUrl("#sync10"); route("#sync10"); }, 1500);
@@ -2937,6 +2931,8 @@
     try { prevSeen = localStorage.getItem(seenKey); localStorage.setItem(seenKey, new Date().toISOString()); } catch (e) { /* ignore */ }
     var hello = pickGreeting(prevSeen);
     page.innerHTML = '<div class="page"><h1>' + esc(hello) + '</h1><p class="sub" id="hStatus">&nbsp;</p><div class="hgrid" id="hCards" style="--n:' + Math.max(1, Math.min(sections.length, 4)) + ';--n2:' + Math.max(1, Math.min(Math.ceil(sections.length / 2), 2)) + '"><p class="hint">Loading…</p></div>' +
+      '<h2>Needs a look</h2><p class="note" style="margin-top:-6px">Found automatically: things only you can decide. Routine tidying (spacing, email formatting, details 10ninety already has, worked-out dates) happens on its own every night and after each sync.</p>' +
+      '<div class="panel scrollbox" data-box="look"><table class="plain" id="hLook"><tbody><tr><td class="hint">Checking…</td></tr></tbody></table></div>' +
       '<h2>Who to chase <span class="hint" id="hChaseN"></span></h2><p class="note" style="margin-top:-6px">Emailed a while ago with no reply yet. ✉ Email opens the right template, addressed and filled in - one email per landlord covers all their properties.</p>' +
       '<div class="tpltabs audtabs" id="hChaseTabs"></div><div class="panel scrollbox" data-box="chase"><table class="plain" id="hChase"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
       '<h2>10ninety exports <a class="btn small" href="#sync10" data-nav style="margin-left:8px;vertical-align:middle">⇅ Sync from 10ninety</a></h2>' +
@@ -2977,6 +2973,7 @@
     chaseData = sections.map(function (s) { return { sec: s, records: all.records, rules: all.rules }; });
     if (!tplLoaded) await loadTemplates();
     drawChase();
+    drawLook(info);
     await refreshImportStatus();
     if (view !== "home") return;
     drawImports();
@@ -2997,6 +2994,46 @@
       recTab = b.getAttribute("data-au"); drawRecent();
     });
     drawRecent();
+  }
+
+  // ---------- Home: "Needs a look" - checks that run by themselves and only list what needs a person
+  var EMAIL_OK = /^[^@\s;,]+@[^@\s;,]+\.[a-z]{2,}$/i;
+  function lookChecks(s, act, dups) {
+    var out = [], cols = C.columnsOf(s), plan = C.emailPlan(s);
+    var ids = function (list) { return list.map(function (r) { return r.id; }); };
+    if (dups) out.push({ what: dups + " possible duplicate" + (dups === 1 ? "" : "s"), why: "Two rows that look like the same " + ((s.settings && s.settings.noun) || "entry").replace(/s$/, "") + ". Merge or ignore one.", href: sectHref(s.id, "k=dupes"), n: dups });
+    var mailCols = cols.filter(function (c) { return c.kind === "text" && /mail/i.test(c.id + " " + c.label); });
+    var badMail = act.filter(function (r) { return mailCols.some(function (c) { var v = String((r.fields || {})[c.id] || "").trim(); return v && v.split(/[;,\s\/]+/).some(function (e) { e = e.replace(/^<|>$/g, ""); return e && !EMAIL_OK.test(e); }); }); });
+    if (badMail.length) out.push({ what: badMail.length + " email address" + (badMail.length === 1 ? "" : "es") + " " + (badMail.length === 1 ? "looks" : "look") + " wrong", why: "Missing an @ or the ending - emails to them won't arrive.", ids: ids(badMail) });
+    if (plan.enabled) {
+      var noDate = act.filter(function (r) {
+        return plan.send.some(function (id) {
+          var st = (r.steps || {})[id];
+          if (!st || st.v !== true) return false;
+          if ((plan.multi || []).indexOf(id) >= 0) return !C.followCount(r, id) && !st.d;
+          return !st.d;
+        });
+      });
+      if (noDate.length) out.push({ what: noDate.length + " email tick" + (noDate.length === 1 ? "" : "s") + " with no date", why: "Without the date the tracker can't tell when they're due a chaser. Click the tick's date to add it.", ids: ids(noDate) });
+    }
+    var start = cols.filter(function (c) { return c.kind === "date" && /start|from|issued/i.test(c.id + " " + c.label); })[0];
+    var exp = warnCols(s)[0];
+    if (start && exp) {
+      var backwards = act.filter(function (r) { var a = (r.fields || {})[start.id], b = (r.fields || {})[exp.id]; return a && b && b < a; });
+      if (backwards.length) out.push({ what: backwards.length + " expiry date" + (backwards.length === 1 ? "" : "s") + " before the start date", why: "One of the two dates is probably a typo.", ids: ids(backwards) });
+    }
+    var due = act.filter(function (r) { return r.meta && r.meta.due_again && C.isFinished(s, r); });
+    if (due.length) out.push({ what: due.length + " finished but due again", why: "10ninety lists them as due. When you're ready, ⋯ → Start renewal (the ticks are kept in history).", ids: ids(due) });
+    return out;
+  }
+  function drawLook(info) {
+    var host = $("hLook"); if (!host) return;
+    var rows = [];
+    info.forEach(function (x) { lookChecks(x.s, x.act, x.dups).forEach(function (c) { rows.push({ s: x.s, c: c }); }); });
+    host.innerHTML = rows.length ? "<tbody>" + rows.map(function (o) {
+      var href = o.c.href || sectHref(o.s.id, "r=" + encodeURIComponent(o.c.ids.join(",")));
+      return '<tr class="scrow"' + scStyle(o.s) + "><td style=\"white-space:nowrap\">" + secTag(o.s) + "</td><td><b>" + esc(o.c.what) + '</b><div class="hint">' + esc(o.c.why) + '</div></td><td style="text-align:right"><a class="btn small" href="' + href + '" data-nav>Show</a></td></tr>';
+    }).join("") + "</tbody>" : '<tbody><tr><td class="hint">Nothing needs a look ✓</td></tr></tbody>';
   }
 
   // ---------- Home: a greeting that changes, and a rotating line of things worth knowing
@@ -3138,7 +3175,7 @@
   }
   function auditRow(x, recIdx) {
     var sec = sectById(x.section_id);
-    return "<tr" + (sec ? ' class="scrow"' + scStyle(sec) : "") + "><td style=\"white-space:nowrap\">" + esc(nowStampFrom(x.changed_at)) + "</td><td>" + esc(x.changed_by || "system") + "</td><td>" + (sec ? secTag(sec) : esc(x.kind === "staff" ? "Settings" : x.kind === "auth" ? "Sign-in" : "")) + "</td><td>" + auditWhat(x, recIdx) + "</td></tr>";
+    return "<tr" + (sec ? ' class="scrow"' + scStyle(sec) : "") + "><td style=\"white-space:nowrap\">" + esc(nowStampFrom(x.changed_at)) + "</td><td>" + esc(x.changed_by || "Automatic") + "</td><td>" + (sec ? secTag(sec) : esc(x.kind === "staff" ? "Settings" : x.kind === "auth" ? "Sign-in" : "")) + "</td><td>" + auditWhat(x, recIdx) + "</td></tr>";
   }
   // Bulk actions (one person changing many rows the same way within a minute, or an import)
   // are shown as one line that can be opened to see each row.
@@ -3195,7 +3232,7 @@
       var first = g.rows[g.rows.length - 1];
       return '<tr class="agrp' + (sec ? " scrow" : "") + '"' + scStyle(sec) + ' data-ag="' + x.id + '"><td style="white-space:nowrap">' + esc(nowStampFrom(x.changed_at)) +
         (nowStampFrom(first.changed_at) !== nowStampFrom(x.changed_at) ? '<div class="hint">from ' + esc(nowStampFrom(first.changed_at).slice(-5)) + "</div>" : "") +
-        "</td><td>" + esc(x.changed_by || "system") + "</td><td>" + secTag(sec) + '</td><td><span class="caret">' + (isOpen ? "▾" : "▸") + "</span> " +
+        "</td><td>" + esc(x.changed_by || "Automatic") + "</td><td>" + secTag(sec) + '</td><td><span class="caret">' + (isOpen ? "▾" : "▸") + "</span> " +
         auditGroupSummary(g) + ' <span class="hint">' + (isOpen ? "click to close" : "click to see each one") + "</span></td></tr>" +
         (isOpen ? g.rows.map(function (y) { return auditRow(y, recIdx).replace(/^<tr( class="scrow")?/, function (m0, c) { return '<tr class="achild' + (c ? " scrow" : "") + '"'; }); }).join("") : "");
     }).join("");
@@ -3315,6 +3352,7 @@
       $("dropMsg").textContent = n1 + " confirmed" + (n2 ? ", " + n2 + " moved to Ignored" : "") + ". It's in the audit trail.";
       markSyncDone("rtrdrop", n1 + " confirmed" + (n2 ? ", " + n2 + " ignored" : ""));
       toast("Right to Rent updated from 10ninety");
+      sb.rpc("run_auto_tidy").then(function () { /* ignore */ }, function () { /* nightly run catches it */ });
     };
   }
   function colByIdIn(sec, id) { return C.columnsOf(sec).filter(function (c) { return c.id === id; })[0]; }
@@ -3377,7 +3415,7 @@
     $("auExport").onclick = function () {
       var aoa = [["When", "Who", "Section", "What changed"]].concat(filtered().map(function (x) {
         var sec = sectById(x.section_id);
-        return [nowStampFrom(x.changed_at), x.changed_by || "system", sec ? sec.name : "", auditWhat(x, recIdx).replace(/<[^>]+>/g, "").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")];
+        return [nowStampFrom(x.changed_at), x.changed_by || "Automatic", sec ? sec.name : "", auditWhat(x, recIdx).replace(/<[^>]+>/g, "").replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")];
       }));
       var ws = XLSX.utils.aoa_to_sheet(aoa); ws["!cols"] = [{ wch: 17 }, { wch: 28 }, { wch: 20 }, { wch: 90 }];
       var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Audit trail");
@@ -3397,10 +3435,65 @@
       '<label class="chk" style="flex-direction:row;align-self:center"><input type="checkbox" id="stAdmin"> Admin</label><button class="btn primary" id="stAdd">Add and send invite</button></div><div class="hint" id="stMsg"></div>' +
       '<h2>Sections</h2><div class="panel"><table class="plain"><thead><tr><th>Order</th><th>Section</th><th>Rows</th><th></th></tr></thead><tbody id="scBody"></tbody></table></div>' +
       '<div style="margin-top:10px"><button class="btn" id="scNew">+ New section</button></div>' +
+      '<h2>Worked-out dates</h2><p class="note">Dates the tracker fills in for you from another date. Change the gap here and every row updates straight away.</p>' +
+      '<div class="panel"><table class="plain"><thead><tr><th>Section</th><th>Date</th><th>Worked out as</th></tr></thead><tbody id="adBody"></tbody></table></div>' +
+      '<h2>Automatic tidy</h2><p class="note">Runs by itself every night at 03:10 (after the backup) and straight after every import or sync. It only makes safe, mechanical fixes; anything needing a decision goes to <b>Needs a look</b> on Home. Its changes show in the audit trail as "Automatic".</p>' +
+      '<div class="panel"><table class="plain"><thead><tr><th>Ran</th><th>What it did</th></tr></thead><tbody id="tdBody"><tr><td colspan="2" class="hint">Loading…</td></tr></tbody></table></div>' +
+      '<div style="margin-top:10px"><button class="btn" id="tdNow">Run it now</button></div>' +
       '<h2>Backups</h2><p class="note">A full copy of everything is taken automatically every night (the last 30 are kept). You can also take one now and download it. Keep downloaded backups somewhere safe, such as OneDrive.</p>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="bkNow">Back up now and download</button><button class="btn" id="bkXls">Download everything as Excel</button></div>' +
       '<div class="panel" style="margin-top:10px"><table class="plain"><thead><tr><th>Taken</th><th>Type</th><th>By</th><th>Rows</th><th></th></tr></thead><tbody id="bkBody"><tr><td colspan="5" class="hint">Loading…</td></tr></tbody></table></div></div>';
-    loadStaff(); drawSections(); loadBackups();
+    loadStaff(); drawSections(); loadBackups(); drawAutoDates(); loadTidy();
+
+    function drawAutoDates() {
+      var rows = [];
+      sections.forEach(function (s) {
+        var cs = C.columnsOf(s);
+        cs.forEach(function (c) {
+          if (c.kind !== "date" || !c.auto_from) return;
+          var src = cs.filter(function (x) { return x.id === c.auto_from; })[0];
+          rows.push('<tr class="scrow"' + scStyle(s) + ' data-s="' + esc(s.id) + '" data-c="' + esc(c.id) + '"><td>' + secTag(s) + "</td><td><b>" + esc(c.label) + "</b></td><td>" + esc(src ? src.label : c.auto_from) +
+            ' + <input type="number" min="1" max="120" step="1" data-f="months" value="' + esc(String(+c.auto_months || 6)) + '" style="width:70px"> months</td></tr>');
+        });
+      });
+      $("adBody").innerHTML = rows.join("") || '<tr><td colspan="3" class="hint">No worked-out dates set up.</td></tr>';
+    }
+    $("adBody").addEventListener("change", async function (e) {
+      var inp = e.target.closest('[data-f="months"]'); if (!inp) return;
+      var tr = inp.closest("[data-s]"), s = sectById(tr.getAttribute("data-s")), cid = tr.getAttribute("data-c");
+      var m = Math.round(+inp.value);
+      if (!(m >= 1 && m <= 120)) { toast("Type a number of months between 1 and 120."); drawAutoDates(); return; }
+      var newCols = (s.columns || []).map(function (c) { return c.id === cid ? Object.assign({}, c, { auto_months: String(m) }) : c; });
+      var r = await sb.from("sections").update({ columns: newCols }).eq("id", s.id);
+      if (r.error) return fail(r.error);
+      await loadSections();
+      var t = await sb.rpc("run_auto_tidy");
+      if (t.error) return fail(t.error);
+      var n = (t.data && t.data.dates_worked_out) || 0;
+      savedNow(); toast("Gap set to " + m + " months" + (n ? " - " + n + " row" + (n === 1 ? "" : "s") + " updated" : "") + ".");
+      drawAutoDates(); loadTidy();
+    });
+    function tidyText(r) {
+      var parts = [], a = function (n, one, many) { if (n) parts.push(n + " " + (n === 1 ? one : many)); };
+      r = r || {};
+      a(r.spaces, "row with stray spaces trimmed", "rows with stray spaces trimmed");
+      a(r.emails, "email field tidied", "email fields tidied");
+      a(r.filled_from_10ninety, "blank phone/email filled from 10ninety", "blank phones/emails filled from 10ninety");
+      a(r.dates_worked_out, "worked-out date updated", "worked-out dates updated");
+      a(r.due_again_cleared, "DUE AGAIN label removed (renewed)", "DUE AGAIN labels removed (renewed)");
+      return parts.length ? parts.join(", ") : "Nothing needed fixing";
+    }
+    async function loadTidy() {
+      var r = await sb.from("tidy_runs").select("*").order("ran_at", { ascending: false }).limit(10);
+      if (r.error) { $("tdBody").innerHTML = '<tr><td colspan="2">' + esc(friendlyError(r.error)) + "</td></tr>"; return; }
+      $("tdBody").innerHTML = r.data.length ? r.data.map(function (x) { return '<tr><td style="white-space:nowrap">' + esc(nowStampFrom(x.ran_at)) + "</td><td>" + esc(tidyText(x.result)) + "</td></tr>"; }).join("") :
+        '<tr><td colspan="2" class="hint">Not run yet.</td></tr>';
+    }
+    $("tdNow").onclick = async function () {
+      var t = await sb.rpc("run_auto_tidy");
+      if (t.error) return fail(t.error);
+      toast(tidyText(t.data)); loadTidy();
+    };
 
     async function loadStaff() {
       var r = await sb.from("staff").select("*").order("email");

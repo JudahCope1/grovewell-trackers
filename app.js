@@ -480,8 +480,8 @@
   }
   var DEFAULT_W = { key: 220, text: 160, longtext: 240, step: 132, date: 112 };
   function baseWidth(c) { return baseW(c); }
-  function baseW(c) { if (c.kind === "stage") return Math.min(230, contentW(c)); if (c.kind === "contact") return 30 + 26 * c.parts.length; if (c.multi) return 140; return c.id === "property" ? 260 : c.id === "email" ? 210 : DEFAULT_W[c.kind] || 150; }
-  function minW(c) { if (c.kind === "stage") return 118; if (c.kind === "contact") return 22 + 24 * c.parts.length; if (c.multi) return 124; return c.kind === "step" ? 92 : c.kind === "date" ? 86 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.id === "phone" ? 112 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
+  function baseW(c) { if (c.kind === "step") return chipW(c) + 8; if (c.kind === "stage") return Math.min(230, contentW(c)); if (c.kind === "contact") return 30 + 26 * c.parts.length; if (c.multi) return 140; return c.id === "property" ? 260 : c.id === "email" ? 210 : DEFAULT_W[c.kind] || 150; }
+  function minW(c) { if (c.kind === "step") return chipW(c); if (c.kind === "stage") return 118; if (c.kind === "contact") return 22 + 24 * c.parts.length; if (c.multi) return 124; return c.kind === "step" ? 92 : c.kind === "date" ? 86 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.id === "phone" ? 112 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
   // Columns you haven't sized yourself share out the screen width so there's no sideways scroll (when it can fit).
   var fitW = {}, fitTimer = null;
   window.addEventListener("resize", function () { clearTimeout(fitTimer); fitTimer = setTimeout(function () { if (view === "section" && cur) render(); }, 200); });
@@ -509,7 +509,16 @@
       return Math.ceil(max) + 22;   // cell padding
     } catch (e) { return baseW(c); }
   }
-  function hardW(c) { if (c.kind === "stage") return 96; if (c.kind === "contact") return 18 + 22 * c.parts.length; return c.multi ? 40 : c.kind === "step" ? 30 : fitTier(c) === 2 ? 90 : c.kind === "date" ? 44 : 36; }
+  // A heading wraps onto two lines, so a column can't go narrower than its longest word.
+  function wordW(c) {
+    try {
+      if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
+      measureCtx.font = "600 12.5px \"Segoe UI\", system-ui, sans-serif";
+      return Math.ceil(shortLabel(c).split(/\s+/).reduce(function (m, w) { return Math.max(m, measureCtx.measureText(w).width); }, 0)) + 26;
+    } catch (e) { return 60; }
+  }
+  function hardW(c) { if (c.kind === "step") return chipW(c); if (c.kind !== "contact" && c.kind !== "stage") return Math.max(hardW0(c), wordW(c)); return hardW0(c); }
+  function hardW0(c) { if (c.kind === "stage") return 96; if (c.kind === "contact") return 18 + 22 * c.parts.length; return c.multi ? 40 : c.kind === "step" ? 30 : fitTier(c) === 2 ? 90 : c.kind === "date" ? 44 : 36; }
   function computeFit(shown) {
     fitW = {};
     var wrap = $("gridwrap"), avail = (wrap && wrap.clientWidth ? wrap.clientWidth : window.innerWidth - 240) - MENU_W - 6 - shown.length;   // 1px border per column
@@ -532,8 +541,8 @@
     // comfortable minimum, then (only if still needed) down to the bare minimum.
     var w = {}; free.forEach(function (c) { w[c.id] = baseW(c); });
     var need = base - space;
-    // Names and addresses (tier 2) are only touched once everything else is as narrow as it goes.
-    [[0, minW], [1, minW], [0, hardW], [1, hardW], [2, minW], [2, hardW]].forEach(function (st) {
+    // Names, addresses and Stage (tier 2) only come down to a readable width - past that the table scrolls sideways.
+    [[0, minW], [1, minW], [0, hardW], [1, hardW]].forEach(function (st) {
       var tier = st[0], target = st[1];
       (function () {
         if (need <= 0) return;
@@ -774,13 +783,15 @@
     var d = C.showDate(iso); if (!d) return "";
     return w >= full ? d : w >= mid ? d.slice(0, 6) + d.slice(8) : w >= small ? d.slice(0, 5) : "";
   }
+  // Steps show as a small chip with the step's name (tick it by clicking) and its date underneath (click to change).
+  function chipName(c) { return c.multi && /follow|chase/i.test(c.label) ? "Chased" : shortLabel(c); }
+  function yy(iso) { var m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1].slice(2) : ""; }
   function multiCell(r, c) {
     var n = C.followCount(r, c.id), s = (r.steps && r.steps[c.id]) || null;
     var date = s && s.d ? C.showDate(s.d) : "";
-    var short = s && s.d ? fitDate(s.d, widthOf(c), 999, 120, 96) : "";
-    return '<td data-col="' + esc(c.id) + '"><div class="step multi" data-act="multi" title="' + (n ? n + " follow-up" + (n > 1 ? "s" : "") + (date ? ", last on " + date : "") + ". Click to see them or add one" : "No follow-ups yet. Click to add one") + '">' +
-      '<span class="box' + (n ? " on" : "") + '">' + (n ? "✓" : "") + "</span>" +
-      (n ? '<span class="fcnt">×' + n + "</span>" + (short ? '<span class="fdt">' + short + "</span>" : "") : '<span class="dt empty">add</span>') + "</div></td>";
+    return '<td data-col="' + esc(c.id) + '" class="chipc"><div class="chipcell" data-act="multi" title="' + (n ? n + " follow-up" + (n > 1 ? "s" : "") + (date ? ", last on " + date : "") + ". Click to see them or add one" : "No follow-ups yet. Click to add one") + '">' +
+      '<span class="chip' + (n ? " on" : "") + '">' + (n ? "✓ " : "") + esc(chipName(c)) + (n > 1 ? " ×" + n : "") + "</span>" +
+      '<span class="cdt">' + (s && s.d ? yy(s.d) : "") + "</span></div></td>";
   }
   function stepCell(r, c) {
     if (c.multi) return multiCell(r, c);
@@ -788,13 +799,20 @@
     var v = s ? s.v : false;
     var allowNo = !!(cur.settings && cur.settings.allow_no);
     var cls = v === true ? " on" : v === "na" ? " na" : v === "no" ? " no" : "";
-    var mark = v === true ? "✓" : v === "na" ? "N/A" : v === "no" ? "✗" : "";
+    var mark = v === true ? "✓ " : v === "na" ? "N/A " : v === "no" ? "✗ " : "";
     var date = s && s.d ? C.showDate(s.d) : "";
     var title = v === true ? "Done" + (date ? " on " + date : "") + ". Click for " + (allowNo ? "No / issue" : cur.allow_na ? "N/A" : "untick") :
       v === "no" ? "No / issue - tried, but not sorted yet. Click for " + (cur.allow_na ? "N/A" : "empty") :
       v === "na" ? "Not applicable. Click to clear" : "Click to tick (today's date is filled in)";
-    return '<td data-col="' + esc(c.id) + '"><div class="step"><button class="box' + cls + '" data-act="step" title="' + esc(title) + '">' + mark + "</button>" +
-      (v === "na" ? "" : '<button class="dt' + (date ? "" : " empty") + '" data-act="sdate" title="Set the date">' + (date ? fitDate(s.d, widthOf(c), 128, 92, 72) || "·" : "date") + "</button>") + "</div></td>";
+    return '<td data-col="' + esc(c.id) + '" class="chipc"><div class="chipcell"><button class="chip' + cls + '" data-act="step" title="' + esc(c.label + " - " + title) + '">' + mark + esc(chipName(c)) + "</button>" +
+      (v === "na" ? '<span class="cdt"></span>' : '<button class="cdt' + (date ? "" : " empty") + '" data-act="sdate" title="Set the date">' + (date ? yy(s.d) : "add date") + "</button>") + "</div></td>";
+  }
+  function chipW(c) {
+    try {
+      if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
+      measureCtx.font = "600 12px \"Segoe UI\", system-ui, sans-serif";
+      return Math.ceil(measureCtx.measureText("✓ " + chipName(c) + (c.multi ? " ×9" : "")).width) + 34;
+    } catch (e) { return 96; }
   }
   // Same look in every section: blue icon = we have it; red crossed-out icon = missing (or ticked "Need email address").
   var ICON_PHONE = '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>';
@@ -2944,7 +2962,7 @@
       var nounS = (s.settings && s.settings.noun) || (s.import_preset === "rtr_10ninety" ? "tenants" : s.import_preset === "ins_10ninety" ? "properties" : "rows");
       function stat(kind, val, label, cls) { return val ? '<a class="hstat ' + cls + '" href="' + sectHref(s.id, "k=" + kind) + '" data-nav><b>' + val + "</b>" + label + "</a>" : '<span class="hstat ' + cls + '" disabled><b>0</b>' + label + "</span>"; }
       return '<div class="hcard"' + scStyle(s) + '><a class="top" href="' + sectHref(s.id) + '" data-nav>' + (s.icon ? '<img src="assets/' + esc(s.icon) + '" alt="">' : tileHTML(s)) +
-        "<div><b>" + esc(s.name) + '</b><div class="hint">' + act.length + " active " + esc(nounS) + (rs.length - act.length ? " · " + (rs.length - act.length) + " ignored" : "") + "</div></div></a>" +
+        "<div><b>" + esc(s.name) + '</b><div class="hint">' + act.length + " active" + (rs.length - act.length ? " · " + (rs.length - act.length) + " ignored" : "") + "</div></div></a>" +
         homeStats(s, act, n, hasSteps, hasWarn) + "</div>";
 
     }).join("") || '<p class="hint">No sections yet.</p>';

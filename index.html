@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-22y">
+<meta name="gw-build" content="2026-12-22z2">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -96,7 +96,7 @@ a.plainlink:hover span:last-child,a.plainlink:hover{text-decoration:underline}
 .hpbar span{display:block;height:100%;background:#3f5b8c;border-radius:3px}
 .hpline{display:flex;justify-content:space-between;align-items:baseline;font-size:13px}
 .hpline a{font-weight:700;color:var(--ink);text-decoration:none}
-.hexp:hover,.hexp:focus-visible,.hpline a:hover,.hpline a:focus-visible,.hpop a:hover,.hpop a:focus-visible{color:var(--accent)}
+.hexp:hover,.hexp:focus-visible,.hpline a:hover,.hpline a:focus-visible,.hpop a:hover,.hpop a:focus-visible{color:var(--accent)}.hexp:hover,.hexp:focus-visible{color:#7a1710}
 .hpop{position:absolute;left:-12px;width:230px;top:100%;z-index:20;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 22px rgba(20,30,50,.14);padding:6px 12px;opacity:0;visibility:hidden;transition:opacity .12s,visibility .12s}
 .hleft:hover .hpop,.hleft:focus-within .hpop{opacity:1;visibility:visible}
 .hpop>*{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13px;color:var(--ink);text-decoration:none}
@@ -154,7 +154,7 @@ a.plainlink:hover span:last-child,a.plainlink:hover{text-decoration:underline}
 .hbig{display:flex;align-items:baseline;gap:10px;padding:10px 12px;border:1px solid var(--line2);border-radius:10px;background:#f8fafc;text-decoration:none;color:var(--muted)}
 .hbig b{font-size:30px;color:#b54708}.hbig small{display:block;font-size:12px;margin-top:2px}.hbig i{margin-left:auto;font-style:normal}.hbig:hover{border-color:var(--accent)}
 .hbar{display:flex;height:10px;border-radius:6px;overflow:hidden;background:#eef1f5;gap:2px}.hbar i{display:block}
-.hsum{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:2px}.hsum a{color:var(--ink);font-weight:700;text-decoration:none}.hsum a.bad{color:#b42318}.hsum a:hover,.hsum a:focus-visible{color:var(--accent)}.hsum .dot{display:none}
+.hsum{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:2px}.hsum a{color:var(--ink);font-weight:700;text-decoration:none}.hsum a.bad{color:#b42318}.hsum a:hover,.hsum a:focus-visible{color:var(--accent)}.hsum a.bad:hover,.hsum a.bad:focus-visible{color:#7a1710}.hsum .dot{display:none}
 .hwheel{display:flex;align-items:center;gap:12px;min-height:64px}.hwheel .hsum{min-height:38px;justify-content:center}
 .hcard .top b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}.hcard .top>div{min-width:0}
 .hcard{justify-content:flex-start}
@@ -630,7 +630,7 @@ body:has(.mailbar) #toast{bottom:84px}
     </div>
     <div id="summary" class="hidden"></div>
     <div id="gridwrap"><table class="grid" id="grid"></table></div>
-    <div id="status"><span id="shown"></span><span style="display:flex;gap:10px;align-items:center"><button class="fitbtn hidden" id="fitBtn" title="Put every column back to the width that fits what's in it">↔ Snap columns to fit</button><button class="btn small hidden" id="undoBtn" title="Ctrl+Z">Undo</button><span id="saved"></span></span></div>
+    <div id="status"><span id="shown"></span><span style="display:flex;gap:10px;align-items:center"><button class="fitbtn" id="fitBtn" title="Put every column back to the width that fits what's in it">↔ Snap columns to fit</button><button class="btn small hidden" id="undoBtn" title="Ctrl+Z">Undo</button><span id="saved"></span></span></div>
    </div>
    <div id="pageView" class="view hidden"><div id="page"></div></div>
   </main>
@@ -639,10 +639,10 @@ body:has(.mailbar) #toast{bottom:84px}
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-22y"></script>
+<script src="core.js?v=2026-12-22z2"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-22y"></script>
+<script src="app.js?v=2026-12-22z2"></script>
 </body>
 </html>

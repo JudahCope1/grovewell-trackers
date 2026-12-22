@@ -695,7 +695,11 @@
     F.prog = b.getAttribute("data-pill"); F.only = null; F.onlyLabel = ""; F.special = null; F.step = null; picked = {};
     $("gridwrap").scrollTop = 0; render();
   });
-  $("fitBtn").addEventListener("click", function () { prefs.widths = {}; savePrefs(); $("gridwrap").scrollLeft = 0; render(); });
+  $("fitBtn").addEventListener("click", function () {
+    var had = Object.keys(prefs.widths).length;
+    prefs.widths = {}; savePrefs(); $("gridwrap").scrollLeft = 0; render();
+    toast(had ? "Columns put back to fit." : "Columns already fit.");
+  });
   // Settings menu on the section: everything that isn't needed every day.
   function secMenu(open) { $("secMenu").classList.toggle("hidden", !open); $("secMenuBtn").setAttribute("aria-expanded", String(!!open)); }
   $("secMenuBtn").addEventListener("click", function () { secMenu($("secMenu").classList.contains("hidden")); });
@@ -1237,7 +1241,6 @@
     }
     wrap.classList.toggle("more", wrap.scrollWidth > wrap.clientWidth + 1);
     lastList = list;
-    $("fitBtn").classList.toggle("hidden", !Object.keys(prefs.widths).length);   // only there once you've changed a width
     renderBulkBar(); renderDupBtn(); renderUndo();
     wrap.scrollTop = top; wrap.scrollLeft = left;
     if (freshView && records.length) {

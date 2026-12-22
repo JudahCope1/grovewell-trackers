@@ -135,7 +135,9 @@
   // N/A row: everything between asking and the final tick is N/A, so there's nothing to finish off either
   // (e.g. a garage or a property that isn't managed). The last box doesn't need marking as well.
   function isNA(section, rec) {
-    var ids = progressIds(section), ask = askIds(section), v = function (id) { return stepValue(rec, id); };
+    var ask = askIds(section), v = function (id) { return stepValue(rec, id); }, opt = {};
+    columnsOf(section).forEach(function (c) { if (c.optional) opt[c.id] = 1; });
+    var ids = progressIds(section).filter(function (id) { return !(opt[id] && !v(id)); });   // an optional step left blank doesn't matter
     if (ids.length && ids.every(function (id) { return v(id) === "na"; })) return true;
     var last = section.confirmed_col, mid = ids.filter(function (id) { return id !== last && ask.indexOf(id) < 0; });
     return !!last && ids.indexOf(last) >= 0 && mid.length > 0 && mid.every(function (id) { return v(id) === "na"; }) && (!v(last) || v(last) === "na");
@@ -179,6 +181,7 @@
     if (st.state === "done") return "done";
     return st.state === "wait" && (isReceipt(st.step) || st.step.soft) ? "wait" : "finish";
   }
+  // "optional" on a step: passed over once a later one is ticked (e.g. documents the council didn't ask for).
   // A column with "soft" on is a go-ahead we wait for (e.g. the landlord's): left blank, it's passed over once a later step is ticked.
   function isReceipt(c) { return /received$/i.test(String(c.label || "").trim()); }   // something that comes in: documents, licence
   function stageOf(section, rec) {
@@ -194,7 +197,7 @@
     if (notIn) return { state: "wait", step: notIn };
     var next = cols.filter(function (c, i) {
       if (isDone(val(c))) return false;
-      return !((c.soft || ask.indexOf(c.id) >= 0) && cols.slice(i + 1).some(function (l) { return val(l) === true; }));
+      return !((c.soft || c.optional || ask.indexOf(c.id) >= 0) && cols.slice(i + 1).some(function (l) { return val(l) === true; }));
     })[0];
     if (!next) return { state: isExpired(section, rec) ? "expired" : "done" };
     var anyDone = cols.some(function (c) { return isDone(val(c)); });
@@ -1143,7 +1146,7 @@
   var Core = {
     norm: norm, cellText: cellText, parseDate: parseDate, showDate: showDate, todayISO: todayISO,
     columnsOf: columnsOf, stepIds: stepIds, makeKey: makeKey, slugId: slugId,
-    stepValue: stepValue, nextStepState: nextStepState, isDone: isDone, stepSummary: stepSummary, PROGRESS_COLORS: PROGRESS_COLORS, EXPIRED_COLOR: EXPIRED_COLOR, isExpired: isExpired, dueAgain: dueAgain, renewalPatch: renewalPatch, lastStepDate: lastStepDate, progressBand: progressBand, progressIds: progressIds,
+    stepValue: stepValue, nextStepState: nextStepState, isDone: isDone, stepSummary: stepSummary, PROGRESS_COLORS: PROGRESS_COLORS, EXPIRED_COLOR: EXPIRED_COLOR, isExpired: isExpired, laterDate: laterDate, dueAgain: dueAgain, renewalPatch: renewalPatch, lastStepDate: lastStepDate, progressBand: progressBand, progressIds: progressIds,
     ruleMatches: ruleMatches, matchingRules: matchingRules, isIgnored: isIgnored,
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,

@@ -128,6 +128,7 @@
     me.name = st.data.name || "";
     me.is_admin = !!st.data.is_admin;
     $("auth").classList.add("hidden");
+    $("app").classList.toggle("athome", !location.hash || location.hash === "#home");   // so it is already open, not sliding open, on arrival
     $("app").classList.remove("hidden");
     $("meBox").textContent = me.name || me.email; $("meBox").title = me.email + (me.is_admin ? " (admin)" : "");
     document.querySelectorAll(".adminonly").forEach(function (el) { el.classList.toggle("hidden", !me.is_admin); });
@@ -135,7 +136,7 @@
     $("navSettings").classList.toggle("hidden", !me.is_admin);
     sb.from("staff").select("email,name").then(function (r) { (r.data || []).forEach(function (x) { if (x.name) staffNames[x.email] = x.name; }); });
     await loadSections();
-    loadTemplates(); loadMySignature();
+    loadTemplates();
     route(/access_token|type=(recovery|invite|signup)/.test(location.hash) ? "" : location.hash);
   }
 
@@ -144,8 +145,38 @@
     var r = await sb.from("sections").select("*").order("position").order("created_at");
     if (r.error) { fail(r.error); return; }
     sections = r.data || [];
+    if (me.is_admin) { try { await upgradeLicensing(); } catch (e) { console.error("Licensing set-up not updated", e); } }
     renderSidebar();
     refreshImportStatus();
+  }
+
+  // One-off (22 Dec 2026): Licensing ends at "Licence received", its application steps become one group of icons, and the
+  // landlord and council sit under the property and licence type. Runs once, for an admin, after a backup; ticks are kept.
+  async function upgradeLicensing() {
+    var s = sections.filter(function (x) { var k = {}; C.columnsOf(x).forEach(function (c) { k[c.id] = 1; }); return x.name === "Licensing" && k.on_10ninety && k.licence_in && k.in_progress && k.docs_sent && k.applied && k.fee; })[0];
+    if (!s) return;
+    var bk = await sb.rpc("backup_now"); if (bk.error) throw bk.error;
+    var rs = await fetchAll("records", "section_id", s.id, { col: "created_at" });
+    // a row finished on the old last step stays finished on the new one
+    var errs = await pool(rs.filter(function (r) { return C.isDone(C.stepValue(r, "on_10ninety")) && !C.isDone(C.stepValue(r, "licence_in")); }).map(function (r) {
+      return async function () { var q = await sb.rpc("set_record_step", { p_id: r.id, p_key: "licence_in", p_state: r.steps.on_10ninety }); if (q.error) throw q.error; };
+    }), 6);
+    if (errs.length) throw errs[0];
+    var by = {}; s.columns.forEach(function (c) { by[c.id] = Object.assign({}, c); });
+    var grp = function (id, label, icon, more) { return Object.assign(by[id], { label: label, group: "Application", icon: icon }, more || {}); };
+    delete by.docs_sent.chaser;
+    if (by.company) by.company.under = "property";
+    if (by.council) by.council.under = "licence_type";
+    if (by.start) by.start.visible = false;
+    grp("in_progress", "Application started", "start"); grp("applied", "Application submitted", "send");
+    grp("docs_sent", "Council documents sent", "docs", { optional: true }); grp("fee", "Fee paid", "fee");
+    var order = ["property", "company", "email", "phone", "licence_type", "council", "emailed", "in_progress", "applied", "docs_sent", "fee", "licence_in"];
+    var cols2 = order.filter(function (id) { return by[id]; }).map(function (id) { return by[id]; })
+      .concat(s.columns.filter(function (c) { return order.indexOf(c.id) < 0 && c.id !== "on_10ninety"; }).map(function (c) { return by[c.id]; }));
+    var set = Object.assign({}, s.settings, { removed_columns: ((s.settings && s.settings.removed_columns) || []).concat([by.on_10ninety]) });
+    var u = await sb.from("sections").update({ columns: cols2, confirmed_col: "licence_in", settings: set }).eq("id", s.id).select().single();
+    if (u.error) throw u.error;
+    Object.assign(s, u.data || { columns: cols2, confirmed_col: "licence_in", settings: set });
   }
 
   // ---------- when each section last had a fresh 10ninety import, and when the next is due
@@ -237,13 +268,16 @@
   function rememberSections() {
     try { localStorage.setItem("gw:sections", JSON.stringify(sections.map(function (s) { return { name: s.name, icon: s.icon || "", color: s.color || "", code: s.short_code || "" }; }))); } catch (e) { /* storage off */ }
   }
+  var sideHTML = null;
   function renderSidebar() {
     rememberSections();
-    $("sectList").innerHTML = sections.map(function (s) {
+    var html = sections.map(function (s) {
       var st = importStatus(s);
       var dot = st.tracked && (st.overdue || st.today) ? '<span class="duedot" title="Due a fresh 10ninety export">' + "</span>" : "";
-      return '<a class="sect' + (view === "section" && cur && cur.id === s.id ? " on" : "") + '" href="' + sectHref(s.id) + '" title="' + esc(s.name) + '" data-nav>' + menuTile(s) + "<span>" + esc(s.name) + "</span>" + dot + "</a>";
+      return '<a class="sect" data-sid="' + esc(s.id) + '" href="' + sectHref(s.id) + '" title="' + esc(s.name) + '" data-nav>' + menuTile(s) + "<span>" + esc(s.name) + "</span>" + dot + "</a>";
     }).join("");
+    if (html !== sideHTML) $("sectList").innerHTML = sideHTML = html;   // rebuilding it on every click made the menu flicker
+    $("sectList").querySelectorAll("[data-sid]").forEach(function (x) { x.classList.toggle("on", view === "section" && !!cur && cur.id === x.getAttribute("data-sid")); });
   }
   function markNav() {
     $("navHome").classList.toggle("on", view === "home");
@@ -254,7 +288,7 @@
   }
   function setFavicon(href) { $("favicon").href = href || "assets/gwt.ico"; }
   function showView(v) {
-    view = v;
+    view = v; $("app").classList.toggle("athome", v === "home");
     if (v !== "section") setUrl("#" + v);
     if (v !== "section") setFavicon();
     $("secView").classList.toggle("hidden", v !== "section");
@@ -289,6 +323,7 @@
           var trs = findTr();
           if (trs.length < want.length) { prefs.folded = {}; render(); trs = findTr(); }
           if (trs[0] && want.length === 1) trs[0].scrollIntoView({ block: "center" });
+          if (q.c) spotCol(q.c, trs);
         }
         if (q["import"] != null) $("importBtn").click();
         else if (q.k === "dupes") $("dupBtn").click();
@@ -304,6 +339,18 @@
     } finally { routing = false; }
     var want = view === "section" && cur ? sectHref(cur.id) : "#" + view;
     if (location.hash !== want) { try { history.replaceState(null, "", want); } catch (e) { /* ignore */ } }
+  }
+  // Point out the column that changed: bring it into view and outline it for a few seconds.
+  function spotCol(id, trs) {
+    var c = colById(id); if (!c) return;
+    var at = isContactCol(c) || isNoEmailStep(c) ? "__contact" : c.id;
+    if (c.multi && c.chaser) { var ask = cols().filter(function (x) { return x.kind === "step" && isAsk(x); })[0]; if (ask) at = ask.id; }
+    if (c.group) at = "__g_" + c.group; else if (c.under) at = c.under;
+    var tds = trs.map(function (tr) { return tr.querySelector('td[data-col="' + CSS.escape(at) + '"]'); }).filter(Boolean);
+    if (!tds.length) return;
+    tds[0].scrollIntoView({ block: "nearest", inline: "nearest" });
+    tds.forEach(function (td) { td.classList.add("spot"); });
+    setTimeout(function () { tds.forEach(function (td) { td.classList.remove("spot"); }); }, 5000);
   }
   window.addEventListener("popstate", function () { if (!$("app").classList.contains("hidden")) route(location.hash); });
   document.addEventListener("click", function (e) {
@@ -456,7 +503,7 @@
   var OLD_SHORT = /^(docs received|last insp\.|next insp\.|initial email|on 10ninety|done on 10ninety|dates on 10ninety|saved|copied|applied|let on|info|start|expiry|type|licence received)$/i;
   var HEADINGS = [[/^(initial email( sent)?|insurance request(ed| emailed)?)$/i, "Requested"], [/^(documents|insurance) received$/i, "Received"],
     [/^right to rent confirmed$/i, "Confirmed"], [/^((done|added) (on|to) |on )10ninety$/i, "Done"],
-    [/^landlord emailed$/i, "Landlord emailed"], [/^application in progress$/i, "In progress"], [/^application submitted$/i, "Submitted"],
+    [/^landlord emailed$/i, "Landlord emailed"], [/^application (in progress|started)$/i, "Started"], [/^application submitted$/i, "Submitted"],
     [/^council documents sent$/i, "Documents sent"],
     [/^saved in insurance folder$/i, "Saved to folder"], [/^dates entered on 10ninety$/i, "Dates on 10ninety"], [/^copied into property folder$/i, "Copied to property"],
     [/^(policy|licence) start$/i, "Start date"], [/expiry( date)?$/i, "Expiry date"], [/^date checked$/i, "Date checked"], [/^checked by$/i, "Checked by"],
@@ -482,7 +529,17 @@
     var all = cols().filter(isShown);
     var hasContact = all.some(isContactCol);
     var hasAsk = all.some(function (c) { return c.kind === "step" && isAsk(c); });
+    var ids = {}; all.forEach(function (c) { ids[c.id] = 1; });
+    var subs = {}; all.forEach(function (c) { if (c.under && ids[c.under]) subs[c.under] = c; });   // shown as a second line under another column
+    var groups = {};
     all.forEach(function (c) {
+      if (c.under && ids[c.under]) return;
+      if (subs[c.id]) c = Object.assign({}, c, { sub: subs[c.id] });
+      if (c.kind === "step" && c.group) {   // steps in a group share one column of icons
+        var g = groups[c.group];
+        if (!g) { g = groups[c.group] = { id: "__g_" + c.group, kind: "steps", label: c.group, short: c.group, parts: [] }; out.push(g); }
+        g.parts.push(c); return;
+      }
       if (hasContact && isNoEmailStep(c)) { flag = c; return; }
       if (hasAsk && c.multi && c.chaser) return;   // follow-ups show under the step that asks
       if (!isContactCol(c)) { out.push(c); return; }
@@ -499,16 +556,17 @@
   }
   var DEFAULT_W = { key: 220, text: 160, longtext: 240, step: 132, date: 112 };
   function baseWidth(c) { return baseW(c); }
-  function baseW(c) { if (c.kind === "step") return stepW(c) + 8; if (c.kind === "stage") return Math.min(230, contentW(c)); if (c.kind === "contact") return 30 + 26 * c.parts.length; if (c.multi) return 140; return c.id === "property" ? 260 : c.id === "email" ? 210 : DEFAULT_W[c.kind] || 150; }
-  function minW(c) { if (c.kind === "contact") return Math.max(70, 22 + 24 * c.parts.length); if (c.kind === "step") return stepW(c); if (c.kind === "stage") return 118; if (c.kind === "contact") return 22 + 24 * c.parts.length; if (c.multi) return 124; return c.kind === "step" ? 92 : c.kind === "date" ? 86 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.id === "phone" ? 112 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
+  function baseW(c) { if (c.kind === "steps") return groupW(c); if (c.kind === "step") return stepW(c) + 8; if (c.kind === "stage") return Math.min(230, contentW(c)); if (c.kind === "contact") return 30 + 26 * c.parts.length; if (c.multi) return 140; return c.id === "property" ? 260 : c.id === "email" ? 210 : DEFAULT_W[c.kind] || 150; }
+  function groupW(c) { return 24 + 68 * c.parts.length; }
+  function minW(c) { if (c.kind === "steps") return groupW(c); if (c.kind === "contact") return Math.max(70, 22 + 24 * c.parts.length); if (c.kind === "step") return stepW(c); if (c.kind === "stage") return 118; if (c.kind === "contact") return 22 + 24 * c.parts.length; if (c.multi) return 124; return c.kind === "step" ? 92 : c.kind === "date" ? 86 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.id === "phone" ? 112 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
   // Columns you haven't sized yourself share out the screen width so there's no sideways scroll (when it can fit).
-  var fitW = {}, fitTimer = null;
+  var fitW = {}, fitTimer = null, fills = false;
   window.addEventListener("resize", function () { clearTimeout(fitTimer); fitTimer = setTimeout(function () { if (view === "section" && cur) render(); }, 200); });
   // Which columns matter most when squeezing to fit: names and addresses keep their width,
   // dates next, and phone numbers, emails, notes and tick boxes give way first.
   function fitTier(c) {
     if (c.kind === "key" || (cur && prefs && c.id === groupColId())) return 2;
-    if (c.kind === "step" || c.kind === "contact") return 0;
+    if (c.kind === "step" || c.kind === "steps" || c.kind === "contact") return 0;
     if (c.kind === "stage") return 2;
     if (c.kind === "date") return 1;
     var t = (c.id + " " + c.label).toLowerCase();
@@ -525,6 +583,7 @@
       var max = measureCtx.measureText(shortLabel(c)).width + 8;
       if (c.kind === "stage") { measureCtx.font = "12px \"Segoe UI\", system-ui, sans-serif"; (records || []).forEach(function (r) { var si = stageInfo(r); if (si) max = Math.max(max, measureCtx.measureText(si.text).width + 18); }); return Math.ceil(max) + 28; }   // labels like EXPIRED sit underneath
       var ws = []; (records || []).forEach(function (r) { var v = r.fields && r.fields[c.id]; if (v) ws.push(measureCtx.measureText(String(v)).width); });
+      if (c.sub) { measureCtx.font = "12px \"Segoe UI\", system-ui, sans-serif"; (records || []).forEach(function (r) { var v = r.fields && r.fields[c.sub.id]; if (v) ws.push(measureCtx.measureText(String(v)).width); }); }
       ws.sort(function (a, b) { return a - b; });
       if (ws.length) max = Math.max(max, ws[Math.min(ws.length - 1, Math.floor(ws.length * 0.9))]);   // a few very long names don't set the width - they show in full on hover
       return Math.ceil(max) + 30;   // cell padding
@@ -532,39 +591,42 @@
   }
   // A heading wraps onto two lines, so a column can't go narrower than its longest word.
   function wordW(c) {
+    if (c.sub) {   // both headings side by side, on one line
+      try { if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d"); measureCtx.font = "600 12.5px \"Segoe UI\", system-ui, sans-serif"; return Math.ceil(measureCtx.measureText(shortLabel(c) + shortLabel(c.sub)).width) + 62; } catch (e) { return 180; }
+    }
     try {
       if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
       measureCtx.font = "600 12.5px \"Segoe UI\", system-ui, sans-serif";
       return Math.ceil(shortLabel(c).split(/\s+/).reduce(function (m, w) { return Math.max(m, measureCtx.measureText(w).width); }, 0)) + 34;
     } catch (e) { return 60; }
   }
-  function hardW(c) { if (c.kind === "step") return stepW(c); if (c.kind !== "contact" && c.kind !== "stage") return Math.max(hardW0(c), wordW(c)); return hardW0(c); }
+  function hardW(c) { if (c.kind === "steps") return groupW(c); if (c.kind === "step") return stepW(c); if (c.kind !== "contact" && c.kind !== "stage") return Math.max(hardW0(c), wordW(c)); return hardW0(c); }
   function hardW0(c) { if (c.kind === "stage") return 96; if (c.kind === "contact") return Math.max(74, 18 + 22 * c.parts.length); return c.multi ? 40 : c.kind === "step" ? 30 : fitTier(c) === 2 ? 90 : c.kind === "date" ? 86 : 36; }
   function tableRoom() { var v = $("secView"), s = v && getComputedStyle(v); return v && v.clientWidth ? v.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - 2 - 16 : window.innerWidth - 240; }   // less the border and scroll bar
   function computeFit(shown) {
-    fitW = {};
+    fitW = {}; fills = false;
     // The table is only as wide as what's in it; it squeezes (below) when the screen is too narrow for that.
     var avail = tableRoom() - MENU_W - 6 - shown.length;   // 1px border per column
     var free = shown.filter(function (c) { return !prefs.widths[c.id]; });
     if (!free.length) return;
     var cap = function (c) { return c.kind === "key" ? 340 : c.kind === "longtext" ? 260 : c.kind === "stage" ? 260 : 220; };
     var cw = {}; free.forEach(function (c) {
-      if (c.kind === "step" || c.kind === "contact") return;
+      if (c.kind === "step" || c.kind === "steps" || c.kind === "contact") return;
       cw[c.id] = c.kind === "date" ? Math.max(108, wordW(c)) : Math.max(c.kind === "stage" ? 96 : wordW(c), Math.min(cap(c), contentW(c)));
     });
     // Sections without steps carry the NEW / EXPIRED labels in the first column: leave room so names aren't cut short.
-    var firstCol = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "contact"; })[0];
+    var firstCol = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "steps" && c.kind !== "contact"; })[0];
     if (firstCol && cw[firstCol.id] && !C.progressIds(cur).length && (records || []).some(function (r) { return r.is_new || (r.meta && r.meta.due_again) || (C.isExpired && C.isExpired(cur, r)); })) cw[firstCol.id] += 86;
     var baseW = function (c) { return cw[c.id] || baseWidth(c); };
     var fixed = shown.reduce(function (s, c) { return s + (prefs.widths[c.id] ? widthOf(c) : 0); }, 0), space = avail - fixed;
     var base = free.reduce(function (s, c) { return s + baseW(c); }, 0);
-    if (space >= base) {   // it all fits: notes may use some of the spare room if they're long, everything else stays as it is
-      var extra = space - base;
-      free.forEach(function (c) {
-        var w = baseW(c);
-        if (c.kind === "longtext" && extra > 0) { var more = Math.min(extra, Math.max(0, Math.min(480, contentW(c)) - w)); w += more; extra -= more; }
-        fitW[c.id] = Math.ceil(w);
-      });
+    if (space >= base) {   // it all fits: fill the width. Notes take half the spare room, the other columns share the rest evenly
+      var extra = space - base, notes = free.filter(function (c) { return c.kind === "longtext"; });
+      var rest = free.filter(function (c) { return c.kind !== "longtext" && c.kind !== "contact" && c.kind !== "steps"; });
+      var share = function (c) { return c.kind === "key" ? 2 : 1; }, tot = rest.reduce(function (s, c) { return s + share(c); }, 0);
+      var forNotes = !notes.length ? 0 : rest.length ? extra / 2 : extra;
+      free.forEach(function (c) { fitW[c.id] = Math.floor(baseW(c) + (c.kind === "longtext" ? forNotes / notes.length : rest.indexOf(c) >= 0 ? (extra - forNotes) * share(c) / tot : 0)); });
+      fills = true;
       return;
     }
     // Too wide: take width away tier by tier - least important first - first down to each column's
@@ -573,7 +635,7 @@
     var need = base - space;
     // Names, addresses and Stage (tier 2) only come down to a readable width - past that the table scrolls sideways.
     [[0, minW], [1, minW], [0, hardW], [1, hardW]].forEach(function (st) {
-      var tier = st[0], target = function (c) { var t = st[1](c); return c.kind === "step" || c.kind === "stage" ? t : Math.max(t, c.kind === "contact" ? 82 : wordW(c)); };   // headings are never clipped
+      var tier = st[0], target = function (c) { var t = st[1](c); return c.kind === "step" || c.kind === "steps" || c.kind === "stage" ? t : Math.max(t, c.kind === "contact" ? 82 : wordW(c)); };   // headings are never clipped
       (function () {
         if (need <= 0) return;
         var cs = free.filter(function (c) { return fitTier(c) === tier; });
@@ -627,6 +689,7 @@
     F.prog = b.getAttribute("data-pill"); F.only = null; F.onlyLabel = ""; F.special = null; F.step = null; picked = {};
     $("gridwrap").scrollTop = 0; render();
   });
+  $("fitBtn").addEventListener("click", function () { prefs.widths = {}; savePrefs(); $("gridwrap").scrollLeft = 0; render(); });
   // Settings menu on the section: everything that isn't needed every day.
   function secMenu(open) { $("secMenu").classList.toggle("hidden", !open); $("secMenuBtn").setAttribute("aria-expanded", String(!!open)); }
   $("secMenuBtn").addEventListener("click", function () { secMenu($("secMenu").classList.contains("hidden")); });
@@ -846,7 +909,7 @@
     if (!f) return "";
     var n = C.followCount(r, f.id), s = (r.steps && r.steps[f.id]) || null;
     if (!n && !C.stepOn(r, c.id)) return "";
-    return '<button class="chased' + (n ? "" : " empty") + '" data-act="multi" data-mc="' + esc(f.id) + '" title="' + (n ? "Followed up " + n + " time" + (n > 1 ? "s" : "") + (s && s.d ? ", last on " + C.showDate(s.d) : "") + ". Click to see them or add one" : "Add a follow-up") + '">' + (n ? "chased ×" + n : "+ chase") + "</button>";
+    return '<button class="chased' + (n ? "" : " empty") + '" data-act="multi" data-mc="' + esc(f.id) + '" title="' + (n ? "Followed up " + n + " time" + (n > 1 ? "s" : "") + (s && s.d ? ", last on " + C.showDate(s.d) : "") + ". Click to see them or add one" : "Add a follow-up") + '">' + (n ? "chased " + (s && s.d ? yy(s.d) : "×" + n) + (n > 1 && s && s.d ? " <i>×" + n + "</i>" : "") : "+ chase") + "</button>";
   }
   function multiCell(r, c) {
     var n = C.followCount(r, c.id), s = (r.steps && r.steps[c.id]) || null;
@@ -869,8 +932,26 @@
     return '<td data-col="' + esc(c.id) + '" class="stepc"><div class="tk' + cls + '"><button class="tkb" data-act="step" title="' + esc(name + ": " + title) + '" aria-label="' + esc(name + ": " + (v === true ? "done" : v ? mark : "not done")) + '">' + mark + "</button>" +
       (v === true ? '<button class="tkd' + (date ? "" : " empty") + '" data-act="sdate" title="' + (date ? "Change the date" : "Add the date") + '">' + (date ? yy(s.d) : "no date") + "</button>" : "") + "</div>" + followNote(r, c) + "</td>";
   }
+  var STEP_ICONS = {
+    start: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
+    send: '<path d="M21 3L10 14"/><path d="M21 3l-7 18-4-7-7-4z"/>',
+    docs: '<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/><path d="M12 17v-6M9.5 13.5L12 11l2.5 2.5"/>',
+    fee: '<path d="M17 7a4 4 0 0 0-7 2.500c0 2 1 3 1 5S9.500 19 8 19h9"/><path d="M7 13h7"/>'
+  };
+  // Steps in a group: an icon each with its name. Click a blank one to tick it today; click a done one to change its date or untick it.
+  function groupCell(r, g) {
+    var idle = C.isIgnored(r, rules) || C.isNA(cur, r);
+    return '<td class="stepsc" data-col="' + esc(g.id) + '"><div class="ics">' + g.parts.map(function (c) {
+      var s = (r.steps && r.steps[c.id]) || null, v = s ? s.v : false, name = shortLabel(c), off = !v && idle;
+      var cls = v === true ? " on" : v === "no" ? " no" : v || off ? " na" : "";
+      var tip = name + ": " + (v === true ? "done" + (s.d ? " on " + C.showDate(s.d) : ", no date") + ". Click to change the date or untick it" : v === "na" || off ? "not needed" + (off ? "" : ". Click to change it") : v === "no" ? "marked No. Click to change it" : "not yet. Click to tick it");
+      return '<button class="ic' + cls + '" data-act="icon" data-ic="' + esc(c.id) + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '"><span class="icb">' +
+        (v === "na" || off ? "N/A" : v === "no" ? "No" : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (STEP_ICONS[c.icon] || STEP_ICONS.start) + "</svg>") +
+        '</span><span class="icl">' + esc(name.replace(/^Documents sent$/, "Documents")) + "</span></button>";
+    }).join("") + "</div></td>";
+  }
   // A tick column is never narrower than a tick with its date, or its heading's longest word, even if it was dragged narrower.
-  function stepW(c) { return Math.max(c.multi ? 128 : 112, wordW(c)); }
+  function stepW(c) { return Math.max(c.multi || (cur && isAsk(c) && cols().some(function (x) { return x.multi && x.chaser; })) ? 128 : 112, wordW(c)); }
 
   // Same look in every section: blue icon = we have it; red crossed-out icon = missing (or ticked "Need email address").
   var ICON_PHONE = '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>';
@@ -907,8 +988,9 @@
     if (c.stage) return c.stage;   // a section can set its own wording on a step
     var l = (c.label + " " + (c.short || "")).toLowerCase();
     if (/landlord emailed/.test(l)) return "To email landlord";
-    if (/application in progress/.test(l)) return "Waiting for go-ahead";
-    if (/application submitted/.test(l)) return "Application in progress";
+    if (/application (in progress|started)/.test(l)) return "Waiting for go-ahead";
+    if (/application submitted/.test(l)) return "Application started";
+    if (/council documents sent/.test(l)) return "Documents to send";
     if (/insurance received|policy received/.test(l)) return "Waiting for documents";
     if (/licen[cs]e (received|in)/.test(l)) return "Waiting for licence";
     if (/doc(ument)?s? received|received/.test(l)) return "Waiting for documents";
@@ -925,6 +1007,10 @@
   function stageCell(r) {
     var si = stageInfo(r);
     return '<td class="stagec" data-col="__stage">' + (si ? '<span class="stg ' + si.cls + '" title="' + esc(si.title) + '">' + esc(si.text) + "</span>" + (si.tag ? '<div class="stags">' + si.tag + "</div>" : "") : "") + "</td>";
+  }
+  function subLine(r, c) {
+    var v = String((r.fields || {})[c.id] || "");
+    return '<div class="subl' + (v ? "" : " empty") + '" data-sub="' + esc(c.id) + '" title="' + esc(v || "Add " + shortLabel(c).toLowerCase()) + '">' + (v ? highlight(esc(v), c.id) : "+ " + esc(shortLabel(c).toLowerCase())) + "</div>";
   }
   function textCell(r, c, first) {
     var raw = (r.fields && r.fields[c.id]) || "";
@@ -947,7 +1033,7 @@
       if (exp) v = '<span style="color:' + exp.color + ';font-weight:600" title="' + exp.title + '">' + esc(v) + "</span>";
       else v = esc(v);
     } else v = highlight(esc(v), c.id);
-    return '<td class="' + cls + (first ? " sticky" : "") + '" style="' + (first ? "left:" + MENU_W + "px;" : "") + '" data-col="' + esc(c.id) + '" title="' + esc(raw) + '">' + badge + v + "</td>";
+    return '<td class="' + cls + (first ? " sticky" : "") + '" style="' + (first ? "left:" + MENU_W + "px;" : "") + '" data-col="' + esc(c.id) + '" title="' + esc(raw) + '">' + badge + (c.sub ? "<div class=\"mainl\">" + (v || "&nbsp;") + "</div>" + subLine(r, c.sub) : v) + "</td>";
   }
   // Policy expiry in the past -> red; within 30 days -> amber
   function dateWarn(c, iso) {
@@ -968,13 +1054,13 @@
     var band = bandOf(r);
     // Colour shows progress only (a finished row stays green even once it has expired); the EXPIRED label says it has expired.
     var bg = "#fff";   // the Stage column says where each row is; rows stay white
-    var firstText = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "contact" && c.kind !== "stage"; })[0];
+    var firstText = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "steps" && c.kind !== "contact" && c.kind !== "stage"; })[0];
     var cc = commentCounts[r.id] || 0;
     return '<tr data-id="' + esc(r.id) + '"' + (picked[r.id] ? ' class="picked"' : r.__kept ? ' class="kept" title="Kept on screen after your change - it no longer matches the filter and will go when you change the filter"' : "") + ' style="background:' + bg + '">' +
       '<td class="menu"><input type="checkbox" class="selbox" data-act="sel"' + (selected[r.id] ? " checked" : "") + ' aria-label="Select row">' +
       '<button class="rowmenu" data-act="menu" title="More options">⋯</button>' +
       (cc ? '<button class="cmt" data-act="cmt" title="' + cc + ' comment' + (cc > 1 ? "s" : "") + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16v12H8l-4 4z"/></svg>' + cc + "</button>" : "") + "</td>" +
-      shown.map(function (c) { return c.kind === "step" ? stepCell(r, c) : c.kind === "contact" ? contactCell(r, c) : c.kind === "stage" ? stageCell(r) : textCell(r, c, c === firstText); }).join("") + "</tr>";
+      shown.map(function (c) { return c.kind === "step" ? stepCell(r, c) : c.kind === "steps" ? groupCell(r, c) : c.kind === "contact" ? contactCell(r, c) : c.kind === "stage" ? stageCell(r) : textCell(r, c, c === firstText); }).join("") + "</tr>";
   }
 
   var aiSearch = { key: "", ids: null }, freshView = false, picked = {};
@@ -1019,6 +1105,10 @@
     }).slice(0, 8).map(function (h) { return h.record_id; });
     if (cur === sec) render();
   }
+  function headLab(c, sortCol) {
+    var fixed = c.kind === "contact" || c.kind === "steps";
+    return '<span class="lab' + (sortCol === c.id ? "" : " off") + '"' + (fixed ? "" : ' data-act="sort" data-sort="' + esc(c.id) + '"') + ' title="' + esc(c.label) + (fixed ? "" : " - click to sort (click again to reverse, a third time for the normal order)") + '">' + esc(shortLabel(c)) + "</span>";
+  }
   var renderToken = 0, FIRST_ROWS = 60;
   function render() {
     if (!cur) return;
@@ -1046,12 +1136,12 @@
       (aiNote ? ' <span class="ainote">· ✨ ' + esc(aiNote) + "</span>" : '<span id="matchIn">' + esc(matchSummary(list)) + "</span>");
     renderPills(); renderSummary();
     var sortCol = prefs.sort && prefs.sort.col;
-    var firstShownText = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "contact" && c.kind !== "stage"; })[0];
+    var firstShownText = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "steps" && c.kind !== "contact" && c.kind !== "stage"; })[0];
     var head = '<colgroup><col style="width:' + MENU_W + 'px">' + shown.map(function (c) { return '<col data-col="' + esc(c.id) + '" style="width:' + widthOf(c) + 'px">'; }).join("") + "</colgroup>" +
       '<thead><tr>' + '<th class="menu"><input type="checkbox" class="selbox" data-act="selall" title="Select all shown"' + (list.length && list.every(function (r) { return selected[r.id]; }) ? " checked" : "") + "></th>" + shown.map(function (c) {
         var first = c === firstShownText;
-        return '<th data-col="' + esc(c.id) + '" class="' + (sortCol === c.id ? "sorted" + (prefs.sort.desc ? " desc" : "") : "") + (first ? " sticky" : "") + (c.kind === "step" ? " stepcol" : "") + " k-" + c.kind + '" style="' + (first ? "left:" + MENU_W + "px" : "") + '">' +
-          '<span class="lab"' + (c.kind === "contact" ? "" : ' data-act="sort"') + ' title="' + esc(c.label) + (c.kind === "contact" ? "" : " - click to sort (click again to reverse, a third time for the normal order)") + '">' + esc(shortLabel(c)) + '</span><span class="rz" data-act="resize" title="Drag to resize"></span></th>';
+        return '<th data-col="' + esc(c.id) + '" class="' + (sortCol === c.id || (c.sub && sortCol === c.sub.id) ? "sorted" + (prefs.sort.desc ? " desc" : "") : "") + (first ? " sticky" : "") + (c.kind === "step" ? " stepcol" : "") + " k-" + c.kind + '" style="' + (first ? "left:" + MENU_W + "px" : "") + '">' +
+          (c.sub ? '<span class="labs">' + headLab(c, sortCol) + '<i>/</i>' + headLab(c.sub, sortCol) + "</span>" : headLab(c, sortCol)) + '<span class="rz" data-act="resize" title="Drag to resize"></span></th>';
       }).join("") + "</tr></thead>";
     var body = "", rest = [];
     var span = shown.length + 1;
@@ -1110,11 +1200,15 @@
     $("grid").classList.toggle("only", !!F.only);   // only those rows on screen: no need to outline them
     $("grid").classList.toggle("tight", shown.some(function (c) { return c.kind === "step" && widthOf(c) < 104; }));
     $("grid").style.width = shown.reduce(function (s, c) { return s + widthOf(c); }, MENU_W) + "px";
-    var tw = shown.reduce(function (s, c) { return s + widthOf(c); }, MENU_W) + 2;
-    wrap.style.width = tw + "px";
-    var bar = wrap.offsetWidth - wrap.clientWidth - 2; if (bar > 0) wrap.style.width = tw + bar + "px";   // room for the scroll bar, only when there is one
+    if (fills) { wrap.style.width = "100%"; $("grid").style.width = "100%"; }   // every table ends in line with the bar above it
+    else {
+      var tw = shown.reduce(function (s, c) { return s + widthOf(c); }, MENU_W) + 2;
+      wrap.style.width = tw + "px";
+      var bar = wrap.offsetWidth - wrap.clientWidth - 2; if (bar > 0) wrap.style.width = tw + bar + "px";   // room for the scroll bar, only when there is one
+    }
     wrap.classList.toggle("more", wrap.scrollWidth > wrap.clientWidth + 1);
     lastList = list;
+    $("fitBtn").classList.toggle("hidden", !Object.keys(prefs.widths).length);   // only there once you've changed a width
     renderBulkBar(); renderDupBtn(); renderUndo();
     wrap.scrollTop = top; wrap.scrollLeft = left;
     if (freshView && records.length) {
@@ -1170,7 +1264,7 @@
     if (gm) {
       var gg = lastGroups.filter(function (x) { return x.key === gm.getAttribute("data-gmail"); })[0];
       var gp = C.emailPlan(cur);
-      if (gg) composeEmail(cur, gg.rows.filter(function (r) { return !C.isIgnored(r, rules) && C.chaseState(cur, r, gp).state !== "replied"; }));
+      if (gg) mailMenu(gm, cur, gg.rows.filter(function (r) { return !C.isIgnored(r, rules) && C.chaseState(cur, r, gp).state !== "replied"; }));
       return;
     }
     var grp = e.target.closest("tr.grp");
@@ -1182,7 +1276,7 @@
     var actEl = e.target.closest("[data-act]");
     var act = actEl && actEl.getAttribute("data-act");
     if (act === "sort") {
-      var cid = actEl.closest("th").getAttribute("data-col");
+      var cid = actEl.getAttribute("data-sort");
       // Click: A→Z, again: Z→A, a third time: back to the normal order.
       prefs.sort = prefs.sort && prefs.sort.col === cid ? (prefs.sort.desc ? null : { col: cid, desc: true }) : { col: cid, desc: false };
       savePrefs(); render(); return;
@@ -1204,8 +1298,15 @@
     if (act === "sel") { if (actEl.checked) selected[rec.id] = true; else delete selected[rec.id]; renderBulkBar(); return; }
     if (act === "cmt") { showComments(rec); return; }
     if (act === "step") { toggleStep(rec, col); return; }
+    if (act === "icon") {
+      var ic = colById(actEl.getAttribute("data-ic")), sv = rec.steps && rec.steps[ic.id];
+      if (sv && sv.v) datePop(actEl, rec, ic, true, true); else saveStep(rec, ic, { v: true, d: C.todayISO() });
+      return;
+    }
     if (act === "sdate") { datePop(actEl, rec, col, true); return; }
     if (act === "multi") { multiPop(actEl, rec, actEl.getAttribute("data-mc") ? colById(actEl.getAttribute("data-mc")) : col); return; }
+    var sl = e.target.closest("[data-sub]");
+    if (sl) { textPop(sl, rec, colById(sl.getAttribute("data-sub"))); return; }
     if (td && col && td.classList.contains("txt")) {
       if (col.kind === "date" && col.auto_from) {
         var srcC = cols().filter(function (c) { return c.id === col.auto_from; })[0];
@@ -1400,8 +1501,9 @@
     var log = C.followLog(rec, col.id);
     var who = function (e) { return e.by ? (staffNames[e.by] || e.by.split("@")[0]) : (e.src || ""); };
     var p = openPop(anchor, '<div class="fhist"><div class="fh-t">' + esc(col.label) + " · " + esc(recLabel(cur, rec).split(" · ")[0]) + "</div>" +
-      (log.length ? '<div class="fh-list">' + log.map(function (e, i) {
-        return '<span' + (i === log.length - 1 ? ' class="last"' : "") + ">" + (e.d ? esc(C.showDate(e.d)) : "no date") + "</span><span>✉ Email</span><span>" + esc(who(e)) + "</span>";
+      (log.length ? '<div class="fh-list">' + log.map(function (e, i) { return { e: e, n: i + 1 }; }).reverse().map(function (x, i) {   // newest first
+        var ago = x.e.d ? daysSince(x.e.d + "T00:00:00") : null, k = i ? "" : ' class="last"';
+        return "<span" + k + ">" + x.n + "</span><span" + k + ">" + (x.e.d ? esc(C.showDate(x.e.d)) : "No date") + "</span><span>" + (ago == null ? "" : ago <= 0 ? "today" : ago === 1 ? "yesterday" : ago + " days ago") + "</span><span>" + esc(who(x.e)) + "</span>";
       }).join("") + "</div>" : '<p class="hint" style="margin:4px 0 8px">No follow-ups yet.</p>') +
       '<div class="fh-b"><button class="btn small primary" data-fh="add">+ Today</button>' + (log.length ? '<button class="btn small" data-fh="rm">Remove last</button>' : "") +
       '<button class="btn small" data-fh="close" style="margin-left:auto">Close</button></div></div>');
@@ -1418,13 +1520,17 @@
     if (!col) return;
     var flag = (shownCols().filter(function (x) { return x.kind === "contact"; })[0] || {}).flag;
     var v = String(rec.fields[col.id] || "").trim(), mail = /mail/i.test(col.id + " " + col.label);
-    var link = v ? (mail ? "mailto:" + C.splitEmails(v).join(",") : "tel:" + v.replace(/[^\d+]/g, "")) : "";
+    var link = v ? (mail ? "mailto:" + C.splitEmails(v).join(";") : "tel:" + v.replace(/[^\d+]/g, "")) : "";
+    var epl = C.emailPlan(cur), tplOk = mail && epl.enabled && epl.to === col.id;
     var p = openPop(btn, '<div class="hint" style="margin-bottom:4px">' + esc(col.label) + "</div>" +
       '<input type="text" id="popVal" value="' + esc(v) + '" style="width:260px">' +
-      '<div class="row"><button class="btn primary small" id="popSave">Save</button>' + (v ? '<button class="btn small" id="popCopy">Copy</button><a class="btn small" href="' + esc(link) + '">' + (mail ? "Email" : "Call") + "</a>" : "") +
+      '<div class="row"><button class="btn primary small" id="popSave">Save</button>' + (v ? '<button class="btn small" id="popCopy">Copy</button>' + (mail ? "" : '<a class="btn small" href="' + esc(link) + '">Call</a>') : "") +
       '<span class="hint">Enter to save · Esc to cancel</span></div>' +
+      (mail && v ? '<div class="mailopts menu-list"><div class="mhead">Open in Outlook</div>' + (tplOk ? mailItems(cur, [rec], "").map(function (x) { return '<button type="button" data-tplid="' + esc(x[0]) + '">' + esc(x[1]) + "</button>"; }).join("") : '<a href="' + esc(link) + '">✉ Blank email</a>') + "</div>" : "") +
       (mail && flag ? '<label class="chk" style="margin-top:8px;color:#b42318"><input type="checkbox" id="popNoMail"' + (C.stepOn(rec, flag.id) ? " checked" : "") + "> " + esc(flag.label) + "</label>" : ""));
     var inp = p.querySelector("#popVal");
+    p.querySelectorAll("[data-tplid]").forEach(function (b) { b.onclick = function () { closePop(); openOutlook(cur, [rec], tplById(b.getAttribute("data-tplid"))); }; });
+    p.querySelectorAll("a[href]").forEach(function (x) { x.addEventListener("click", function () { setTimeout(closePop, 50); }); });
     var nm = p.querySelector("#popNoMail");
     if (nm) nm.onchange = function () { var on = nm.checked; closePop(); saveStep(rec, flag, on ? { v: true, d: C.todayISO() } : null); };
     function go() { var nv = inp.value.trim(); closePop(); if (nv !== v) saveField(rec, col, nv); }
@@ -1524,19 +1630,19 @@
     }
     return h + "</div></div>";
   }
-  function datePop(anchor, rec, col, isStep) {
+  function datePop(anchor, rec, col, isStep, icon) {
     var cur0 = isStep ? ((rec.steps[col.id] || {}).d || "") : (rec.fields[col.id] || "");
     var base = /^\d{4}-\d{2}-\d{2}$/.test(cur0) ? new Date(cur0 + "T00:00:00") : new Date(), cy = base.getFullYear(), cm = base.getMonth();
-    var p = openPop(anchor,
+    var p = openPop(anchor, (icon ? '<div class="poph">' + esc(shortLabel(col)) + "</div>" : "") +
       '<input type="text" id="popDate" data-date placeholder="--/--/----" value="' + esc(C.showDate(cur0)) + '" style="width:100%">' +
       '<div id="popCal">' + calHTML(cy, cm, cur0) + "</div>" +
-      '<div class="row"><button class="btn small" id="pToday">Today</button><button class="btn small" id="pClear">Clear</button>' +
+      '<div class="row"><button class="btn small" id="pToday">Today</button><button class="btn small" id="pClear">' + (icon ? "Untick" : "Clear") + "</button>" +
       (cur.allow_na || !isStep ? '<button class="btn small" id="pNA">N/A</button>' : "") +
       (isStep && cur.settings && cur.settings.allow_no ? '<button class="btn small" id="pNo">' + (plainNo(col) ? "No" : "No / issue") + "</button>" : "") + "</div>" +
       '<div class="hint" style="margin-top:6px">' + (isStep ? "Picking a date ticks the step too. " : "") + "Press Enter after typing.</div>");
     var t = p.querySelector("#popDate");
     dateMask(t); t.__masked = true;
-    overCell(p, anchor, t);
+    if (!icon) overCell(p, anchor, t);
     t.focus({ preventScroll: true }); t.select();
     p.querySelector("#popCal").addEventListener("click", function (e) {
       var nav = e.target.closest("[data-cal]");
@@ -1563,7 +1669,7 @@
       commit(iso);
     }
     p.querySelector("#pToday").onclick = function () { commit(C.todayISO()); };
-    p.querySelector("#pClear").onclick = function () { commit(""); };
+    p.querySelector("#pClear").onclick = function () { if (icon) { closePop(); saveStep(rec, col, null); } else commit(""); };
     var na = p.querySelector("#pNA"); if (na) na.onclick = function () { commit("", true); };
     var no = p.querySelector("#pNo"); if (no) no.onclick = function () { closePop(); var s = rec.steps[col.id]; saveStep(rec, col, { v: "no", d: s && s.d }); };
     t.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); save(); } });
@@ -1579,8 +1685,9 @@
     if (C.emailPlan(cur).enabled) {
       var emP = C.emailPlan(cur), sameL = [], g1 = [];
       if (emP.group) { var e0 = (C.splitEmails(rec.fields[emP.to])[0] || "").toLowerCase(); if (e0) sameL = records.filter(function (x) { return x.id !== rec.id && !C.isIgnored(x, rules) && (C.splitEmails(x.fields[emP.to])[0] || "").toLowerCase() === e0 && C.chaseState(cur, x, emP).state !== "replied"; }); }
-      g1.push(["email", "✉ Email…"]);
-      if (sameL.length) g1.push(["emailAll", "✉ Email this landlord about all " + (sameL.length + 1) + " outstanding properties…"]);
+      var allL = [rec].concat(sameL);
+      g1.push(["sub", "✉ Open in Outlook", mailItems(cur, [rec], "tpl:")]);
+      if (sameL.length) g1.push(["sub", "✉ One email for all " + allL.length + " of this landlord's properties", mailItems(cur, allL, "tplAll:")]);
       groups.push(["", g1]);
     }
     var g2 = [];
@@ -1629,9 +1736,8 @@
       else if (m === "history") showHistory(rec);
       else if (m === "renew") startRenewals([rec]);
       else if (m === "comments") showComments(rec);
-      else if (m === "email") composeEmail(cur, [rec]);
-      else if (m === "emailAll") { var pl = C.emailPlan(cur), e1 = (C.splitEmails(rec.fields[pl.to])[0] || "").toLowerCase();
-        composeEmail(cur, [rec].concat(records.filter(function (x) { return x.id !== rec.id && !C.isIgnored(x, rules) && (C.splitEmails(x.fields[pl.to])[0] || "").toLowerCase() === e1 && C.chaseState(cur, x, pl).state !== "replied"; }))); }
+      else if (m.indexOf("tpl:") === 0) openOutlook(cur, [rec], tplById(m.slice(4)));
+      else if (m.indexOf("tplAll:") === 0) openOutlook(cur, allL, tplById(m.slice(7)));
       else if (m === "ten90") showTen90(rec);
       else if (m === "copy") copyText(keyCols.map(function (c) { return rec.fields[c.id] || ""; }).join(", "));
       else if (m === "delete") confirmBox("Delete this row?", "This removes " + esc(keyCols.map(function (c) { return rec.fields[c.id] || ""; }).join(", ")) +
@@ -2047,12 +2153,11 @@
     var bringHTML = bring ? '<div class="dup" style="background:#f3f7ff;border-color:#c9d8f6"><h4 style="margin-top:0">' + (first ? "A. " : "B. ") + "One-off: bring across from the desktop tracker</h4><p class=\"note\">Choose " +
         (preset === "rtr_10ninety" ? "<b>rtr_data.json</b> from the <i>RTR Tracker</i> folder" : "<b>insurance_tracker_data.json</b> from the <i>Insurance Tracker</i> folder") +
         ' on your Desktop. Everything comes across: ticks, dates, N/A, notes, columns, ignore rules and import history.</p><label class="dropzone" for="impJson"><b>Drag the .json file here</b> or click to choose it<input type="file" id="impJson" accept=".json"></label><div id="jsonOut"></div></div>' : "";
-    var newHTML = '<div class="dup"><h4 style="margin-top:0">' + "Import a new export</h4><p class=\"note\">Choose " + esc(what) +
-      ". You'll see exactly what it will do before anything changes. Existing ticks, dates and notes are never changed by an import.</p>" +
-      '<details class="guidebox"><summary>How to get this file from 10ninety</summary>' + guideHTML(cur) + "</details>" +
-      '<label class="dropzone" for="impFile"><b>Drag the file here</b> or click to choose it<input type="file" id="impFile" accept=".xls,.xlsx,.xlsm,.xlsb,.csv,.htm,.html,.json"></label><div id="impOut"></div></div>';
+    var newHTML = '<div id="impPick"><p class="note" style="margin-top:0">Choose ' + esc(what) + ". You'll see every change before anything is saved.</p>" +
+      '<label class="dropzone" for="impFile"><b>Drag the file here</b> or click to choose it<input type="file" id="impFile" accept=".xls,.xlsx,.xlsm,.xlsb,.csv,.htm,.html,.json"></label>' +
+      '<details class="guidebox"><summary>How to get this file from 10ninety</summary>' + guideHTML(cur) + '</details></div><div id="impOut"></div>';
     var m = modal("Import into " + cur.name, first ? bringHTML + newHTML : newHTML + bringHTML,
-      '<button class="btn" id="impClose">Close</button>', true);
+      '<button class="btn" id="impClose">Close</button><button class="btn primary hidden" id="impGo">Import</button>');
     m.q("#impClose").onclick = function () { m.remove(); };
     m.q("#impFile").addEventListener("change", function () {
       var f = this.files[0]; if (!f) return;
@@ -2100,13 +2205,14 @@
 
   async function previewImport(m, file) {
     var out = m.q("#impOut");
+    m.q("#impPick").classList.add("hidden"); m.q("#impGo").classList.add("hidden");
     out.innerHTML = '<p class="hint">Reading ' + esc(file.name) + "…</p>";
     var rows2d, plan;
     try {
       rows2d = await readRows(file);
       plan = cur.import_preset === "rtr_10ninety" ? C.planRtrImport(cur, records, rows2d) :
         cur.import_preset === "ins_10ninety" ? C.planInsImport(cur, records, rows2d) : C.planGenericImport(cur, records, rows2d);
-    } catch (e) { out.innerHTML = '<p style="color:#c23a3a">' + esc(e.message || e) + "</p>"; return; }
+    } catch (e) { m.q("#impPick").classList.remove("hidden"); m.q("#impFile").value = ""; out.innerHTML = '<p style="color:#c23a3a">' + esc(e.message || e) + "</p>"; return; }
     var items = plan.items, n = {};
     // Rows your ignore rules would hide aren't added at all - they'd only sit hidden as "new".
     items.forEach(function (i) {
@@ -2147,19 +2253,14 @@
         }), 6);
       }
     }
-    var nFinish = window.__syncKind || cur.import_preset === "ins_10ninety" || /SuppliersWithPL/i.test(file.name) ? C.markFinished(cur, items) : 0;
+    if (window.__syncKind || cur.import_preset === "ins_10ninety" || /SuppliersWithPL/i.test(file.name)) C.markFinished(cur, items);
     items.forEach(function (i) { n[i.status] = (n[i.status] || 0) + 1; });
     var ins = cur.import_preset === "ins_10ninety";
-    var names = ins ? { matched: "match existing", "new": "new", review: "need a human check", duplicate: "duplicates in file" } :
-      { "new": "new", check: "possible match - check", update: "blanks filled in", differs: "different values (kept)", same: "already up to date", skip: "skipped" };
     items.forEach(function (i) {
       if (i.status !== "new" || !i.possible) return;
       if (ins) { if (i.ai) i.status = "review"; }
       else if (cur.import_preset !== "rtr_10ninety" || i.ai) i.status = "check";
     });
-    n = {}; items.forEach(function (i) { n[i.status] = (n[i.status] || 0) + 1; });
-    var nDiff = items.filter(function (i) { return i.diffs && Object.keys(i.diffs).length; }).length;
-    var nAsk = items.filter(function (i) { return i.status === "review" || i.status === "check"; }).length;
     var nRenew = 0;
     items.forEach(function (i) {
       if (i.target && (i.status === "matched" || i.status === "update" || i.status === "differs" || i.status === "same") && !i.wellInDate && C.dueAgain(cur, i.target)) {
@@ -2167,61 +2268,97 @@
         i.reason = "Finished, and due again - it will be labelled DUE AGAIN (the ticks stay; start the renewal from the row's ⋯ menu when you're ready). " + (i.reason || "");
       }
     });
-    nFinish = items.filter(function (i) { return i.finish && i.status !== "check" && i.status !== "review"; }).length;   // rows waiting on your choice aren't counted
     var keyLabel = function (i) {
       if (ins) return i.row.address + (i.row.landlord ? " · " + i.row.landlord : "");
       return cols().filter(function (c) { return c.kind === "key"; }).map(function (c) { return i.fields[c.id] || ""; }).join(" · ");
     };
-    var order = ins ? ["review", "new", "matched", "duplicate"] : ["check", "new", "update", "differs", "skip", "same"];
-    var shownItems = items.slice().sort(function (a, b) { return order.indexOf(a.status) - order.indexOf(b.status); });
-    out.innerHTML = '<div class="counts">' + Object.keys(names).filter(function (k) { return n[k]; }).map(function (k) {
-      return '<span class="pill ' + k + '">' + n[k] + " " + names[k] + "</span>";
-    }).join("") + "</div>" +
-      (ins ? '<div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:10px"><label class="chk"><input type="checkbox" id="optMatched" checked> Update matched properties (10ninety details and expiry date)</label>' +
-        '<label class="chk"><input type="checkbox" id="optNew" checked> Add new properties</label></div>' +
-        (n.review ? '<p class="note">Rows that need a check are never added automatically, so nothing gets duplicated. Choose what to do with each one in the list below.</p>' : "") :
-        '<p class="note">Nothing you\'ve entered is overwritten: ticks, notes and dates stay as they are, and only empty boxes are filled in.</p>' +
-        '<div style="display:flex;gap:16px;flex-wrap:wrap;margin-bottom:10px"><label class="chk"><input type="checkbox" id="optNew" checked> Add new rows</label>' +
-
-        (nDiff ? '<label class="chk"><input type="checkbox" id="optDiffs"> Also replace the different values in ' + nDiff + ' row' + (nDiff > 1 ? "s" : "") + " with the file's (e.g. a renewed expiry date)</label>" : "") +
-        "</div>") +
-      ((n["new"] || 0) && C.progressIds(cur).length ? '<div class="startbar">New ' + esc(noun()) + ' start as: <select id="optStart"><option value="">Nothing done (to work through)</option>' +
-        '<option value="done">Already complete / valid (e.g. a full portfolio list)</option></select> <span class="hint">Choose "Already complete" when importing everything you have, so only future alerts come up as renewals.</span></div>' : "") +
-      (nFinish ? '<div class="donebar"><b>' + nFinish + " will be ticked Done</b>, because 10ninety already has " + (nFinish === 1 ? "its" : "their") + " new expiry date. The other steps stay as they are.</div>" : "") +
-      (nRenew ? '<div class="renewbar"><b>' + nRenew + " finished " + esc(nRenew === 1 ? noun().replace(/ies$/, "y").replace(/s$/, "") : noun()) +
-        (nRenew === 1 ? " is" : " are") + " due again</b> - " + (nRenew === 1 ? "it" : "they") + " will be labelled <span class=\"badge due\">DUE AGAIN</span>. Nothing is cleared: start a renewal from the row's ⋯ menu when you're ready.</div>" : "") +
-      (nAsk ? '<div class="askbar"><b>' + nAsk + " row" + (nAsk > 1 ? "s need" : " needs") + " your decision</b> - choose what to do with each one in the list (they're skipped unless you choose)." +
-        ' <span style="white-space:nowrap">Set all to: <button class="btn small" data-allask="">Skip</button> <button class="btn small" data-allask="new">Add as new</button>' +
-        ' <button class="btn small" data-allask="first">Same as the suggested match</button></span></div>' : "") +
-      '<div style="max-height:45vh;overflow:auto;border:1px solid #eef1f5;border-radius:8px"><table class="plain"><thead><tr><th style="width:130px">Will</th><th>' + (ins ? "Property" : "Row") + "</th><th>Why</th></tr></thead><tbody>" +
-      shownItems.map(function (i) {
-        var ask = i.status === "review" || i.status === "check";
-        var idx = items.indexOf(i), cands = (i.cands || []).filter(function (c, k, a) { return c && a.indexOf(c) === k; });
-        var choose = ask ? '<div class="choose"><select data-choice="' + idx + '"><option value="">Skip for now</option>' +
-          cands.map(function (c) {
-            var done = C.stepIds(cur).filter(function (sid) { var v = C.stepValue(c, sid); return v === true || v === "na"; }).length;
-            var extra = [c.fields.company, c.fields.email, C.stepIds(cur).length ? done + "/" + C.stepIds(cur).length + " steps done" : ""].filter(Boolean).join(" · ");
-            return '<option value="same:' + esc(c.id) + '">Same as: ' + esc(aiText(cur, c.fields).slice(0, 60)) + (extra ? " (" + esc(extra.slice(0, 70)) + ")" : "") + "</option>"; }).join("") +
-          '<option value="new">Add as a new ' + esc(ins ? "property" : noun().replace(/ies$/, "y").replace(/s$/, "")) + "</option></select></div>" : "";
-        return '<tr' + (ask ? ' class="askrow"' : "") + '><td><span class="pill ' + i.status + '">' + esc(names[i.status] || i.status) + "</span>" + (i.possible && !ask ? ' <span class="pill review">check</span>' : "") + "</td><td>" + esc(keyLabel(i)) + "</td><td>" + esc(i.reason || "") +
-          (i.candidates && !ask ? '<div class="hint">' + i.candidates.map(esc).join("<br>") + "</div>" : "") + choose + "</td></tr>";
-      }).join("") + "</tbody></table></div>" +
-      '<div style="margin-top:12px;display:flex;justify-content:flex-end"><button class="btn primary" id="impGo">Import</button></div>';
-    m.q("#impOut").addEventListener("click", function (e) {
+    // What each row would change, one line per change with its own tick. Ticked to begin with: new rows, blanks being filled in and
+    // later expiry dates. A different value for something already filled in stays as it is unless it's ticked.
+    var expId = (C.expiryCols(cur)[0] || {}).id, one = ins ? "property" : noun().replace(/ies$/, "y").replace(/s$/, "");
+    var say = function (id, v) { var c = colById(id); return c && c.kind === "date" ? C.showDate(v) : String(v); };
+    var ask = [], fresh2 = [], change = [], same = [], left = [], nLines = 0;
+    items.forEach(function (i, idx) {
+      if (i.status === "review" || i.status === "check") { ask.push(idx); return; }
+      if (i.status === "new") { fresh2.push(idx); return; }
+      if (i.status === "duplicate" || i.status === "skip") { left.push(idx); return; }
+      var L = [], t = i.target, put = function (f, to, on, note) { L.push({ f: f, from: t.fields[f] || "", to: to, on: on, note: note || "" }); };
+      if (ins) { var res = C.insApply(i, t, "", new Date().toISOString()); Object.keys(res.fields).forEach(function (f) { if (f === "notes") L.push({ f: f, from: "", to: "add “" + i.row.licence_notes + "”", on: true, note: "" }); else put(f, res.fields[f], true); }); }
+      else {
+        Object.keys(i.changes || {}).forEach(function (f) { put(f, i.changes[f], true); });
+        Object.keys(i.diffs || {}).forEach(function (f) {
+          var d = i.diffs[f], late = f === expId && C.laterDate(d.to, d.from), early = f === expId && C.laterDate(d.from, d.to);
+          put(f, d.to, late, early ? "10ninety's date is earlier" : "");
+        });
+      }
+      if (i.finish) { var e = L.filter(function (x) { return x.f === expId; })[0]; if (e) e.done = true; else L.push({ f: "finish", on: true, done: true }); }
+      if (!L.length) { same.push(idx); return; }
+      nLines += L.length; change.push({ idx: idx, L: L, open: L.some(function (x) { return !x.on; }) });
+    });
+    change.sort(function (x, y) { return (y.open ? 1 : 0) - (x.open ? 1 : 0); });   // the ones left for you to decide come first
+    var doneName = shortLabel(colById(cur.confirmed_col) || { label: "Done" });
+    var lineHTML = function (idx, x) {
+      var c = colById(x.f), txt = x.f === "finish" ? "Tick " + esc(doneName) + ' <span class="hint">(10ninety has it valid until ' + esc(C.showDate(ins ? items[idx].row.expiry : items[idx].fields[expId])) + ")</span>" :
+        esc(c ? shortLabel(c) : x.f) + ": " + (x.from ? '<span class="was">' + esc(say(x.f, x.from)) + "</span> → " : "") + "<b>" + esc(say(x.f, x.to)) + "</b>" + (x.done ? " and tick " + esc(doneName) : "") + (x.note ? ' <span class="hint">(' + esc(x.note) + ")</span>" : "");
+      return '<label class="ichg"><input type="checkbox" data-pick="' + idx + "|" + esc(x.f) + '"' + (x.on ? " checked" : "") + "><span>" + txt + "</span></label>";
+    };
+    var rowHTML = function (name, sub, right) { return '<div class="irow"><div class="iname">' + esc(name) + (sub ? '<div class="hint">' + esc(sub) + "</div>" : "") + "</div><div>" + right + "</div></div>"; };
+    var head = function (txt, group) { return '<div class="ihead"><h4>' + txt + "</h4>" + (group ? '<label class="chk"><input type="checkbox" data-pickall="' + group + '"> All</label>' : "") + "</div>"; };
+    var fold = function (list, txt, why) { return list.length ? '<details class="ifold"><summary>' + list.length + " " + txt + "</summary>" + list.map(function (idx) { return "<div>" + esc(keyLabel(items[idx]) || "(no name)") + (why ? ' <span class="hint">' + esc(items[idx].reason || "") + "</span>" : "") + "</div>"; }).join("") + "</details>" : ""; };
+    var kept = same.filter(function (idx) { return /earlier expiry/.test(items[idx].reason || "") || (ins && C.laterDate(items[idx].target.fields.expiry, items[idx].row.expiry)); });
+    same = same.filter(function (idx) { return kept.indexOf(idx) < 0; });
+    out.innerHTML = '<div class="ifile"><span>' + esc(file.name) + "</span>" + (window.__syncKind ? "" : '<button type="button" class="linkbtn" id="impAgain">Choose a different file</button>') + "</div>" +
+      (ask.length ? head(ask.length + " might already be here") + '<p class="note">Say whether each one is the same ' + esc(one) + " or a new one. Any you skip aren't added." +
+        (ask.length > 2 ? ' Set all to: <button class="btn small" data-allask="">Skip</button> <button class="btn small" data-allask="first">Same</button> <button class="btn small" data-allask="new">New</button>' : "") + "</p>" +
+        ask.map(function (idx) {
+          var i = items[idx], cands = (i.cands || []).filter(function (c, k, l) { return c && l.indexOf(c) === k; });
+          return rowHTML(keyLabel(i), "", '<select data-choice="' + idx + '" title="' + esc(i.reason || "") + '"><option value="">Skip for now</option>' + cands.map(function (c) {
+            var extra = [c.fields.company, c.fields.email].filter(Boolean).join(" · ");
+            return '<option value="same:' + esc(c.id) + '">Same as ' + esc(aiText(cur, c.fields).slice(0, 60)) + (extra ? " (" + esc(extra.slice(0, 60)) + ")" : "") + "</option>"; }).join("") + '<option value="new">Add as a new ' + esc(one) + "</option></select>");
+        }).join("") : "") +
+      (change.length ? head(change.length === 1 ? "1 " + esc(one) + " has changes" : change.length + " have changes", nLines > 1 ? "chg" : "") + '<div data-group="chg">' + change.map(function (g) {
+        var i = items[g.idx], mine = cols().filter(function (c) { return c.kind === "key"; }).map(function (c) { return i.target.fields[c.id] || ""; }).join(" · "), theirs = ins ? i.row.address : keyLabel(i);
+        return rowHTML(mine, C.norm(theirs) !== C.norm(mine) ? "On 10ninety: " + theirs : "", g.L.map(function (x) { return lineHTML(g.idx, x); }).join(""));
+      }).join("") + "</div>" : "") +
+      (fresh2.length ? head(fresh2.length + " new", fresh2.length > 1 ? "new" : "") +
+        (C.progressIds(cur).length ? '<p class="note">Start as <select id="optStart"><option value="">Not started</option><option value="done">Already done</option></select></p>' : "") +
+        '<div data-group="new">' + fresh2.map(function (idx) {
+          var i = items[idx], ex = ins ? i.row.expiry : (i.fields || {})[expId];
+          return rowHTML(keyLabel(i), "", '<label class="ichg"><input type="checkbox" data-pick="' + idx + '|add" checked><span>Add' + (ex ? ', expiry date <b>' + esc(say(expId, ex)) + "</b>" : "") + (i.finish ? " and tick " + esc(doneName) : "") + (i.possible ? ' <span class="hint">' + esc(i.reason || "") + "</span>" : "") + "</span></label>");
+        }).join("") + "</div>" : "") +
+      (!ask.length && !change.length && !fresh2.length ? '<p class="inone">Everything already matches. Nothing needs changing.</p>' : "") +
+      (nRenew ? '<p class="note" style="margin-top:12px">' + nRenew + (nRenew === 1 ? " finished row is" : " finished rows are") + " due again and will be labelled that. No ticks are cleared.</p>" : "") +
+      fold(kept, "kept as they are, because 10ninety's date is earlier", false) + fold(same, "already up to date", false) + fold(left, "left out", true);
+    var go = m.q("#impGo"), picks = function () { return [].slice.call(out.querySelectorAll("[data-pick]")); };
+    function count() {
+      var k = picks().filter(function (x) { return x.checked; }).length + [].filter.call(out.querySelectorAll("[data-choice]"), function (s) { return s.value; }).length;
+      go.textContent = k ? "Import " + k + (k === 1 ? " change" : " changes") : "Finish, no changes";
+      out.querySelectorAll("[data-pickall]").forEach(function (b) {
+        var l = [].slice.call(out.querySelectorAll('[data-group="' + b.getAttribute("data-pickall") + '"] [data-pick]')), on = l.filter(function (x) { return x.checked; }).length;
+        b.checked = on === l.length; b.indeterminate = on > 0 && on < l.length;
+      });
+    }
+    go.classList.remove("hidden"); go.disabled = false; count();
+    if (m.q("#impAgain")) m.q("#impAgain").onclick = function () { out.innerHTML = ""; go.classList.add("hidden"); m.q("#impFile").value = ""; m.q("#impPick").classList.remove("hidden"); };
+    out.onchange = function (e) {
+      var g = e.target.getAttribute("data-pickall");
+      if (g) out.querySelectorAll('[data-group="' + g + '"] [data-pick]').forEach(function (x) { x.checked = e.target.checked; });
+      count();
+    };
+    out.onclick = function (e) {
       var b = e.target.closest("[data-allask]"); if (!b) return;
       var v = b.getAttribute("data-allask");
-      m.q("#impOut").querySelectorAll("[data-choice]").forEach(function (s) {
+      out.querySelectorAll("[data-choice]").forEach(function (s) {
         if (v === "first") { var o = [].filter.call(s.options, function (x) { return /^same:/.test(x.value); })[0]; s.value = o ? o.value : ""; }
         else s.value = v;
       });
-    });
-    m.q("#impGo").onclick = function () {
-      this.disabled = true; this.textContent = "Importing…";
-      var q = function (id) { var e = m.q(id); return !!(e && e.checked); };
-      var choices = {};
-      m.q("#impOut").querySelectorAll("[data-choice]").forEach(function (s) { if (s.value) choices[s.getAttribute("data-choice")] = s.value; });
-      var startDone = !!(m.q("#optStart") && m.q("#optStart").value === "done");
-      applyImport(m, file.name, plan, ins ? { matched: q("#optMatched"), add: q("#optNew"), choices: choices, renew: q("#optRenew"), startDone: startDone } : { add: q("#optNew"), diffs: q("#optDiffs"), choices: choices, renew: q("#optRenew"), startDone: startDone });
+      count();
+    };
+    go.onclick = function () {
+      go.disabled = true; go.textContent = "Importing…";
+      var choices = {}, on = {};
+      out.querySelectorAll("[data-choice]").forEach(function (s) { if (s.value) choices[s.getAttribute("data-choice")] = s.value; });
+      picks().forEach(function (x) { on[x.getAttribute("data-pick")] = x.checked; });
+      applyImport(m, file.name, plan, { on: on, choices: choices, startDone: !!(m.q("#optStart") && m.q("#optStart").value === "done") });
     };
   }
 
@@ -2244,12 +2381,13 @@
     var reset = await sb.from("records").update({ is_new: false }).eq("section_id", cur.id).eq("is_new", true);
     if (reset.error) return fail(reset.error);
     var updates = [], inserts = [], log = [], stats = { total_rows: plan.items.length, matched: 0, "new": 0, updated: 0, review: 0, duplicates: 0, skipped: 0, expiry_updates: 0 };
-    var choices = opt.choices || {};
+    var choices = opt.choices || {}, expId = (C.expiryCols(cur)[0] || {}).id;
     var finishSteps = function (it, steps) { var o = Object.assign({}, steps); if (it.finish) { o[cur.confirmed_col] = it.finish; stats.finished = (stats.finished || 0) + 1; } return o; };
     var doneSteps = {};
     if (opt.startDone) C.progressIds(cur).forEach(function (id) { doneSteps[id] = { v: true }; });   // no date: it was done before the tracker
     plan.items.forEach(function (it, idx) {
-      var choice = choices[idx] || "";
+      var choice = choices[idx] || "", picked = function (f) { return opt.on[idx + "|" + f] === true; };
+      if (it.target && it.finish && !picked("finish") && !picked(expId)) it = Object.assign({}, it, { finish: null });
       if (choice && (it.status === "review" || it.status === "check")) {
         var same = /^same:/.test(choice) ? byId[choice.slice(5)] : null;
         if (same && ins) { it = Object.assign({}, it, { status: "matched", target: same, method: "your choice", reason: "You chose: same as " + (same.fields.property || "") + "." }); }
@@ -2270,11 +2408,16 @@
         }
       }
       if (ins) {
-        var chosen = (it.status === "matched" && (opt.matched || /^same:/.test(choice))) || (it.status === "new" && (opt.add || choice === "new"));
+        var chosen = it.status === "matched" || (it.status === "new" && (picked("add") || choice === "new"));
         if (it.status === "review") stats.review++;
         if (it.status === "duplicate") stats.duplicates++;
-        if (!chosen) { log.push({ address: it.row.address, outcome: it.status, reason: it.status === "matched" || it.status === "new" ? "Not selected in import options" : it.reason, candidates: it.candidates || [] }); return; }
-        var res = C.insApply(it, it.target || null, batchId, nowIso);
+        if (!chosen) { log.push({ address: it.row.address, outcome: it.status, reason: it.status === "new" ? "Not ticked" : it.reason, candidates: it.candidates || [] }); return; }
+        // A change that wasn't ticked is left out here, but 10ninety's own details are still kept for reference.
+        var row = it.row;
+        if (it.status === "matched" && !choice) row = Object.assign({}, row, picked("expiry") ? {} : { expiry: "" }, picked("licence_type") ? {} : { licence_type: "" }, picked("notes") ? {} : { licence_notes: "" });
+        var res = C.insApply(Object.assign({}, it, { row: row }), it.target || null, batchId, nowIso);
+        Object.keys(res.meta.tenninety).forEach(function (k) { if (k in row && row[k] !== it.row[k]) res.meta.tenninety[k] = it.row[k]; });
+        res.meta.tenninety.last_import_expiry = it.row.expiry || "";
         if (res.fields.expiry) stats.expiry_updates++;
         if (it.status === "matched") {
           stats.matched++;
@@ -2291,14 +2434,15 @@
         }
       } else {
         if (it.status === "update" || it.status === "differs" || it.status === "same") {
-          var ch = Object.assign({}, it.changes || {});
-          if (opt.diffs && it.diffs) Object.keys(it.diffs).forEach(function (f) { ch[f] = it.diffs[f].to; });
+          var ch = {};
+          Object.keys(it.changes || {}).forEach(function (f) { if (picked(f)) ch[f] = it.changes[f]; });
+          Object.keys(it.diffs || {}).forEach(function (f) { if (picked(f)) ch[f] = it.diffs[f].to; });
           if (Object.keys(ch).length) stats.updated++;
           var patchG = { fields: Object.assign({}, it.target.fields, ch), meta: Object.assign({}, it.target.meta, { last_seen_in_import: nowIso, last_import_source: fileName }) };
           if (it.renew) { patchG.meta.due_again = { on: nowIso.slice(0, 10), source: fileName }; stats.due_again = (stats.due_again || 0) + 1; }
           if (it.finish) { patchG.steps = finishSteps(it, it.target.steps); delete patchG.meta.due_again; }
           updates.push({ rec: it.target, patch: patchG });
-        } else if (it.status === "new" && (opt.add !== false || choice === "new")) {
+        } else if (it.status === "new" && (picked("add") || choice === "new")) {
           stats["new"]++;
           inserts.push({ section_id: cur.id, match_key: it.key, fields: it.fields, steps: finishSteps(it, opt.startDone ? Object.assign({}, doneSteps, it.steps || {}) : (it.steps || {})),
                          meta: { last_seen_in_import: nowIso, last_import_source: fileName, started_complete: opt.startDone || undefined },
@@ -2321,7 +2465,7 @@
     F.batch = stats["new"] ? batchId : "";
     $("fBatch").value = F.batch; render();
     var msg = ins ? stats.matched + " matched, " + stats["new"] + " new, " + stats.review + " to check, " + stats.expiry_updates + " expiry dates updated" :
-      stats["new"] + " new, " + stats.updated + " updated (nothing overwritten" + (opt.diffs ? " except the values you chose" : "") + ")";
+      stats["new"] + " new, " + stats.updated + " updated";
     refreshImportStatus();
     if (stats.finished) msg += ", " + stats.finished + " ticked Done";
     if (stats.due_again) msg += ", " + stats.due_again + " labelled DUE AGAIN";
@@ -2705,10 +2849,6 @@
     if (!r.error) { templates = r.data || []; tplLoaded = true; }
     return templates;
   }
-  async function loadMySignature() {
-    var r = await sb.from("staff").select("signature").eq("email", me.email).maybeSingle();
-    me.signature = r.error ? null : (r.data && r.data.signature) || "";   // null = couldn't check, so nobody is told it's missing by mistake
-  }
   // A template tied to a step whose column has been deleted is kept, but not offered.
   function tplValid(t) {
     if (!t.step_id) return true;
@@ -2738,8 +2878,6 @@
     var L2 = pools[0].length ? pools[0] : all;
     return L2.filter(function (t) { return !t.step_id && t.section_id === sec.id; })[0] || L2.filter(function (t) { return !t.step_id; })[0] || L2[0] || null;
   }
-  function mailMode() { try { return localStorage.getItem("gw:mailMode") || "mailto"; } catch (e) { return "eml"; } }
-  function setMailMode(m) { try { localStorage.setItem("gw:mailMode", m); } catch (e) { /* ignore */ } }
   async function copyRich(html, text) {
     try {
       await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([text], { type: "text/plain" }) })]);
@@ -2762,18 +2900,13 @@
     var d2 = document.createElement("div"); d2.innerHTML = h2;
     return d2.textContent.replace(/\u00a0/g, " ").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
   }
-  function htmlToText(html) { var d = document.createElement("div"); d.innerHTML = html.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|h\d)>/gi, "\n"); return d.textContent.replace(/\n{3,}/g, "\n\n").trim(); }
-  function safeFileName(s) { return String(s || "email").replace(/[^A-Za-z0-9 ._-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "email"; }
 
   // ---- a small formatted-text editor (bold, lists, links, colours...) used for templates and signatures
-  var FIELD_SPECIALS = ["First name", "Name", "Follow-up number", "Property summary", "Properties", "Property count", "property|properties", "Today", "In 7 days", "In 14 days", "My name", "My email", "Signature"];
+  var FIELD_SPECIALS = ["First name", "Name", "Follow-up number", "Property summary", "Properties", "Property count", "property|properties", "Today", "In 7 days", "In 14 days", "My name", "My email"];
   function richEditor(host, html, fields) {
     host.innerHTML = '<div class="rtbar">' +
-      '<button type="button" data-cmd="bold" title="Bold"><b>B</b></button><button type="button" data-cmd="italic" title="Italic"><i>I</i></button><button type="button" data-cmd="underline" title="Underline"><u>U</u></button>' +
-      '<select data-size title="Text size"><option value="">Size</option><option value="2">Small</option><option value="3">Normal</option><option value="4">Large</option><option value="5">Larger</option></select>' +
-      '<span class="sw">' + ["#000000", "#1f4e79", "#2f6fdf", "#1f6b3d", "#b42318", "#b54708", "#6b21a8", "#6b7280"].map(function (c) { return '<button type="button" data-color="' + c + '" title="Text colour" style="background:' + c + '"></button>'; }).join("") + "</span>" +
       '<button type="button" data-cmd="insertUnorderedList" title="Bullet list">• List</button><button type="button" data-cmd="insertOrderedList" title="Numbered list">1. List</button>' +
-      '<button type="button" data-link title="Add a link">🔗 Link</button><button type="button" data-cmd="removeFormat" title="Clear formatting">Clear</button>' +
+      '<button type="button" data-link title="Add a link">🔗 Link</button>' +
       (fields ? '<select data-field title="Insert a detail that fills in automatically"><option value="">+ Insert detail…</option>' + fields.map(function (f) { return '<option>' + esc(f) + "</option>"; }).join("") + "</select>" : "") +
       '</div><div class="rtedit" contenteditable="true"></div>';
     var ed = host.querySelector(".rtedit");
@@ -2787,11 +2920,9 @@
       var b = e.target.closest("button"); if (!b) return;
       restore();
       if (b.hasAttribute("data-cmd")) document.execCommand(b.getAttribute("data-cmd"));
-      else if (b.hasAttribute("data-color")) document.execCommand("foreColor", false, b.getAttribute("data-color"));
       else if (b.hasAttribute("data-link")) { var u = prompt("Link address (e.g. https://www.gov.uk)", "https://"); if (u && u !== "https://") document.execCommand("createLink", false, u); }
       keep();
     });
-    host.querySelector("[data-size]").addEventListener("change", function (e) { restore(); if (e.target.value) document.execCommand("fontSize", false, e.target.value); e.target.value = ""; keep(); });
     var fs = host.querySelector("[data-field]");
     if (fs) fs.addEventListener("change", function () { if (!fs.value) return; restore(); document.execCommand("insertText", false, "{{" + fs.value + "}}"); fs.value = ""; keep(); });
     return { el: ed, get: function () { return ed.innerHTML; }, set: function (h) { ed.innerHTML = h || ""; } };
@@ -2801,113 +2932,49 @@
     return FIELD_SPECIALS.concat(cols.filter(function (l) { return FIELD_SPECIALS.indexOf(l) < 0; }));
   }
 
-  // ---- write an email for one row, or several rows to the same person
-  async function composeEmail(sec, recs, queue) {
-    if (!tplLoaded) await loadTemplates();
-    if (me.signature == null) await loadMySignature();
-    var plan = C.emailPlan(sec);
-    if (!plan.to) return toast("This section has no email column, so I don't know who to write to. Set one in Email templates → Chasing settings.", true);
-    var include = {}; recs.forEach(function (r) { include[r.id] = true; });
-    var tpl = pickTemplate(sec, recs, plan);
-    var list = tplsFor(sec);
-    var multi = recs.length > 1;
-    var mode = mailMode();
-    var modeBtn = function (m, label, title) { return '<button class="btn' + (mode === m ? " primary" : "") + '" data-send="' + m + '" title="' + esc(title) + '">' + label + "</button>"; };
-    var m = modal((queue ? "Email " + queue.pos + " of " + queue.total + " - " : "Email - ") + recLabel(sec, recs[0]) + (multi ? " + " + (recs.length - 1) + " more" : ""),
-      '<div class="mailgrid"><div class="mailform">' +
-        '<label>Template <select id="mlTpl">' + list.map(function (t) { return '<option value="' + esc(t.id) + '"' + (tpl && t.id === tpl.id ? " selected" : "") + ">" + esc(t.name) + (t.step_id ? " (" + esc(stepLabel(sec, t.step_id)) + ")" : "") + "</option>"; }).join("") +
-          (list.length ? "" : '<option value="">No templates yet - add some in Email templates</option>') + "</select></label>" +
-        '<label>To <input id="mlTo" type="text"></label><label>Cc <input id="mlCc" type="text" placeholder="optional"></label>' +
-        '<label>Subject <input id="mlSub" type="text"></label>' +
-        (multi ? '<div class="mlrecs"><b>Included</b> <span class="hint">(untick any you don\'t want in this email)</span>' + recs.map(function (r) {
-          var st = C.chaseState(sec, r, plan);
-          return '<label class="chk"><input type="checkbox" data-inc="' + esc(r.id) + '" checked> ' + esc(recLabel(sec, r)) + ' <span class="hint">' + esc(chaseText(sec, st)) + "</span></label>";
-        }).join("") + "</div>" : "") +
-        '<div id="mlBody"></div><div id="mlSig"></div>' +
-        '<label class="chk" id="mlTickWrap"><input type="checkbox" id="mlTick" checked> <span id="mlTickTxt"></span></label>' +
-        '<p class="hint" id="mlHint"></p>' +
-      "</div></div>",
-      (queue ? '<button class="btn" id="mlSkip" style="margin-right:auto">Skip this one</button>' : '<span style="margin-right:auto"></span>') +
-      modeBtn("eml", "Download for classic Outlook", "Downloads a ready-to-send email that classic Outlook opens with all the formatting") +
-      modeBtn("web", "Outlook on the web", "Opens a new email in Outlook in the browser, already addressed and written") +
-      modeBtn("mailto", "Open in my email", "Opens a new email in your email program (e.g. new Outlook) already addressed and written"), true);
-    secModal(m, sec);
-    var body = richEditor(m.q("#mlBody"), "", fieldNames(sec));
-    function chosen() { return recs.filter(function (r) { return include[r.id]; }); }
-    function fill() {
-      var rs = chosen(); if (!rs.length) { body.set(""); return; }
-      var f = C.mailFields(sec, rs, me, plan);
-      f["follow-up number"] = String(Math.max.apply(null, rs.map(function (r) { return (plan.multi || []).length ? C.followCount(r, plan.multi[0]) : 0; })) + 1);
-      var emails = []; rs.forEach(function (r) { C.splitEmails((r.fields || {})[plan.to]).forEach(function (e) { if (emails.indexOf(e.toLowerCase()) < 0) emails.push(e.toLowerCase()); }); });
-      m.q("#mlTo").value = emails.join("; ");
-      m.q("#mlCc").value = tpl ? C.fillTemplate(tpl.cc || "", f, "", true) : "";
-      m.q("#mlSub").value = tpl ? C.fillTemplate(tpl.subject, f, "", true) : "";
-      body.set(tpl ? C.fillTemplate(tpl.body, f, me.signature) : (me.signature ? "<p><br></p>" + me.signature : ""));
-      var tickMulti = tpl && tpl.step_id && (plan.multi || []).indexOf(tpl.step_id) >= 0;
-      var tick = tpl && tpl.step_id && plan.send.indexOf(tpl.step_id) >= 0 && (tickMulti || rs.some(function (r) { return !C.stepOn(r, tpl.step_id); }));
-      m.q("#mlTickWrap").style.display = "";
-      var renNote = rs.some(function (r) { var st = C.chaseState(sec, r, plan); return st.state === "expired" || st.renewal; }) ? "x" : "";
-      if (tickMulti && !renNote) { m.q("#mlTickTxt").textContent = "When I open it, add a follow-up to “" + stepLabel(sec, tpl.step_id) + "” with today's date and note it on the " + (rs.length > 1 ? "rows" : "row"); }
-      else m.q("#mlTickTxt").textContent = renNote ? "When I open it, note it on the " + (rs.length > 1 ? "rows" : "row") + " so the chase list knows a renewal email went today. The ticks stay as they are - use ⋯ → Start renewal when you're ready to restart them." : tick ? "When I open it, tick “" + stepLabel(sec, tpl.step_id) + "” with today's date and note it on the " + (rs.length > 1 ? "rows" : "row")
-        : "When I open it, note it on the " + (rs.length > 1 ? "rows" : "row") + " (so the chase list knows it was sent today)";
-      m.q("#mlHint").textContent = emails.length ? "" : "No email address on " + (rs.length > 1 ? "these rows" : "this row") + " - type one into To.";
-    }
-    // No signature yet: say so while writing, and ask again before the email opens.
-    function addSig(then) { editSignature(function () { body.set(body.get() + me.signature); sigNote(); if (then) then(); }); }
-    function sigNote() {
-      m.q("#mlSig").innerHTML = sigMissing() ? '<div class="signote">You haven\'t set up your signature, so this email has none. <button type="button" class="btn small" id="mlAddSig">Add my signature</button></div>' : "";
-      if (m.q("#mlAddSig")) m.q("#mlAddSig").onclick = function () { addSig(); };
-    }
-    fill(); sigNote();
-    var noSigOk = false;
-    function askSig(go) {
-      var q = modal("Send without a signature?", "<p>You haven't set up your signature yet, so this email will go without one.</p>",
-        '<button class="btn" id="sqBack" style="margin-right:auto">Go back</button><button class="btn" id="sqGo">Send without it</button><button class="btn primary" id="sqAdd">Add my signature</button>');
-      q.q("#sqBack").onclick = function () { q.remove(); };
-      q.q("#sqGo").onclick = function () { q.remove(); noSigOk = true; go(); };
-      q.q("#sqAdd").onclick = function () { q.remove(); addSig(); };
-    }
-    m.q("#mlTpl").onchange = function () { tpl = templates.filter(function (t) { return t.id === m.q("#mlTpl").value; })[0] || null; fill(); };
-    m.addEventListener("change", function (e) { var c = e.target.closest("[data-inc]"); if (c) { include[c.getAttribute("data-inc")] = c.checked; fill(); } });
-    if (m.q("#mlSkip")) m.q("#mlSkip").onclick = function () { m.remove(); if (queue) queue.next(); };
-    m.querySelectorAll("[data-send]").forEach(function (b) {
-      b.onclick = async function () {
-        var how = b.getAttribute("data-send"); setMailMode(how);
-        var to = C.splitEmails(m.q("#mlTo").value), cc = C.splitEmails(m.q("#mlCc").value), sub = m.q("#mlSub").value, html = body.get();
-        if (!to.length) { toast("Add an email address in To first.", true); return; }
-        if (!chosen().length) { toast("Tick at least one row to include.", true); return; }
-        if (sigMissing() && !noSigOk) { askSig(function () { b.click(); }); return; }
-        if (how === "eml") {
-          var blob = new Blob([C.buildEml({ to: to, cc: cc, subject: sub, html: html })], { type: "message/rfc822" });
-          var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = safeFileName(sub) + ".eml";
-          document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
-          toast("Opening in Outlook - click the downloaded email if it doesn't open by itself.");
-        } else {
-          var ok = await copyRich('<div style="font-family:Aptos,Calibri,Arial,sans-serif;font-size:11pt">' + html + "</div>", htmlToText(html));
-          // The email opens already written (plain text). The formatted version is on the clipboard too:
-          // in the new email press Ctrl+A then Ctrl+V to swap in bold, links and your signature's formatting.
-          var pb = encodeURIComponent(plainBody(html).replace(/\n/g, "\r\n"));
-          if (how === "web") window.open("https://outlook.office.com/mail/deeplink/compose?to=" + encodeURIComponent(to.join(",")) + (cc.length ? "&cc=" + encodeURIComponent(cc.join(",")) : "") + "&subject=" + encodeURIComponent(sub) + "&body=" + pb, "_blank");
-          else location.href = "mailto:" + to.join(";") + "?subject=" + encodeURIComponent(sub) + (cc.length ? "&cc=" + cc.join(";") : "") + "&body=" + pb;
-          toast(ok ? "Email opened, already written. For the formatted version: click in the body, Ctrl+A, then Ctrl+V." : "Email opened, already written.");
-        }
-        var doTick = m.q("#mlTick").checked, sentRecs = chosen();
-        m.remove();
-        await logSent(sec, sentRecs, tpl, to, sub, doTick, plan);
-        if (queue) queue.next();
-      };
-    });
+  // GWt only gets the email ready and opens it in Outlook: it's checked, signed and sent there. Then one question: tick the row?
+  function mailItems(sec, recs, key) {   // the choices, best fit first
+    var fit = pickTemplate(sec, recs, C.emailPlan(sec)), list = tplsFor(sec);
+    if (fit) list = [fit].concat(list.filter(function (t) { return t.id !== fit.id; }));
+    return list.map(function (t) { return [key + t.id, "✉ " + t.name]; }).concat([[key, "✉ Blank email"]]);
   }
-  function chaseText(sec, st) {
-    if (!st) return "";
-    if (st.state === "replied") return "replied / documents in";
-    if (st.state === "expired") return "expired - needs renewing";
-    if (st.state === "new") return "not emailed yet";
-    var ago = st.since == null ? "" : st.since === 0 ? " today" : st.since === 1 ? " yesterday" : " " + st.since + " days ago";
-    if (st.since == null) return (st.count === 1 ? "emailed once" : st.count + " emails") + " - date not recorded";
-    return (st.count === 1 ? "emailed" : st.count + " emails,") + " last" + ago;
+  function tplById(id) { return templates.filter(function (t) { return t.id === id; })[0] || null; }
+  function mailMenu(anchor, sec, recs) {
+    var p = openPop(anchor, '<div class="menu-list"><div class="mhead">Open in Outlook</div>' + mailItems(sec, recs, "").map(function (x) { return '<button data-tplid="' + esc(x[0]) + '">' + esc(x[1]) + "</button>"; }).join("") + "</div>");
+    p.addEventListener("click", function (e) { var b = e.target.closest("[data-tplid]"); if (b) { closePop(); openOutlook(sec, recs, tplById(b.getAttribute("data-tplid"))); } });
   }
-  // Record that an email went: tick the step, keep a log on the row, add a comment everyone can see.
+  async function openOutlook(sec, recs, tpl, done) {
+    var plan = C.emailPlan(sec), to = [], next = done || function () {};
+    recs.forEach(function (r) { C.splitEmails((r.fields || {})[plan.to]).forEach(function (e) { e = e.toLowerCase(); if (to.indexOf(e) < 0) to.push(e); }); });
+    if (!to.length) { toast("There's no email address here yet. Click the envelope on the row to add one.", true); return false; }
+    var addr = function (l) { return l.map(function (x) { return encodeURIComponent(x).replace(/%40/g, "@"); }).join(";"); };
+    var link = "mailto:" + addr(to);
+    if (!tpl) { location.href = link; next(); return true; }
+    var f = C.mailFields(sec, recs, me, plan);
+    f["follow-up number"] = String(Math.max.apply(null, recs.map(function (r) { return (plan.multi || []).length ? C.followCount(r, plan.multi[0]) : 0; })) + 1);
+    var sub = C.fillTemplate(tpl.subject, f, "", true), cc = C.splitEmails(C.fillTemplate(tpl.cc || "", f, "", true)), html = C.fillTemplate(tpl.body, f, "");
+    link += "?subject=" + encodeURIComponent(sub) + (cc.length ? "&cc=" + addr(cc) : "");
+    var full = link + "&body=" + encodeURIComponent(plainBody(html).replace(/\n/g, "\r\n")), paste = false;
+    // Windows cuts off very long links (about 2,000 characters), so a long email is copied to paste in instead.
+    if (full.length > 1900) { paste = await copyRich(html, plainBody(html)); if (!paste) { toast("That email is too long to open filled in, and it couldn't be copied either.", true); return false; } }
+    location.href = paste ? link : full;
+    var step = tpl.step_id && plan.send.indexOf(tpl.step_id) >= 0 ? tpl.step_id : null, again = step && (plan.multi || []).indexOf(step) >= 0;
+    var renew = recs.some(function (r) { var st = C.chaseState(sec, r, plan); return st.state === "expired" || st.renewal; });
+    var who = "<b>" + esc(recLabel(sec, recs[0])) + (recs.length > 1 ? " + " + (recs.length - 1) + " more" : "") + "</b>";
+    var col = step && C.columnsOf(sec).filter(function (c) { return c.id === step; })[0];
+    var q = step && !renew ? (again ? "Add a follow-up dated today for " + who + "?" : "Tick “" + esc(shortLabel(col)) + "” today for " + who + "?") : "Note that " + who + " was emailed today?";
+    mailBar((paste ? '<div class="mbpaste">This one is long, so it\'s copied: press <b>Ctrl+V</b> in Outlook.</div>' : "") + q,
+      [["No", next], ["Yes", async function () { await logSent(sec, recs, tpl, to, sub, true, plan); next(); }, true]]);
+    return true;
+  }
+  // A small question at the bottom of the screen that waits for an answer. Several can wait at once.
+  function mailBar(html, btns) {
+    var host = $("mailBars");
+    if (!host) { host = document.createElement("div"); host.id = "mailBars"; document.body.appendChild(host); }
+    var b = document.createElement("div"); b.className = "mailbar"; b.setAttribute("role", "group"); b.innerHTML = '<div class="mbtxt" aria-live="polite">' + html + "</div>";
+    btns.forEach(function (x) { var k = document.createElement("button"); k.type = "button"; k.className = "btn small" + (x[2] ? " primary" : ""); k.textContent = x[0]; k.onclick = function () { b.remove(); x[1](b); }; b.appendChild(k); });
+    host.appendChild(b); return b;
+  }
   async function logSent(sec, recs, tpl, to, subject, tick, plan) {
     var today = C.todayISO(), errs = [];
     var baseStep = tick && tpl && tpl.step_id && plan.send.indexOf(tpl.step_id) >= 0 ? tpl.step_id : null, stepId = null;
@@ -2950,9 +3017,18 @@
       recs.forEach(function (r) { var e = C.splitEmails((r.fields || {})[plan.to])[0]; var k = e ? e.toLowerCase() : "id:" + r.id; (by[k] = by[k] || []).push(r); });
       groups = Object.keys(by).map(function (k) { return by[k]; });
     } else groups = recs.map(function (r) { return [r]; });
-    var i = 0;
-    var q = { total: groups.length, pos: 0, next: function () { if (i >= groups.length) { toast("All " + groups.length + " emails done."); return; } q.pos = i + 1; composeEmail(sec, groups[i++], groups.length > 1 ? q : null); } };
-    q.next();
+    stepBar(0);
+    function stepBar(i) {
+      if (i >= groups.length) { if (groups.length > 1) toast("That was the last one."); return; }
+      var g = groups[i], fit = pickTemplate(sec, g, plan);
+      var b = mailBar((groups.length > 1 ? '<span class="hint">Email ' + (i + 1) + " of " + groups.length + "</span> " : "") + "<b>" + esc(recLabel(sec, g[0])) + (g.length > 1 ? " + " + (g.length - 1) + " more" : "") + '</b> <select aria-label="Which email">' +
+        tplsFor(sec).map(function (t) { return '<option value="' + esc(t.id) + '"' + (fit && t.id === fit.id ? " selected" : "") + ">" + esc(t.name) + "</option>"; }).join("") + '<option value="">Blank email</option></select>',
+        [[groups.length > 1 ? "Stop" : "Cancel", function () {}]].concat(groups.length > 1 ? [["Skip", function () { stepBar(i + 1); }]] : []).concat([["Open in Outlook", async function (el) {
+          var ok = await openOutlook(sec, g, tplById(el.querySelector("select").value), function () { stepBar(i + 1); });
+          if (!ok) stepBar(i + 1);
+        }, true]]));
+      return b;
+    }
   }
   function chaseRecs(sec, recs, rl) {
     var plan = C.emailPlan(sec);
@@ -3043,7 +3119,7 @@
     if (e.target.closest("#chMore")) { chaseNewMax += 50; drawChase(); return; }
     var all = window.__chaseRows || [];
     var mb = e.target.closest("[data-mail]");
-    if (mb) { var g = all[+mb.getAttribute("data-mail")]; if (g) composeEmail(g.sec, g.items.map(function (x) { return x.r; })); return; }
+    if (mb) { var g = all[+mb.getAttribute("data-mail")]; if (g) mailMenu(mb, g.sec, g.items.map(function (x) { return x.r; })); return; }
     var eb = e.target.closest("[data-esc]");
     if (eb) {
       var g2 = all[+eb.getAttribute("data-esc")]; if (!g2 || !g2.plan.escalate) return;
@@ -3058,8 +3134,8 @@
   async function showTemplates(selectId) {
     showView("templates");
     var page = $("page");
-    page.innerHTML = '<div class="page"><h1>Email templates</h1><p class="hint">Write each email once. Details like the name, property and expiry date fill themselves in, and your signature is added at the end. Use the ✉ Email button on a row, a landlord heading, or the chase list on Home.</p><p class="hint">Loading…</p></div>';
-    await Promise.all([loadTemplates(), loadMySignature()]);
+    page.innerHTML = '<div class="page"><h1>Email templates</h1><p class="hint">Write each email once. Details like the name, property and expiry date fill themselves in. Click the envelope on a row to open one in Outlook.</p><p class="hint">Loading…</p></div>';
+    await loadTemplates();
     if (view !== "templates") return;
     var sel = selectId || (templates[0] && templates[0].id) || null;
     function secName(id) { var s = sectById(id); return s ? s.name : "Any section"; }
@@ -3083,13 +3159,12 @@
         return '<button class="tplitem' + (t.id === sel ? " on" : "") + (k.o === 9 ? " off" : "") + '" data-tp="' + esc(t.id) + '"><span>' + esc(t.name) + '</span><span class="tkind k' + Math.floor(k.o) + '">' + esc(k.label) + "</span></button>";
       };
       page.innerHTML = '<div class="page"><h1>Email templates</h1>' +
-        '<p class="hint" style="margin-top:-6px">Write each email once - names, properties, expiry dates and your signature fill themselves in. Use ⋯ → Email on a row; one email to a landlord covers all their properties.</p>' +
+        '<p class="hint" style="margin-top:-6px">Write each email once - names, properties and expiry dates fill themselves in. Click the envelope on a row to open one in Outlook, where your own signature is added.</p>' +
         '<div class="tpltabs">' + sections.map(function (s2) {
           var n = templates.filter(function (t) { return t.section_id === s2.id && tplValid(t); }).length;
           return '<button class="tpltab' + (s2.id === tabSec ? " on" : "") + '"' + scStyle(s2) + ' data-tab="' + esc(s2.id) + '">' + tileHTML(s2) + "<span>" + esc(s2.name) + '</span><span class="tcount">' + n + "</span></button>";
         }).join("") + (templates.some(function (t) { return !t.section_id; }) ? '<button class="tpltab' + (tabSec === "" ? " on" : "") + '" data-tab="">Any section</button>' : "") + "</div>" +
         '<div class="tplwrap"' + scStyle(tsec) + '><div class="tpllist panel">' +
-        '<button class="btn" id="tpSig" style="width:100%;margin-bottom:8px">✍ My signature' + (sigMissing() ? " (not set yet)" : "") + "</button>" +
         '<button class="btn primary" id="tpNew" style="width:100%;margin-bottom:10px">+ New ' + esc(tsec ? tsec.name : "") + " template</button>" +
         (used.length ? used.map(item).join("") : '<p class="hint">No templates for this section yet.</p>') +
         (unused.length ? '<div class="tplgrp" title="These are linked to a column that no longer exists, so they are not offered when emailing">Not in use - column removed</div>' + unused.map(item).join("") : "") +
@@ -3104,10 +3179,9 @@
       page.querySelector(".tpllist").addEventListener("click", function (e) {
         var b = e.target.closest("[data-tp]"); if (b) { sel = b.getAttribute("data-tp"); draw(); }
       });
-      $("tpSig").onclick = function () { editSignature(); };
       $("tpNew").onclick = async function () {
         var sec = sectById(tabSec) || null;
-        var r = await sb.from("email_templates").insert({ section_id: sec ? sec.id : null, name: "New template", subject: "", body: "<p>Dear {{First name}},</p><p></p><p>Many thanks,</p>{{Signature}}", position: templates.length + 1 }).select().single();
+        var r = await sb.from("email_templates").insert({ section_id: sec ? sec.id : null, name: "New template", subject: "", body: "<p>Dear {{First name}},</p><p></p><p>Many thanks,</p>", position: templates.length + 1 }).select().single();
         if (r.error) return fail(r.error);
         templates.push(r.data); sel = r.data.id; savedNow(); draw();
       };
@@ -3129,7 +3203,7 @@
         '<label>Cc <input id="teCc" type="text" value="' + esc(t.cc || "") + '" placeholder="optional, e.g. lettings@grovewell.co.uk"></label>' +
         '<label class="wide">Subject <input id="teSub" type="text" value="' + esc(t.subject) + '"></label>' +
         '<div class="wide"><div class="lab">Email</div><div id="teBody"></div></div>' +
-        '<div class="wide hint">Details in {{double brackets}} fill themselves in - use “+ Insert detail”. {{Properties}} lists every property when one email covers several. {{property|properties}} picks the right word for one or several. Text between {{#Policy Expiry}} and {{/Policy Expiry}} only shows when there is a date. Your signature goes where {{Signature}} is, or at the end.</div>' +
+        '<div class="wide hint">Details in {{double brackets}} fill themselves in - use “+ Insert detail”. {{Properties}} lists every property when one email covers several. {{property|properties}} picks the right word for one or several. Text between {{#Policy Expiry}} and {{/Policy Expiry}} only shows when there is a date.</div>' +
         '<div class="wide tplbtns"><button class="btn primary" id="teSave">Save</button><button class="btn" id="tePrev">Preview with a real row</button><button class="btn" id="teDup">Duplicate</button><button class="btn danger" id="teDel" style="margin-left:auto">Delete</button></div>' +
         '<div class="wide" id="tePrevOut"></div></div>';
       var ed = richEditor($("teBody"), t.body, fieldNames(sec));
@@ -3166,7 +3240,7 @@
         if (plan.group) { var em = (C.splitEmails(sample.fields[plan.to])[0] || "").toLowerCase(); group = pickOne.filter(function (x) { return em && (C.splitEmails(x.fields[plan.to])[0] || "").toLowerCase() === em; }).slice(0, 5); if (!group.length) group = [sample]; }
         var f = C.mailFields(s, group, me, plan);
         $("tePrevOut").innerHTML = '<div class="mailprev"><div class="hint">Preview using ' + esc(recLabel(s, group[0])) + (group.length > 1 ? " + " + (group.length - 1) + " more for the same landlord" : "") + "</div>" +
-          "<div><b>To:</b> " + esc(C.splitEmails(sample.fields[plan.to]).join(", ") || "(no email)") + "</div><div><b>Subject:</b> " + esc(C.fillTemplate(c.subject, f, "", true)) + '</div><div class="mailbody">' + C.fillTemplate(c.body, f, me.signature) + "</div></div>";
+          "<div><b>To:</b> " + esc(C.splitEmails(sample.fields[plan.to]).join(", ") || "(no email)") + "</div><div><b>Subject:</b> " + esc(C.fillTemplate(c.subject, f, "", true)) + '</div><div class="mailbody" style="white-space:pre-wrap">' + esc(plainBody(C.fillTemplate(c.body, f, ""))) + '</div><p class="hint">Your Outlook signature goes underneath.</p></div>';
       };
     }
     function drawChaseSettings() {
@@ -3200,24 +3274,6 @@
     }
     draw();
   }
-  function sigMissing() { return me.signature != null && !htmlToText(me.signature).trim() && !/<img/i.test(me.signature); }
-  function editSignature(onSaved) {
-    var m = modal("My email signature", '<p class="note">Paste your Outlook signature here (Ctrl+V keeps the formatting), or type one. It\'s added to every email you write from the tracker, and only used for your emails.</p><div id="sgEd"></div>',
-      '<button class="btn" id="sgCancel">Cancel</button><button class="btn primary" id="sgSave">Save signature</button>', true);
-    var ed = richEditor(m.q("#sgEd"), (sigMissing() || !me.signature ? "<p>" + esc(me.name || "") + "<br>Grovewell Properties Ltd<br>" + esc(me.email) + "</p>" : me.signature), null);
-    m.q("#sgCancel").onclick = function () { m.remove(); };
-    m.q("#sgSave").onclick = async function () {
-      var html = ed.get();
-      var r = await sb.rpc("set_my_signature", { p_html: html });
-      if (r.error) return fail(r.error);
-      me.signature = html; savedNow(); m.remove();
-      if (sigMissing()) { toast("That signature is empty, so emails will go without one.", true); return; }
-      toast("Signature saved");
-      if (typeof onSaved === "function") onSaved();
-      if (view === "templates") { var b = $("tpSig"); if (b) b.textContent = "✍ My signature"; }
-    };
-  }
-
   // ================================================================= all data (Home, Audit)
   async function loadAll() {
     var out = [], from = 0;
@@ -3268,7 +3324,7 @@
       var nounS = (s.settings && s.settings.noun) || (s.import_preset === "rtr_10ninety" ? "tenants" : s.import_preset === "ins_10ninety" ? "properties" : "rows");
       function stat(kind, val, label, cls) { return val ? '<a class="hstat ' + cls + '" href="' + sectHref(s.id, "k=" + kind) + '" data-nav><b>' + val + "</b>" + label + "</a>" : '<span class="hstat ' + cls + '" disabled><b>0</b>' + label + "</span>"; }
       return '<div class="hcard"' + scStyle(s) + '><a class="top" href="' + sectHref(s.id) + '" data-nav>' + tileHTML(s, true) +
-        "<div><b>" + esc(s.name) + '</b><div class="hint">' + act.length + " active" + (rs.length - act.length ? " · " + (rs.length - act.length) + " ignored" : "") + "</div></div></a>" + (hasWarn && n("expired") ? '<a class="hexp" href="' + sectHref(s.id, "k=expired") + '" data-nav title="The expiry date has passed">' + n("expired") + " expired</a>" : "") +
+        "<div><b>" + esc(s.name) + '</b><div class="hint">' + act.length + " active" + (rs.length - act.length ? " · " + (rs.length - act.length) + " ignored" : "") + "</div></div></a>" + (hasWarn && n("expired") ? '<a class="hexp" href="' + sectHref(s.id, "k=expired") + '" data-nav>' + n("expired") + " expired</a>" : "") +
         homeStats(s, act, hasSteps) + "</div>";
 
     }).join("") || '<p class="hint">No sections yet.</p>';
@@ -3284,11 +3340,7 @@
     var recIdx = {}; all.records.forEach(function (r) { recIdx[r.id] = r; });
     if (h.error) { $("hRecent").innerHTML = "<tbody><tr><td>" + esc(friendlyError(h.error)) + "</td></tr></tbody>"; return; }
     var recTab = "", recOpen = {};
-    $("hRecent").addEventListener("click", function (e) {
-      var g = e.target.closest("tr.agrp"); if (!g) return;
-      var id = g.getAttribute("data-ag"); if (recOpen[id]) delete recOpen[id]; else recOpen[id] = true;
-      drawRecent();
-    });
+    auditClicks($("hRecent"), function (id) { if (recOpen[id]) delete recOpen[id]; else recOpen[id] = true; drawRecent(); });
     function drawRecent() {
       var list = h.data.filter(function (x) { return auditTabMatch(x, recTab); });
       $("hRecTabs").innerHTML = auditTabsHTML(h.data, recTab);
@@ -3316,8 +3368,8 @@
       return val ? '<a href="' + sectHref(s.id, "k=" + kind) + '" data-nav>' + label + "<b>" + val + "</b></a>" : '<span class="zero">' + label + "<b>0</b></span>";
     };
     return '<div class="hprog"><div class="hpbar" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' +
-      '<div class="hpline">' + (left ? '<a href="' + sectHref(s.id, "k=g_left") + '" data-nav>' + left + " left to do</a>" : "<span>All done ✓</span>") + '<span class="hint">' + pct + "% done</span></div>" +
-      (left ? '<div class="hpop">' + row("g_wait", waitWords(s), cnt.wait) + row("g_ours", "For you to do", ours) + "</div>" : "") + "</div>";
+      '<div class="hpline">' + (left ? '<span class="hleft"><a href="' + sectHref(s.id, "k=g_left") + '" data-nav>' + left + ' left to do</a><span class="hpop">' + row("g_wait", waitWords(s), cnt.wait) + row("g_ours", "For you to do", ours) + "</span></span>" : "<span>All done ✓</span>") +
+      '<span class="hint">' + pct + "% done</span></div></div>";
   }
   // ---------- Home: "Needs a look" - checks that run by themselves and only list what needs a person
   var EMAIL_OK = /^[^@\s;,]+@[^@\s;,]+\.[a-z]{2,}$/i;
@@ -3524,9 +3576,31 @@
       ((x.changes || {}).columns ? (Object.keys(x.changes).length > 1 ? ", " : "") + "columns" : "") : "";
     return what + " " + x.action + " <b>" + esc(x.label || "") + "</b>" + detail;
   }
+  // Where a change leads: the row (or rows) it was made to, at the column that changed. "" = nowhere to go (e.g. it was deleted).
+  function auditHref(rows, recIdx) {
+    var x = rows[0], kind = x.kind || "records", sec = sectById(x.section_id);
+    if (kind === "staff" || kind === "sections") return me.is_admin ? "#settings" : "";
+    if (!sec) return "";
+    var ids = []; rows.forEach(function (y) { if (y.record_id && recIdx[y.record_id] && ids.indexOf(y.record_id) < 0) ids.push(y.record_id); });
+    if (!ids.length) return kind === "ignore_rules" ? sectHref(sec.id) : "";
+    var col = kind === "records" && x.action === "changed" ? Object.keys(x.changes || {}).filter(function (k) { return k !== "ignored"; })[0] : "";
+    return sectHref(sec.id, "r=" + encodeURIComponent(ids.join(",")) + (col ? "&c=" + encodeURIComponent(col) : "") + (ids.length > 1 ? "&w=" + encodeURIComponent("from that change") : ""));
+  }
+  function goAttr(rows, recIdx) { var g = auditHref(rows, recIdx); return g ? ' data-go="' + esc(g) + '" tabindex="0" title="Click to go to ' + (g === "#settings" ? "Settings" : "it") + '"' : ""; }
+  // Clicks in a list of changes: the arrow opens a folded line, anywhere else on the line takes you there.
+  function auditClicks(host, toggle) {
+    host.addEventListener("click", function (e) {
+      var tr = e.target.closest("tr"); if (!tr) return;
+      if (tr.hasAttribute("data-ag") && (e.target.closest("[data-exp]") || !tr.hasAttribute("data-go"))) { toggle(tr.getAttribute("data-ag")); return; }
+      var g = tr.getAttribute("data-go"); if (!g || String(window.getSelection() || "")) return;   // selecting text to copy isn't a click
+      if (e.ctrlKey || e.metaKey) { window.open(location.pathname + g, "_blank"); return; }
+      setUrl(g); route(g);
+    });
+    host.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target.matches("tr[data-go]")) { var g = e.target.getAttribute("data-go"); setUrl(g); route(g); } });
+  }
   function auditRow(x, recIdx) {
     var sec = sectById(x.section_id);
-    return "<tr" + (sec ? ' class="scrow"' + scStyle(sec) : "") + "><td style=\"white-space:nowrap\">" + esc(nowStampFrom(x.changed_at)) + "</td><td>" + esc(x.changed_by || "Automatic") + "</td><td>" + (sec ? secTag(sec) : esc(x.kind === "staff" ? "Settings" : x.kind === "auth" ? "Sign-in" : "")) + "</td><td>" + auditWhat(x, recIdx) + "</td></tr>";
+    return "<tr" + (sec ? ' class="scrow"' + scStyle(sec) : "") + goAttr([x], recIdx) + "><td style=\"white-space:nowrap\">" + esc(nowStampFrom(x.changed_at)) + "</td><td>" + esc(x.changed_by || "Automatic") + "</td><td>" + (sec ? secTag(sec) : esc(x.kind === "staff" ? "Settings" : x.kind === "auth" ? "Sign-in" : "")) + "</td><td>" + auditWhat(x, recIdx) + "</td></tr>";
   }
   // Bulk actions (one person changing many rows the same way within a minute, or an import)
   // are shown as one line that can be opened to see each row.
@@ -3613,9 +3687,9 @@
       var x = g.rows[0], sec = sectById(x.section_id), isOpen = open && open[g.key];
       var first = g.rows[g.rows.length - 1], a = nowStampFrom(first.changed_at), b = nowStampFrom(x.changed_at);
       var who = {}; g.rows.forEach(function (y) { who[y.changed_by || "Automatic"] = 1; }); who = Object.keys(who);
-      return '<tr class="agrp' + (sec ? " scrow" : "") + '"' + scStyle(sec) + ' data-ag="' + esc(g.key) + '"><td style="white-space:nowrap">' + esc(b) +
+      return '<tr class="agrp' + (sec ? " scrow" : "") + '"' + scStyle(sec) + ' data-ag="' + esc(g.key) + '"' + goAttr(g.rows, recIdx) + '><td style="white-space:nowrap">' + esc(b) +
         (a !== b ? '<div class="hint">from ' + esc(a.slice(0, 10) === b.slice(0, 10) ? a.slice(-5) : a) + "</div>" : "") +
-        "</td><td>" + who.map(esc).join("<br>") + "</td><td>" + secTag(sec) + '</td><td><span class="caret">' + (isOpen ? "▾" : "▸") + "</span> " +
+        "</td><td>" + who.map(esc).join("<br>") + "</td><td>" + secTag(sec) + '</td><td><button class="caret" data-exp title="' + (isOpen ? "Close" : "See each change") + '" aria-expanded="' + !!isOpen + '">' + (isOpen ? "▾" : "▸") + "</button> " +
         auditGroupSummary(g, recIdx) + "</td></tr>" +
         (isOpen ? g.rows.map(function (y) { return auditRow(y, recIdx).replace(/^<tr( class="scrow")?/, function (m0, c) { return '<tr class="achild' + (c ? " scrow" : "") + '"'; }); }).join("") : "");
     }).join("");
@@ -3792,11 +3866,7 @@
     ["auWho", "auFrom", "auTo"].forEach(function (id) { $(id).addEventListener("change", draw); });
     ["auFrom", "auTo"].forEach(function (id) { $(id).addEventListener("input", function () { var v = $(id).value; if (!v || C.parseDate(v)) draw(); }); });
     $("auQ").addEventListener("input", draw);
-    $("auBody").addEventListener("click", function (e) {
-      var g = e.target.closest("tr.agrp"); if (!g) return;
-      var id = g.getAttribute("data-ag"); if (openGroups[id]) delete openGroups[id]; else openGroups[id] = true;
-      draw();
-    });
+    auditClicks($("auBody"), function (id) { if (openGroups[id]) delete openGroups[id]; else openGroups[id] = true; draw(); });
     $("auMore").onclick = more;
     $("auExport").onclick = function () {
       var aoa = [["When", "Who", "Section", "What changed"]].concat(filtered().map(function (x) {

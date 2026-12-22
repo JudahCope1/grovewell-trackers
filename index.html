@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-22o">
+<meta name="gw-build" content="2026-12-22v">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -53,16 +53,19 @@ label.chk{display:inline-flex;gap:6px;align-items:center;cursor:pointer;white-sp
 
 /* ---------- app shell ---------- */
 #app{display:grid;grid-template-columns:64px minmax(0,1fr);height:100%}
-/* Slim strip of icons on the left; pointing at it slides it open over the page to show the names */
-#side{background:var(--nav);color:var(--navtext);display:flex;flex-direction:column;padding:12px 10px;gap:3px;overflow:hidden;width:64px;position:relative;z-index:60;transition:width .16s ease,box-shadow .16s ease;box-sizing:border-box}
-#side:hover,#side:focus-within{width:224px;box-shadow:8px 0 24px rgba(15,23,42,.22)}
+/* Slim strip of icons on the left; pointing at it slides it open over the page. On Home it stays open and the page sits beside it.
+   Everything in it moves on one timing (--sm), so it reads as a single movement. */
+#side{--sm:.26s cubic-bezier(.3,0,.1,1);background:var(--nav);color:var(--navtext);display:flex;flex-direction:column;padding:12px 10px;gap:3px;overflow:hidden;width:64px;position:relative;z-index:60;transition:width var(--sm) .08s,box-shadow var(--sm) .08s;box-sizing:border-box}
+#side:is(:hover,:has(:focus-visible)),#app.athome #side{width:224px}
+#side:is(:hover,:has(:focus-visible)){box-shadow:8px 0 24px rgba(15,23,42,.22)}
+#app.athome{grid-template-columns:224px minmax(0,1fr)}#app.athome #side{box-shadow:none}
 #side #sectList{display:flex;flex-direction:column;gap:3px}
 #side .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:14px;padding:2px 3px 12px;color:#fff;white-space:nowrap}
 #side .brand img{width:38px;height:38px;flex:none}
 .sect{display:flex;align-items:center;gap:12px;padding:6px;border-radius:9px;border:0;background:none;color:var(--navtext);text-align:left;white-space:nowrap;position:relative;font-size:14px;width:100%;box-sizing:border-box}
 #side .sect .tile{width:32px;height:32px;font-size:11px;flex:none}
-#side .sect>span:not(.tile):not(.duedot),#side .brand span,#side .me{opacity:0;transition:opacity .12s}
-#side:hover .sect>span:not(.tile):not(.duedot),#side:focus-within .sect>span:not(.tile):not(.duedot),#side:hover .brand span,#side:hover .me{opacity:1}
+#side .sect>span:not(.tile):not(.duedot),#side .brand span,#side .me{opacity:0;transition:opacity var(--sm) .08s}
+#side:is(:hover,:has(:focus-visible)) .sect>span:not(.tile):not(.duedot),#app.athome #side .sect>span:not(.tile):not(.duedot),#side:is(:hover,:has(:focus-visible)) .brand span,#app.athome #side .brand span,#side:is(:hover,:has(:focus-visible)) .me,#app.athome #side .me{opacity:1}
 .sect:hover{background:var(--nav2)}
 .sect.on{background:#34446a}
 a.sect,a.hstat,a.plainlink,a.btn,.hcard a.top{text-decoration:none;box-sizing:border-box}
@@ -76,26 +79,28 @@ a.plainlink:hover span:last-child,a.plainlink:hover{text-decoration:underline}
 .sline{display:inline-block;width:4px;height:18px;border-radius:2px;flex:none}
 .sline.big{height:36px}
 .tile.stile{border:0;background:none;position:relative}
-.stile>*{grid-area:1/1;transition:opacity .16s ease,transform .16s ease}
+.stile>*{grid-area:1/1;transition:opacity var(--sm) .08s,transform var(--sm) .08s}
 .stile>i{width:32px;height:32px;border:2px solid;border-radius:7px;display:grid;place-items:center;font-style:normal;background:#141a28;box-sizing:border-box}
 .stile .sline{height:24px;opacity:0;transform:scaleY(.4)}
-#side:hover .stile>img,#side:hover .stile>i,#side:focus-within .stile>img,#side:focus-within .stile>i{opacity:0;transform:scale(.6)}
-#side:hover .stile .sline,#side:focus-within .stile .sline{opacity:1;transform:none}
-#side:hover .duedot,#side:focus-within .duedot{left:auto;right:10px;top:calc(50% - 4px)}
-@media (prefers-reduced-motion:reduce){.stile>*{transition:none}}
+#side:is(:hover,:has(:focus-visible)) .stile>:is(img,i),#app.athome #side .stile>:is(img,i){opacity:0;transform:scale(.6)}
+#side:is(:hover,:has(:focus-visible)) .stile .sline,#app.athome #side .stile .sline{opacity:1;transform:none}
+#side .duedot{transition:left var(--sm) .08s,top var(--sm) .08s}
+#side:is(:hover,:has(:focus-visible)) .duedot,#app.athome #side .duedot{left:186px;top:calc(50% - 4px)}
+@media (prefers-reduced-motion:reduce){#side,#side *{transition:none!important}}
+@media (max-width:900px){#app.athome{grid-template-columns:64px minmax(0,1fr)}}
 .hcard{position:relative}
 .hcard .top{padding-right:76px}
 .hexp{position:absolute;top:18px;right:16px;font-size:13px;font-weight:700;color:#b42318;text-decoration:none}
-.hprog{position:relative}
+.hleft{position:relative}
 .hpbar{height:6px;border-radius:3px;background:#e8ecf1;overflow:hidden;margin:4px 0 8px}
 .hpbar span{display:block;height:100%;background:#3f5b8c;border-radius:3px}
 .hpline{display:flex;justify-content:space-between;align-items:baseline;font-size:13px}
 .hpline a{font-weight:700;color:var(--ink);text-decoration:none}
 .hexp:hover,.hexp:focus-visible,.hpline a:hover,.hpline a:focus-visible,.hpop a:hover,.hpop a:focus-visible{color:var(--accent)}
-.hpop{position:absolute;left:0;right:0;top:100%;z-index:20;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 22px rgba(20,30,50,.14);padding:6px 12px;opacity:0;visibility:hidden;transition:opacity .12s,visibility .12s}
-.hprog:hover .hpop,.hprog:focus-within .hpop{opacity:1;visibility:visible}
+.hpop{position:absolute;left:-12px;width:230px;top:100%;z-index:20;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 22px rgba(20,30,50,.14);padding:6px 12px;opacity:0;visibility:hidden;transition:opacity .12s,visibility .12s}
+.hleft:hover .hpop,.hleft:focus-within .hpop{opacity:1;visibility:visible}
 .hpop>*{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13px;color:var(--ink);text-decoration:none}
-.hpop b{font-weight:700}.hpop .zero{color:#9aa4b2}
+.hpop a{font-weight:400}.hpop b{font-weight:700}.hpop .zero{color:#9aa4b2}
 #side .grow{flex:1}
 #side .me{font-size:12px;color:var(--navsub);padding:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
@@ -130,7 +135,7 @@ a.plainlink:hover span:last-child,a.plainlink:hover{text-decoration:underline}
 .page h2{font-size:18px;margin:26px 0 10px}
 .page .sub{color:var(--muted);margin:0 0 16px}
 .hgrid{display:grid;grid-template-columns:repeat(var(--n,3),minmax(0,1fr));gap:14px}
-@media (max-width:1250px){.hgrid{grid-template-columns:repeat(var(--n2,2),minmax(0,1fr))}}
+@media (max-width:1330px){.hgrid{grid-template-columns:repeat(var(--n2,2),minmax(0,1fr))}}
 @media (max-width:700px){.hgrid{grid-template-columns:minmax(0,1fr)}}
 
 .hcard{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
@@ -201,8 +206,26 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed}
 .grid th .lab{cursor:pointer;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;overflow-wrap:normal;word-break:normal;hyphens:auto}
 .grid th .rz{position:absolute;right:-4px;top:0;bottom:0;width:9px;cursor:col-resize;z-index:4}
 .grid th .rz:hover,.grid th .rz.drag{background:rgba(47,111,223,.35)}
-.grid th.sorted .lab::after{content:" ▲";color:var(--accent)}
-.grid th.sorted.desc .lab::after{content:" ▼"}
+.grid th.sorted .lab:not(.off)::after{content:" ▲";color:var(--accent)}
+.grid th.sorted.desc .lab:not(.off)::after{content:" ▼"}
+.labs{display:flex;align-items:center;gap:6px}.grid th .labs .lab{display:block;white-space:nowrap;overflow:visible}.labs i{font-style:normal;color:#a9b3c2;font-weight:400}
+.grid th .lab[data-act=sort]:hover{color:var(--accent)}
+.grid td .mainl{overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.grid td .subl{display:block;width:fit-content;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:400;color:#5d6b80;line-height:1.35;border-radius:4px}
+.grid td .subl:hover{color:var(--accent)}
+.subl.empty{visibility:hidden}.grid tr:hover .subl.empty{visibility:visible}
+.grid th.k-steps,.grid td.stepsc{text-align:center}
+.grid td.stepsc{padding:4px 12px}
+.ics{display:inline-flex;gap:4px}
+.ic{border:0;background:none;padding:0;width:64px;display:flex;flex-direction:column;align-items:center;gap:2px;color:#7b8698}
+.icb{width:34px;height:24px;border-radius:6px;border:1px dashed #c3cad5;display:grid;place-items:center;background:#fff;font-size:11px;font-weight:600}
+.icl{font-size:11px;line-height:1.1;color:#6b7688}
+.ic.on{color:#1f6b3d}.ic.on .icb{background:#e7f5ec;border:1px solid #bfe3cc}.ic.on .icl{color:#1f6b3d;font-weight:600}
+.ic.na .icb{background:#f1f3f6;border:1px solid #dde2e9;color:#6b7280}
+.ic.no .icb{background:#fdeee4;border:1px solid #f2c3a6;color:#8a3b12}
+.ic:hover .icb,.ic:focus-visible .icb{border-color:#8f9bb0}
+.poph{font-weight:600;margin-bottom:6px}
+.chased i{font-style:normal;opacity:.75}
 .grid td{background:inherit;border-bottom:1px solid var(--line2);padding:5px 12px;vertical-align:top;overflow:hidden;text-overflow:ellipsis}
 .grid td.txt{cursor:pointer;white-space:nowrap}
 /* Every row the same height in every section, contents centred */
@@ -355,8 +378,8 @@ tr.grp .fold.mail:hover{background:#d4e3fd}
 .step.multi .fdt{font-size:13px;color:#334}
 .fhist{min-width:280px}
 .fh-t{font-weight:600;margin-bottom:8px}
-.fh-list{display:grid;grid-template-columns:auto 1fr auto;column-gap:14px;row-gap:5px;color:#5b6678;font-size:13px;margin-bottom:10px}
-.fh-list .last,.fh-list .last+span,.fh-list .last+span+span{color:#1c2433;font-weight:600}
+.fh-list{display:grid;grid-template-columns:auto auto 1fr auto;column-gap:14px;row-gap:6px;color:#5b6678;font-size:13px;margin-bottom:10px;max-height:240px;overflow:auto}
+.fh-list .last{color:#1c2433;font-weight:600}
 .fh-b{display:flex;gap:6px}
 .tpltabs{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 14px}
 .tpltab{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:#fff;border-radius:10px;padding:6px 12px 6px 8px;font-size:14px;cursor:pointer}
@@ -389,7 +412,12 @@ tr.grp .fold.mail:hover{background:#d4e3fd}
   .keptnote{color:#5b6472;font-style:italic}
   tr.agrp{cursor:pointer;background:#f6f8fc}
   tr.agrp:hover{background:#eef2fa}
-  tr.agrp .caret{display:inline-block;width:12px;color:#5b6472}
+  tr.agrp .caret{display:inline-grid;place-items:center;width:24px;height:22px;margin:-2px 2px -2px -6px;border:0;border-radius:6px;background:none;color:#5b6472;padding:0;font-size:13px}
+  tr.agrp .caret:hover{background:#dfe5ee;color:#1f2a44}
+  tr[data-go]{cursor:pointer}
+  tr[data-go]:hover td{background:#eef2fa}
+  tr[data-go]:hover td:last-child b,tr[data-go]:focus-visible td:last-child b{color:var(--accent)}
+  .grid td.spot{box-shadow:inset 0 0 0 2px #8f9bb0!important;border-radius:8px}
   tr.achild td{background:#fbfcfe;font-size:13px}
   tr.achild td:last-child{padding-left:28px}
   .pulse{min-height:52px;margin:2px 0 18px;display:flex;flex-direction:column;gap:6px}
@@ -484,9 +512,29 @@ tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12
 #pills button.on{background:var(--nav);color:#fff}#pills button.on b{color:#cfd8e6}
 #pills button.exp:not(.on),#pills button.exp:not(.on) b{color:#b42318}
 #pills button.zero:not(.on),#pills button.zero:not(.on) b{color:#a2acba}
-#secView #fSearch{flex:1 1 180px;min-width:150px;max-width:420px;margin-left:auto}
+.searchbox{display:flex;flex:1 1 300px;min-width:260px;max-width:480px;margin-left:auto;border:1px solid var(--line);border-radius:8px;background:#fff}
+.searchbox:focus-within{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.searchbox select,.searchbox input{border:0;background:none;outline:none!important;min-width:0}
+.searchbox select{flex:0 0 auto;max-width:150px;border-right:1px solid var(--line);border-radius:8px 0 0 8px;color:#3b4658;font-size:13px}
+.searchbox input{flex:1}
 .order{display:flex;gap:16px;font-size:13px;color:#3b4658;padding-left:14px;border-left:1px solid var(--line)}
-.signote{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#fff7e6;border:1px solid #f3d19c;color:#7a4b00;border-radius:8px;padding:8px 10px;font-size:13px}
+.linkbtn{border:0;background:none;color:var(--accent);padding:0 4px;font-size:13px}
+.ifile{display:flex;gap:8px;align-items:baseline;color:var(--muted);font-size:13px;margin-bottom:6px}
+.ihead{display:flex;justify-content:space-between;align-items:center;margin-top:16px;padding-bottom:6px;border-bottom:1px solid var(--line)}.ihead h4{margin:0;font-size:15px}
+.modal .ihead+p.note{margin:8px 0 2px}
+.irow{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:16px;padding:10px 0;border-bottom:1px solid var(--line2);font-size:14px;align-items:start}
+.iname{font-weight:600;overflow-wrap:anywhere}.iname .hint{font-weight:400}.irow select{max-width:100%}
+.ichg{display:flex;gap:9px;align-items:flex-start;padding:2px 0;cursor:pointer;overflow-wrap:anywhere}.ichg input{margin-top:3px;flex:none}.ichg .was,.ichg .hint{color:var(--muted)}.ichg b{font-weight:600}
+.ifold{margin-top:12px;font-size:13.5px;color:var(--muted)}.ifold summary{cursor:pointer}.ifold div{padding:4px 0 0 16px;color:var(--ink)}
+.inone{font-size:15px;margin:18px 0}
+.mailopts{margin-top:10px;padding-top:6px;border-top:1px solid var(--line2)}
+.mailopts a{display:block;padding:7px 10px;color:inherit;text-decoration:none;border-radius:7px}.mailopts a:hover{background:#f3f6fb}
+#mailBars{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:55;display:flex;flex-direction:column;gap:8px;width:max-content;max-width:min(860px,92vw)}
+.mailbar{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px 10px 16px;box-shadow:0 8px 24px rgba(20,30,60,.18);font-size:13.5px}
+.mailbar .mbtxt{flex:1;margin-right:10px}.mailbar select{margin-left:8px;max-width:240px}.mbpaste{margin-bottom:4px}
+body:has(.mailbar) #toast{bottom:84px}
+.fitbtn{border:0;background:none;color:#5d6b80;font-size:12px;padding:4px 8px;border-radius:6px}
+.fitbtn:hover,.fitbtn:focus-visible{background:#e6eaf1;color:var(--ink)}
 #secMenu{max-height:calc(100vh - 90px);overflow:auto;position:absolute;right:0;top:calc(100% + 6px);z-index:45;width:270px;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(20,30,50,.2);padding:6px;display:flex;flex-direction:column}
 #secMenu>button,#secMenu>a{display:block;border:0;background:none;text-align:left;padding:8px 10px;border-radius:7px;font-size:14px;color:inherit;text-decoration:none}
 #secMenu>button:hover,#secMenu>a:hover,#secMenu>button:focus-visible,#secMenu>a:focus-visible{background:#eef2f8}
@@ -498,7 +546,7 @@ tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12
 /* The table is its own rounded card, as wide and as tall as its rows, so you can see where it ends */
 #secView #gridwrap{flex:0 1 auto;align-self:flex-start;max-width:100%;margin-top:10px;border:1px solid var(--line);border-radius:14px;background:#fff;box-sizing:border-box}
 .grid td.menu,.grid th.menu{position:sticky;left:0!important}
-.grid td.menu{z-index:2}.grid th.menu{z-index:5}
+.grid td.menu{z-index:2}.grid th.menu{z-index:6}
 .grid tbody tr:last-child td{border-bottom:0}
 .grid th:last-child .rz{right:0}
 #secView #status{background:none;border:0;padding:8px 6px}
@@ -569,7 +617,6 @@ tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12
           <hr>
           <label><span>Rows</span><select id="fView"><option value="active">Active</option><option value="ignored">Ignored</option><option value="all">All, with ignored</option></select></label>
           <label><span>Imported on</span><select id="fBatch"></select></label>
-          <label><span>Search in</span><select id="fSearchIn" title="Which column the search looks in"></select></label>
         </div>
       </div>
     </div>
@@ -577,13 +624,13 @@ tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12
       <div id="pills" role="group" aria-label="Show"></div>
       <div class="order"><label class="chk" title="Rows from the latest import go to the top"><input type="checkbox" id="fNewTop"> New at top</label>
         <span id="doneLastBox"><label class="chk" title="Finished rows go to the bottom"><input type="checkbox" id="fDoneLast" checked> Done at bottom</label></span></div>
-      <input id="fSearch" type="search" placeholder="Search…" aria-label="Search">
+      <div class="searchbox"><select id="fSearchIn" title="Where to search" aria-label="Where to search"></select><input id="fSearch" type="search" placeholder="Search…" aria-label="Search"></div>
       <div id="stepChip" class="hidden"></div>
       <div id="bulkBar" class="hidden"></div>
     </div>
     <div id="summary" class="hidden"></div>
     <div id="gridwrap"><table class="grid" id="grid"></table></div>
-    <div id="status"><span id="shown"></span><span style="display:flex;gap:10px;align-items:center"><button class="btn small hidden" id="undoBtn" title="Ctrl+Z">Undo</button><span id="saved"></span></span></div>
+    <div id="status"><span id="shown"></span><span style="display:flex;gap:10px;align-items:center"><button class="fitbtn hidden" id="fitBtn" title="Put every column back to the width that fits what's in it">↔ Snap columns to fit</button><button class="btn small hidden" id="undoBtn" title="Ctrl+Z">Undo</button><span id="saved"></span></span></div>
    </div>
    <div id="pageView" class="view hidden"><div id="page"></div></div>
   </main>
@@ -592,10 +639,10 @@ tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-22o"></script>
+<script src="core.js?v=2026-12-22v"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-22o"></script>
+<script src="app.js?v=2026-12-22v"></script>
 </body>
 </html>

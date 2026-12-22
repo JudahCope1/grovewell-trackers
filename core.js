@@ -100,7 +100,7 @@
   function isFinished(section, rec) { return progressBand(section, rec) === 4; }
   // Due again = finished, and either its expiry has passed or it was finished more than 90 days ago.
   function dueAgain(section, rec, today) {
-    if (!isFinished(section, rec)) return false;
+    if (!isFinished(section, rec) || isNA(section, rec)) return false;
     today = today || todayISO();
     if (isExpired(section, rec, today)) return true;
     // Still well in date (same 60 days as the automatic tidy), however long ago it was ticked: not due.
@@ -132,7 +132,16 @@
       return c.kind === "step" && !c.chaser && (!onlyIds || onlyIds.indexOf(c.id) >= 0);
     }).map(function (c) { return c.id; });
   }
+  // N/A row: everything between asking and the final tick is N/A, so there's nothing to finish off either
+  // (e.g. a garage or a property that isn't managed). The last box doesn't need marking as well.
+  function isNA(section, rec) {
+    var ids = progressIds(section), ask = askIds(section), v = function (id) { return stepValue(rec, id); };
+    if (ids.length && ids.every(function (id) { return v(id) === "na"; })) return true;
+    var last = section.confirmed_col, mid = ids.filter(function (id) { return id !== last && ask.indexOf(id) < 0; });
+    return !!last && ids.indexOf(last) >= 0 && mid.length > 0 && mid.every(function (id) { return v(id) === "na"; }) && (!v(last) || v(last) === "na");
+  }
   function progressBand(section, rec, onlyIds) {
+    if (isNA(section, rec)) return 4;   // nothing left to do
     var ids = progressIds(section, onlyIds);
     if (!ids.length) return -1;
     if (section.confirmed_col && ids.indexOf(section.confirmed_col) >= 0 && stepValue(rec, section.confirmed_col) === true) return 4;
@@ -145,25 +154,38 @@
 
   // Where a row is holding - the same rule in every section:
   //   done     the confirming tick is on, or every progress step is ticked / N/A
-  //   issue    a step is marked "No / issue"
+  //   issue    not finished, and a step other than "requested" / "received" is marked "No / issue"
   //   expired  done, but the expiry date has passed (needs renewing)
   //   none     no progress step ticked yet
   //   wait     otherwise: waiting on the first unticked progress step, in column order
   // Chasers (Followed up etc.) never count - they're how you get there, not a stage.
-  //   na       every progress step is N/A
+  //   na       nothing needed: see isNA
   // Asking (the "requested" email) only matters until something later is ticked: if the documents came in
   // without being asked for, a blank or "Not requested" there is neither an issue nor a step to go back to.
   function askIds(section) {
     var p = emailPlan(section); return p.send.filter(function (id) { return p.multi.indexOf(id) < 0; });
   }
+  // The four plain groups Home shows, the same in every section.
+  //   done (or N/A) / wait = waiting for something to come in / finish = in hand, ours to finish off / start = not started, or due again
+  function progressGroup(section, rec) {
+    var st = stageOf(section, rec); if (!st) return null;
+    if (st.state === "na") return "done";
+    if (st.state === "expired" || st.state === "none" || (st.state === "done" && rec.meta && rec.meta.due_again)) return "start";
+    if (st.state === "done") return "done";
+    return st.state === "wait" && isReceipt(st.step) ? "wait" : "finish";
+  }
+  function isReceipt(c) { return /received$/i.test(String(c.label || "").trim()); }   // something that comes in: documents, licence
   function stageOf(section, rec) {
     var cols = columnsOf(section).filter(function (c) { return c.kind === "step" && !c.chaser; });
     if (!cols.length) return null;
     var val = function (c) { return stepValue(rec, c.id); }, ask = askIds(section);
-    if (cols.every(function (c) { return val(c) === "na"; })) return { state: "na" };
-    var issue = cols.filter(function (c) { return val(c) === "no" && ask.indexOf(c.id) < 0; })[0];
-    if (issue) return { state: "issue", step: issue };
+    if (isNA(section, rec)) return { state: "na" };
+    // Finished wins over any No earlier on; "Not received" is simply still waiting; any other No is an issue.
     if (progressBand(section, rec) === 4) return { state: isExpired(section, rec) ? "expired" : "done" };
+    var issue = cols.filter(function (c) { return val(c) === "no" && ask.indexOf(c.id) < 0 && !isReceipt(c); })[0];
+    if (issue) return { state: "issue", step: issue };
+    var notIn = cols.filter(function (c) { return val(c) === "no" && isReceipt(c); })[0];
+    if (notIn) return { state: "wait", step: notIn };
     var next = cols.filter(function (c, i) {
       if (isDone(val(c))) return false;
       return !(ask.indexOf(c.id) >= 0 && cols.slice(i + 1).some(function (l) { return val(l) === true; }));
@@ -1095,7 +1117,7 @@
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,
     stepMatches: stepMatches, convertOldRtr: convertOldRtr, findDuplicates: findDuplicates, similarTo: similarTo, compareRows: compareRows, aiGate: aiGate, addrInfo: addrInfo, simplifyAddress: simplifyAddress, convertOldIns: convertOldIns,
-    emailPlan: emailPlan, addMonths: addMonths, isFinished: isFinished, stageOf: stageOf, askIds: askIds, chaseState: chaseState, followLog: followLog, followCount: followCount, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
+    emailPlan: emailPlan, addMonths: addMonths, isFinished: isFinished, stageOf: stageOf, askIds: askIds, isNA: isNA, progressGroup: progressGroup, isReceipt: isReceipt, chaseState: chaseState, followLog: followLog, followCount: followCount, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Core;
   else root.Core = Core;

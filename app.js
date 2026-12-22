@@ -215,9 +215,10 @@
     }
   }
   function dayWord(n) { return n === 1 ? "1 day" : n + " days"; }
-  function tileHTML(s, big) {
-    if (s.icon) return '<span class="tile' + (big ? " big" : "") + '" style="border:0;background:none"><img src="assets/' + esc(s.icon) + '" alt=""></span>';
-    return '<span class="tile' + (big ? " big" : "") + '" style="border-color:' + esc(s.color) + ';color:' + esc(s.color) + '">' + esc(s.short_code || s.name.slice(0, 3)) + "</span>";
+  // A section's mark is a line in its colour, everywhere. Its icon shows only on the slim menu, and fades to the line as the menu opens.
+  function tileHTML(s, big) { return '<span class="sline' + (big ? " big" : "") + '" style="background:' + esc(s.color || "#8a94a6") + '"></span>'; }
+  function menuTile(s) {
+    return '<span class="tile stile">' + (s.icon ? '<img src="assets/' + esc(s.icon) + '" alt="">' : '<i style="border-color:' + esc(s.color) + ';color:' + esc(s.color) + '">' + esc(s.short_code || s.name.slice(0, 3)) + "</i>") + tileHTML(s) + "</span>";
   }
   // Subtle section colour-coding outside the section pages: a small icon + name tag,
   // and a thin stripe in the section's colour.
@@ -230,7 +231,7 @@
     if (!m || !s) return m;
     var box = m.querySelector(".modal"); box.classList.add("sc"); box.style.setProperty("--sc", s.color || "#8a94a6");
     var h = box.querySelector("header h3");
-    if (h && !h.querySelector(".tile")) h.insertAdjacentHTML("afterbegin", tileHTML(s));
+    if (h && !h.querySelector(".sline")) h.insertAdjacentHTML("afterbegin", tileHTML(s));
     return m;
   }
   function rememberSections() {
@@ -241,7 +242,7 @@
     $("sectList").innerHTML = sections.map(function (s) {
       var st = importStatus(s);
       var dot = st.tracked && (st.overdue || st.today) ? '<span class="duedot" title="Due a fresh 10ninety export">' + "</span>" : "";
-      return '<a class="sect' + (view === "section" && cur && cur.id === s.id ? " on" : "") + '" href="' + sectHref(s.id) + '" title="' + esc(s.name) + '" data-nav>' + tileHTML(s) + "<span>" + esc(s.name) + "</span>" + dot + "</a>";
+      return '<a class="sect' + (view === "section" && cur && cur.id === s.id ? " on" : "") + '" href="' + sectHref(s.id) + '" title="' + esc(s.name) + '" data-nav>' + menuTile(s) + "<span>" + esc(s.name) + "</span>" + dot + "</a>";
     }).join("");
   }
   function markNav() {
@@ -332,10 +333,11 @@
     F.batch = ""; F.search = ""; F.step = null; $("fSearch").value = "";
     // Every visit starts fresh: top of the list, default filters, landlord groups folded up.
     F.view = "active"; F.prog = "all"; $("fView").value = "active"; $("fProg").value = "all";
+    prefs.summary = false;   // the Summary panel only opens when you click it, never by itself
     freshView = true; $("gridwrap").scrollTop = 0; $("gridwrap").scrollLeft = 0;
     fillSearchIn();
     $("sectTitle").textContent = cur.name;
-    $("barLogo").innerHTML = cur.icon ? '<img class="logo" src="assets/' + esc(cur.icon) + '" alt="">' : tileHTML(cur, true);
+    $("barLogo").innerHTML = tileHTML(cur, true);
     var fav = cur.icon ? "assets/" + cur.icon.replace(".png", "-128.png") : null;
     setFavicon(fav);
     $("sectSub").textContent = "Loading…";
@@ -475,6 +477,8 @@
   }
   // The "requested" step: No there just means it wasn't asked for, never an issue.
   function isAsk(c) { return C.askIds(cur).indexOf(c.id) >= 0; }
+  // Steps where No isn't a problem: "Not requested", "Not received" (still waiting).
+  function plainNo(c) { return isAsk(c) || C.isReceipt(c); }
   function cols() { return C.columnsOf(cur); }
   function colById(id) { return cols().filter(function (c) { return c.id === id; })[0]; }
   function isShown(c) { return c.id in prefs.vis ? !!prefs.vis[c.id] : c.visible !== false; }
@@ -625,9 +629,9 @@
   function doneLast() { return prefs.doneLast !== false && C.stepIds(cur).length > 0; }
   function visStepIds() { return cols().filter(function (c) { return c.kind === "step" && isShown(c); }).map(function (c) { return c.id; }); }
   // 5 = was complete, but the expiry date has passed (needs renewing) - shown in red and moved up.
-  function bandOf(r) { var b = C.progressBand(cur, r, visStepIds()); return b === 4 && C.isExpired(cur, r) ? 5 : b; }
-  function isComplete(r) { return bandOf(r) === 4 && !(r.meta && r.meta.due_again); }   // "Due again" isn't finished
-  function dueAgain(r) { return bandOf(r) === 5 || (bandOf(r) === 4 && !!(r.meta && r.meta.due_again)); }
+  function bandOf(r) { var b = C.progressBand(cur, r, visStepIds()); return b === 4 && C.isExpired(cur, r) && !C.isNA(cur, r) ? 5 : b; }
+  function isComplete(r) { return C.isNA(cur, r) || (bandOf(r) === 4 && !(r.meta && r.meta.due_again)); }   // "Due again" isn't finished
+  function dueAgain(r) { return !C.isNA(cur, r) && (bandOf(r) === 5 || (bandOf(r) === 4 && !!(r.meta && r.meta.due_again))); }
   function allComplete(rows) { return rows.length > 0 && rows.every(isComplete); }
   function groupColId() { return ""; }   // no grouping: sort by any column instead
   if ($("foldAll")) $("foldAll").addEventListener("click", function () {
@@ -666,7 +670,7 @@
         var b = bandOf(r);
         if (F.prog === "0" && b !== 0) return false;
         if (F.prog === "4" && !isComplete(r)) return false;
-        if (F.prog === "exp" && !C.isExpired(cur, r)) return false;   // the date has passed, whatever stage it's at
+        if (F.prog === "exp" && !specialMatch(r, "expired")) return false;   // the date has passed, whatever stage it's at
         if (F.prog === "due" && !dueAgain(r)) return false;
         if (F.prog === "open" && isComplete(r)) return false;
         if (F.prog === "mid" && (b === 0 || b === 4 || b === 5)) return false;
@@ -825,15 +829,15 @@
     var s = (r.steps && r.steps[c.id]) || null;
     var v = s ? s.v : false;
     var allowNo = !!(cur.settings && cur.settings.allow_no);
-    var ask = v === "no" && isAsk(c);
+    var ask = v === "no" && plainNo(c);
     if (!v && C.isIgnored(r, rules)) {   // ignored rows need nothing doing: blanks read N/A (nothing saved is changed)
       return '<td data-col="' + esc(c.id) + '" class="chipc"><div class="chipcell"><button class="chip na" data-act="step" title="' + esc(c.label) + ' - not needed while this row is ignored">N/A</button><span class="cdt"></span></div></td>';
     }
     var cls = v === true ? " on" : v === "na" || ask ? " na" : v === "no" ? " no" : "";
     var mark = v === true ? "✓ " : v === "na" ? "N/A " : v === "no" && !ask ? "✗ " : "";
     var date = s && s.d ? C.showDate(s.d) : "";
-    var title = v === true ? "Done" + (date ? " on " + date : "") + ". Click for " + (allowNo ? (isAsk(c) ? "Not requested" : "No / issue") : cur.allow_na ? "N/A" : "untick") :
-      ask ? "Not requested - not an issue. Click for " + (cur.allow_na ? "N/A" : "empty") :
+    var title = v === true ? "Done" + (date ? " on " + date : "") + ". Click for " + (allowNo ? (plainNo(c) ? "Not " + chipName(c).toLowerCase() : "No / issue") : cur.allow_na ? "N/A" : "untick") :
+      ask ? "Not " + chipName(c).toLowerCase() + (isAsk(c) ? " - not an issue" : " yet") + ". Click for " + (cur.allow_na ? "N/A" : "empty") :
       v === "no" ? "No / issue - tried, but not sorted yet. Click for " + (cur.allow_na ? "N/A" : "empty") :
       v === "na" ? "Not applicable. Click to clear" : "Click to tick (today's date is filled in)";
     return '<td data-col="' + esc(c.id) + '" class="chipc"><div class="chipcell"><button class="chip' + cls + '" data-act="step" title="' + esc(c.label + " - " + title) + '">' + mark + esc(ask ? "Not " + chipName(c).toLowerCase() : chipName(c)) + "</button>" +
@@ -846,7 +850,7 @@
       if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
       measureCtx.font = "600 12px \"Segoe UI\", system-ui, sans-serif";
       var forms = c.multi ? ["✓ " + chipName(c) + " ×99"] : ["✓ " + chipName(c), "N/A " + chipName(c)];
-      if (!c.multi && isAsk(c)) forms.push("Not " + chipName(c).toLowerCase());
+      if (!c.multi && plainNo(c)) forms.push("Not " + chipName(c).toLowerCase());
       return Math.ceil(Math.max.apply(null, forms.map(function (f) { return measureCtx.measureText(f).width; }))) + 36;
     } catch (e) { return 96; }
   }
@@ -870,8 +874,8 @@
     if (C.isIgnored(r, rules)) return { cls: "none", text: "N/A", title: "Ignored - nothing to do. Its ticks are kept and come back if you stop ignoring it.", tag: "" };
     var tag = r.is_new ? '<span class="stag2 new" title="Came in with the latest import">NEW</span>' : "";
     // Two separate things: Stage says where the work is, EXPIRED says the date has passed - at any stage.
+    if (st.state === "na") return { cls: "none", text: "N/A", title: "Marked N/A - nothing to do", tag: tag };
     if (C.isExpired(cur, r)) tag += '<span class="stag2 exp" title="The expiry date has passed">EXPIRED</span>';
-    if (st.state === "na") return { cls: "none", text: "N/A", title: "Every step is N/A", tag: tag };
     // Finished but needing doing again - whether the expiry date has passed or 10ninety lists it as due - is one label: Due again.
     if (st.state === "expired" || (st.state === "done" && r.meta && r.meta.due_again)) return { cls: "bad", text: "Due again", tag: tag,
       title: st.state === "expired" ? "Finished, but the expiry date has passed. Start the renewal from the ⋯ menu." : "Finished, but 10ninety lists it as due again (" + C.showDate(r.meta.due_again.on) + "). Start the renewal from the ⋯ menu." };
@@ -1451,7 +1455,7 @@
       '<div id="popCal">' + calHTML(cy, cm, cur0) + "</div>" +
       '<div class="row"><button class="btn small" id="pToday">Today</button><button class="btn small" id="pClear">Clear</button>' +
       (cur.allow_na || !isStep ? '<button class="btn small" id="pNA">N/A</button>' : "") +
-      (isStep && cur.settings && cur.settings.allow_no ? '<button class="btn small" id="pNo">' + (isAsk(col) ? "Not requested" : "No / issue") + "</button>" : "") + "</div>" +
+      (isStep && cur.settings && cur.settings.allow_no ? '<button class="btn small" id="pNo">' + (plainNo(col) ? "Not " + chipName(col).toLowerCase() : "No / issue") + "</button>" : "") + "</div>" +
       '<div class="hint" style="margin-top:6px">' + (isStep ? "Picking a date ticks the step too. " : "") + "Press Enter after typing.</div>");
     var t = p.querySelector("#popDate");
     dateMask(t); t.__masked = true;
@@ -2337,7 +2341,9 @@
     if (kind === "issues") return Object.keys(r.steps || {}).some(function (k) { return r.steps[k] && r.steps[k].v === "no"; });
     if (kind === "complete") return C.progressBand(sec, r) === 4 && !C.isExpired(sec, r);
     if (kind === "outstanding") return C.progressBand(sec, r) !== 4;
+    if (kind.indexOf("g_") === 0) return C.progressGroup(sec, r) === kind.slice(2);
     if (kind === "expired" || kind === "soon") {
+      if (C.stepIds(sec).length && C.isNA(sec, r)) return false;   // N/A rows don't need renewing
       return warnCols(sec).some(function (c) {
         var v = r.fields[c.id];
         if (!/^\d{4}-\d{2}-\d{2}$/.test(v || "")) return false;
@@ -2348,7 +2354,7 @@
     return true;
   }
   function specialMatch(r, kind) { return specialMatchIn(cur, r, kind); }
-  var SPECIAL_NAMES = { insp: "with an inspection due or overdue", chase: "due a chaser email", issues: "with a No / issue", complete: "complete", outstanding: "still in progress", expired: "expired", soon: "expiring within 30 days" };
+  var SPECIAL_NAMES = { g_done: "done", g_wait: "waiting for documents", g_finish: "to finish off", g_start: "to start", insp: "with an inspection due or overdue", chase: "due a chaser email", issues: "with a No / issue", complete: "complete", outstanding: "still in progress", expired: "expired", soon: "expiring within 30 days" };
 
   // ================================================================= undo
   function pushUndo(label, fn) { undoStack.push({ label: label, fn: fn, section: cur && cur.id }); if (undoStack.length > 40) undoStack.shift(); renderUndo(); }
@@ -2879,7 +2885,7 @@
         : '<span class="pill differs">' + esc(st.next && (g.plan.multi || []).indexOf(st.next) >= 0 ? "Follow-up " + (C.followCount(x0.r, st.next) + 1) : st.next ? shortStep(sec, st.next) : "Reminder") + "</span>";
       if (n > 1 && anyNew && st.state !== "new") next += ' <span class="hint">+ first email for ' + g.items.filter(function (x) { return x.st.state === "new"; }).length + "</span>";
       var email = C.splitEmails(x0.r.fields[g.plan.to])[0];
-      return '<tr><td style="white-space:nowrap"><a class="plainlink" href="' + sectHref(sec.id, "r=" + encodeURIComponent(g.items.map(function (x) { return x.r.id; }).join(","))) + '" data-nav style="display:inline-flex;align-items:center;gap:6px">' + tileHTML(sec) + "</a></td>" +
+      return '<tr><td style="white-space:nowrap"><a class="plainlink" href="' + sectHref(sec.id, "r=" + encodeURIComponent(g.items.map(function (x) { return x.r.id; }).join(","))) + '" data-nav style="display:inline-flex;align-items:center;gap:6px">' + tileHTML(sec) + esc(sec.name) + "</a></td>" +
         '<td><a class="plainlink chaselink" href="' + sectHref(sec.id, "r=" + encodeURIComponent(g.items.map(function (x) { return x.r.id; }).join(","))) + '" data-nav title="Open ' + esc(sec.name) + ' at ' + (n > 1 ? "these rows" : "this row") + '"><b>' + esc(who || what) + "</b>" + (who && who !== what ? '<div class="hint">' + esc(what) + "</div>" : "") + "</a></td>" +
         "<td>" + esc(chaseText(sec, st)) + (email ? "" : '<div class="hint" style="color:#b42318">no email address</div>') + "</td><td>" + next + "</td>" +
         '<td style="text-align:right;white-space:nowrap">' + (st.state === "escalate" ? '<button class="btn small" data-esc="' + idx + '">Mark escalated</button> ' : "") +
@@ -3139,7 +3145,7 @@
       info.push({ s: s, act: act, dups: dups, nounS: nounS });
       var nounS = (s.settings && s.settings.noun) || (s.import_preset === "rtr_10ninety" ? "tenants" : s.import_preset === "ins_10ninety" ? "properties" : "rows");
       function stat(kind, val, label, cls) { return val ? '<a class="hstat ' + cls + '" href="' + sectHref(s.id, "k=" + kind) + '" data-nav><b>' + val + "</b>" + label + "</a>" : '<span class="hstat ' + cls + '" disabled><b>0</b>' + label + "</span>"; }
-      return '<div class="hcard"' + scStyle(s) + '><a class="top" href="' + sectHref(s.id) + '" data-nav>' + '<span class="hcode">' + esc(s.short_code || s.name.slice(0, 3)) + "</span>" +
+      return '<div class="hcard"' + scStyle(s) + '><a class="top" href="' + sectHref(s.id) + '" data-nav>' + tileHTML(s, true) +
         "<div><b>" + esc(s.name) + '</b><div class="hint">' + act.length + " active" + (rs.length - act.length ? " · " + (rs.length - act.length) + " ignored" : "") + "</div></div></a>" +
         homeStats(s, act, n, hasSteps, hasWarn) + "</div>";
 
@@ -3176,21 +3182,26 @@
     setFoldCount("recent", nToday ? nToday + " today" : "");
   }
 
-  // ---------- Home card: a wheel showing how much is done, and only what needs doing as numbers
+  // ---------- Home card: one bar and the same four lines in every section. Click a line to see just those rows.
+  var GROUPS = [["done", "Done", "#2f8a57"], ["wait", "Waiting for documents", "#e0a030"], ["finish", "To finish off", "#3f5b8c"], ["start", "To start", "#b9c1cd"]];
   function homeStats(s, act, n, hasSteps, hasWarn) {
-    var canChase = hasSteps && C.emailPlan(s).enabled && C.emailPlan(s).send.length > 0;
-    var dueRows = act.filter(function (r) { return (hasWarn && (specialMatchIn(s, r, "expired") || specialMatchIn(s, r, "soon"))) || specialMatchIn(s, r, "insp"); });
-    var todo = hasSteps ? n("outstanding") : 0, chase = canChase ? n("chase") : 0, due = dueRows.length;
-    var bits = [];
-    if (todo) bits.push('<a href="' + sectHref(s.id, "k=outstanding") + '" data-nav>' + todo + " to do</a>");
-
-    if (due) bits.push('<a href="' + sectHref(s.id, "r=" + encodeURIComponent(dueRows.map(function (r) { return r.id; }).join(",")) + "&w=" + encodeURIComponent("expired or due soon")) + '" data-nav class="bad">' + due + " expiring</a>");
-    var info = '<div class="hsum">' + (bits.join('<span class="dot">·</span>') || '<span class="hint">All up to date ✓</span>') + "</div>";
-    if (!hasSteps) return '<div class="hwheel">' + info + "</div>";
-    var done = act.filter(function (r) { return C.progressBand(s, r) === 4; }).length, pd = act.length ? done / act.length * 100 : 0;
-    return '<div class="hwheel" title="' + done + " of " + act.length + ' done"><svg viewBox="0 0 42 42" width="64" height="64" aria-hidden="true"><circle r="15.915" cx="21" cy="21" fill="none" stroke="#e8ecf1" stroke-width="5"/>' +
-      (pd ? '<circle r="15.915" cx="21" cy="21" fill="none" class="hring" stroke-width="5" stroke-linecap="round" stroke-dasharray="' + pd.toFixed(2) + " " + (100 - pd).toFixed(2) + '" stroke-dashoffset="25"/>' : "") +
-      '<text x="21" y="23.5" text-anchor="middle" font-size="8" font-weight="700" fill="#1f2937">' + Math.round(pd) + "%</text></svg>" + info + "</div>";
+    var exp = hasWarn ? n("expired") : 0;
+    var line = function (kind, col, label, val, tip, cls) {
+      return '<a class="hrow' + (cls || "") + (val ? "" : " zero") + '"' + (val ? ' href="' + sectHref(s.id, "k=" + kind) + '" data-nav' : "") + (tip ? ' title="' + esc(tip) + '"' : "") + '><i' + (col ? ' style="background:' + col + '"' : "") + "></i>" + label + "<b>" + val + "</b></a>";
+    };
+    var expLine = hasWarn ? line("expired", "", "Expired", exp, "The expiry date has passed, at any stage", " exp") : "";
+    if (!hasSteps) return '<div class="hprog">' + expLine + "</div>";
+    var cnt = { done: 0, wait: 0, finish: 0, start: 0 }, na = 0, again = 0;
+    act.forEach(function (r) {
+      var g = C.progressGroup(s, r); if (!g) return;
+      cnt[g]++;
+      if (g === "done" && C.isNA(s, r)) na++;
+      if (g === "start" && C.stageOf(s, r).state !== "none") again++;
+    });
+    var tips = { done: na ? "Includes " + na + " marked N/A" : "", wait: "Asked for, not in yet", finish: "Documents are in - the rest is ours to do", start: again ? (cnt.start - again) + " not started, " + again + " due again" : "Nothing done yet" };
+    var pct = act.length ? Math.floor(cnt.done / act.length * 100) : 0;
+    return '<div class="hprog"><div class="hpbar" role="img" aria-label="' + pct + '% done">' + GROUPS.map(function (g) { return cnt[g[0]] ? '<span style="flex:' + cnt[g[0]] + ";background:" + g[2] + '"></span>' : ""; }).join("") + "</div>" +
+      GROUPS.map(function (g) { return line("g_" + g[0], g[2], g[1] + (g[0] === "done" ? ' <em>' + pct + "%</em>" : ""), cnt[g[0]], tips[g[0]]); }).join("") + expLine + "</div>";
   }
   // ---------- Home: "Needs a look" - checks that run by themselves and only list what needs a person
   var EMAIL_OK = /^[^@\s;,]+@[^@\s;,]+\.[a-z]{2,}$/i;
@@ -3221,6 +3232,8 @@
     var iss = act.filter(function (r) { var st = C.stageOf(s, r); return st && st.state === "issue"; });
     if (iss.length) out.push({ what: iss.length + " marked No / issue", why: "A step was marked as a problem. Sort it out, then tick or clear it.", ids: ids(iss) });
     var due = act.filter(function (r) { return r.meta && r.meta.due_again && C.isFinished(s, r); });
+    var insp = act.filter(function (r) { return specialMatchIn(s, r, "insp"); });
+    if (insp.length) out.push({ what: insp.length + " inspection" + (insp.length === 1 ? "" : "s") + " due or overdue", why: "Due within 2 weeks, or the date has passed.", ids: ids(insp) });
     if (due.length) out.push({ what: due.length + " finished but due again", why: "10ninety lists them as due. When you're ready, ⋯ → Start renewal (the ticks are kept in history).", ids: ids(due) });
     return out;
   }

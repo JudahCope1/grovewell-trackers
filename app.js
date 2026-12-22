@@ -282,15 +282,19 @@
           picked = {}; q.r.split(",").forEach(function (id) { if (byId[id]) picked[id] = true; });
           var want = Object.keys(picked);
           if (want.some(function (id) { return C.isIgnored(byId[id], rules); })) { F.view = "all"; $("fView").value = "all"; }
-          render();
+          F.only = want; F.onlyLabel = q.w || "";
+          render(); renderChip();
           var findTr = function () { return want.map(function (id) { return $("grid").querySelector('tr[data-id="' + CSS.escape(id) + '"]'); }).filter(Boolean); };
           var trs = findTr();
           if (trs.length < want.length) { prefs.folded = {}; render(); trs = findTr(); }
-          if (trs[0]) trs[0].scrollIntoView({ block: "center" });
+          if (trs[0] && want.length === 1) trs[0].scrollIntoView({ block: "center" });
         }
         if (q["import"] != null) $("importBtn").click();
         else if (q.k === "dupes") $("dupBtn").click();
-        else if (q.k) { F.special = q.k; render(); renderChip(); }
+        else if (q.k) {   // a fixed list, so a row you update stays put until you leave or choose Show all
+          F.only = records.filter(function (r) { return !C.isIgnored(r, rules) && specialMatch(r, q.k); }).map(function (r) { return r.id; });
+          F.onlyLabel = SPECIAL_NAMES[q.k] || ""; render(); renderChip();
+        }
       } else if ("audit" in q) await showAudit();
       else if ("templates" in q) await showTemplates();
       else if ("sync10" in q) await showSync10();
@@ -321,7 +325,7 @@
     if (!cur) return;
     showView("section");
     setUrl(sectHref(id));
-    selected = {}; F.special = null; F.only = null; dupesFor = null; picked = {};
+    selected = {}; F.special = null; F.only = null; F.onlyLabel = ""; dupesFor = null; picked = {};
     try { localStorage.setItem("gw:" + me.email + ":lastSection", id); } catch (e) { /* ignore */ }
     renderSidebar();
     loadPrefs();
@@ -445,15 +449,32 @@
   }
   function savePrefs() { try { localStorage.setItem(prefKey(), JSON.stringify(prefs)); } catch (e) { /* storage full or blocked */ } }
 
-  // Short one-line heading for a column (full name on hover). Set it in Manage columns, or it's worked out.
+  // Headings: the same wording for the same thing in every section (the column's full name shows on hover).
+  // A heading typed in Manage columns wins, unless it's one of the old abbreviations these replace.
+  var OLD_SHORT = /^(docs received|last insp\.|next insp\.|initial email|on 10ninety|done on 10ninety|dates on 10ninety|saved|copied|applied|let on|info|start|expiry|type|licence received)$/i;
+  var HEADINGS = [[/^(initial email( sent)?|landlord emailed|insurance request(ed| emailed)?)$/i, "Documents requested"],
+    [/^(documents|insurance) received$/i, "Documents received"], [/^right to rent confirmed$/i, "Confirmed"],
+    [/^saved in insurance folder$/i, "Saved to folder"], [/^dates entered on 10ninety$/i, "Dates on 10ninety"], [/^copied into property folder$/i, "Copied to property"],
+    [/^((done|added) (on|to) |on )10ninety$/i, "Done on 10ninety"],
+    [/^(policy|licence) start$/i, "Start date"], [/expiry( date)?$/i, "Expiry date"], [/^date checked$/i, "Date checked"], [/^checked by$/i, "Checked by"],
+    [/^letting date$/i, "Letting date"], [/^additional info$/i, "Additional information"], [/^company \/ landlord$/i, "Landlord"]];
   function shortLabel(c) {
-    if (c.short) return c.short;
+    if (c.short && !OLD_SHORT.test(c.short.trim())) return c.short;
     var l = String(c.label || "").trim();
-    var map = [[/^initial email( sent)?$/i, "Initial email"], [/^documents received$/i, "Docs received"], [/^right to rent confirmed$/i, "Confirmed"],
-      [/expiry( date)?$/i, "Expiry"], [/^date checked$/i, "Checked on"], [/^insurance request(ed| emailed)?$/i, "Requested"], [/^insurance received$/i, "Received"]];
-    for (var i = 0; i < map.length; i++) if (map[i][0].test(l)) return map[i][1];
+    for (var i = 0; i < HEADINGS.length; i++) if (HEADINGS[i][0].test(l)) return HEADINGS[i][1];
     return l.replace(/\s+(sent|emailed)$/i, "");
   }
+  // The chip in the row only needs the outcome: the heading above says of what.
+  var CHIPS = [[/^documents requested$/i, "Requested"], [/received$/i, "Received"], [/^saved to folder$/i, "Saved"], [/^dates on 10ninety$/i, "Entered"],
+    [/^copied to property$/i, "Copied"], [/^done on 10ninety$/i, "Done"], [/submitted$/i, "Submitted"], [/^fee paid$/i, "Paid"]];
+  function chipName(c) {
+    if (c.multi && /follow|chase/i.test(c.label)) return "Followed up";
+    var l = shortLabel(c);
+    for (var i = 0; i < CHIPS.length; i++) if (CHIPS[i][0].test(l)) return CHIPS[i][1];
+    return l;
+  }
+  // The "requested" step: No there just means it wasn't asked for, never an issue.
+  function isAsk(c) { return C.askIds(cur).indexOf(c.id) >= 0; }
   function cols() { return C.columnsOf(cur); }
   function colById(id) { return cols().filter(function (c) { return c.id === id; })[0]; }
   function isShown(c) { return c.id in prefs.vis ? !!prefs.vis[c.id] : c.visible !== false; }
@@ -480,8 +501,8 @@
   }
   var DEFAULT_W = { key: 220, text: 160, longtext: 240, step: 132, date: 112 };
   function baseWidth(c) { return baseW(c); }
-  function baseW(c) { if (c.kind === "step") return chipW(c) + 8; if (c.kind === "stage") return Math.min(230, contentW(c)); if (c.kind === "contact") return 30 + 26 * c.parts.length; if (c.multi) return 140; return c.id === "property" ? 260 : c.id === "email" ? 210 : DEFAULT_W[c.kind] || 150; }
-  function minW(c) { if (c.kind === "contact") return Math.max(70, 22 + 24 * c.parts.length); if (c.kind === "step") return chipW(c); if (c.kind === "stage") return 118; if (c.kind === "contact") return 22 + 24 * c.parts.length; if (c.multi) return 124; return c.kind === "step" ? 92 : c.kind === "date" ? 86 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.id === "phone" ? 112 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
+  function baseW(c) { if (c.kind === "step") return stepW(c) + 8; if (c.kind === "stage") return Math.min(230, contentW(c)); if (c.kind === "contact") return 30 + 26 * c.parts.length; if (c.multi) return 140; return c.id === "property" ? 260 : c.id === "email" ? 210 : DEFAULT_W[c.kind] || 150; }
+  function minW(c) { if (c.kind === "contact") return Math.max(70, 22 + 24 * c.parts.length); if (c.kind === "step") return stepW(c); if (c.kind === "stage") return 118; if (c.kind === "contact") return 22 + 24 * c.parts.length; if (c.multi) return 124; return c.kind === "step" ? 92 : c.kind === "date" ? 86 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.id === "phone" ? 112 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
   // Columns you haven't sized yourself share out the screen width so there's no sideways scroll (when it can fit).
   var fitW = {}, fitTimer = null;
   window.addEventListener("resize", function () { clearTimeout(fitTimer); fitTimer = setTimeout(function () { if (view === "section" && cur) render(); }, 200); });
@@ -519,7 +540,7 @@
       return Math.ceil(shortLabel(c).split(/\s+/).reduce(function (m, w) { return Math.max(m, measureCtx.measureText(w).width); }, 0)) + 26;
     } catch (e) { return 60; }
   }
-  function hardW(c) { if (c.kind === "step") return chipW(c); if (c.kind !== "contact" && c.kind !== "stage") return Math.max(hardW0(c), wordW(c)); return hardW0(c); }
+  function hardW(c) { if (c.kind === "step") return stepW(c); if (c.kind !== "contact" && c.kind !== "stage") return Math.max(hardW0(c), wordW(c)); return hardW0(c); }
   function hardW0(c) { if (c.kind === "stage") return 96; if (c.kind === "contact") return Math.max(74, 18 + 22 * c.parts.length); return c.multi ? 40 : c.kind === "step" ? 30 : fitTier(c) === 2 ? 90 : c.kind === "date" ? 44 : 36; }
   function computeFit(shown) {
     fitW = {};
@@ -531,7 +552,7 @@
     var firstCol = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "contact"; })[0];
     if (firstCol && cw[firstCol.id] && !C.progressIds(cur).length && (records || []).some(function (r) { return r.is_new || (r.meta && r.meta.due_again) || (C.isExpired && C.isExpired(cur, r)); })) cw[firstCol.id] += 86;
     var baseW = function (c) { return cw[c.id] || baseWidth(c); };
-    var fixed = shown.reduce(function (s, c) { return s + (prefs.widths[c.id] || 0); }, 0), space = avail - fixed;
+    var fixed = shown.reduce(function (s, c) { return s + (prefs.widths[c.id] ? widthOf(c) : 0); }, 0), space = avail - fixed;
     var base = free.reduce(function (s, c) { return s + baseW(c); }, 0);
     if (space >= base) {   // room to spare: widen text columns (names and addresses most), keep tick columns modest
       var wt = function (c) { return c.kind === "step" || c.kind === "date" ? 0 : baseW(c) * (fitTier(c) === 2 ? 2 : 1); };
@@ -557,7 +578,7 @@
     });
     free.forEach(function (c) { fitW[c.id] = Math.floor(w[c.id]); });
   }
-  function widthOf(c) { return prefs.widths[c.id] || fitW[c.id] || baseW(c); }
+  function widthOf(c) { if (c.kind === "step" && prefs.widths[c.id]) return Math.max(prefs.widths[c.id], stepW(c)); return prefs.widths[c.id] || fitW[c.id] || baseW(c); }
 
   // ================================================================= toolbar
   function renderToolbar() {
@@ -644,9 +665,10 @@
       if (F.prog !== "all") {
         var b = bandOf(r);
         if (F.prog === "0" && b !== 0) return false;
-        if (F.prog === "4" && b !== 4) return false;
-        if (F.prog === "exp" && b !== 5) return false;
-        if (F.prog === "open" && b === 4) return false;
+        if (F.prog === "4" && !isComplete(r)) return false;
+        if (F.prog === "exp" && !C.isExpired(cur, r)) return false;   // the date has passed, whatever stage it's at
+        if (F.prog === "due" && !dueAgain(r)) return false;
+        if (F.prog === "open" && isComplete(r)) return false;
         if (F.prog === "mid" && (b === 0 || b === 4 || b === 5)) return false;
       }
       if (words.length) {
@@ -683,7 +705,7 @@
     return html;
   }
   var collator = new Intl.Collator("en-GB", { numeric: true, sensitivity: "base" });
-  var STAGE_ORDER = { issue: 0, expired: 1, none: 2, wait: 3, done: 9 };
+  var STAGE_ORDER = { na: "8", issue: 0, expired: 1, none: 2, wait: 3, done: 9 };
   function sortValue(r, c) {
     if (c.kind === "stage") {
       var st = C.stageOf(cur, r); if (!st) return "";
@@ -790,7 +812,6 @@
     return w >= full ? d : w >= mid ? d.slice(0, 6) + d.slice(8) : w >= small ? d.slice(0, 5) : "";
   }
   // Steps show as a small chip with the step's name (tick it by clicking) and its date underneath (click to change).
-  function chipName(c) { return c.multi && /follow|chase/i.test(c.label) ? "Chased" : shortLabel(c); }
   function yy(iso) { var m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1].slice(2) : ""; }
   function multiCell(r, c) {
     var n = C.followCount(r, c.id), s = (r.steps && r.steps[c.id]) || null;
@@ -804,20 +825,29 @@
     var s = (r.steps && r.steps[c.id]) || null;
     var v = s ? s.v : false;
     var allowNo = !!(cur.settings && cur.settings.allow_no);
-    var cls = v === true ? " on" : v === "na" ? " na" : v === "no" ? " no" : "";
-    var mark = v === true ? "✓ " : v === "na" ? "N/A " : v === "no" ? "✗ " : "";
+    var ask = v === "no" && isAsk(c);
+    if (!v && C.isIgnored(r, rules)) {   // ignored rows need nothing doing: blanks read N/A (nothing saved is changed)
+      return '<td data-col="' + esc(c.id) + '" class="chipc"><div class="chipcell"><button class="chip na" data-act="step" title="' + esc(c.label) + ' - not needed while this row is ignored">N/A</button><span class="cdt"></span></div></td>';
+    }
+    var cls = v === true ? " on" : v === "na" || ask ? " na" : v === "no" ? " no" : "";
+    var mark = v === true ? "✓ " : v === "na" ? "N/A " : v === "no" && !ask ? "✗ " : "";
     var date = s && s.d ? C.showDate(s.d) : "";
-    var title = v === true ? "Done" + (date ? " on " + date : "") + ". Click for " + (allowNo ? "No / issue" : cur.allow_na ? "N/A" : "untick") :
+    var title = v === true ? "Done" + (date ? " on " + date : "") + ". Click for " + (allowNo ? (isAsk(c) ? "Not requested" : "No / issue") : cur.allow_na ? "N/A" : "untick") :
+      ask ? "Not requested - not an issue. Click for " + (cur.allow_na ? "N/A" : "empty") :
       v === "no" ? "No / issue - tried, but not sorted yet. Click for " + (cur.allow_na ? "N/A" : "empty") :
       v === "na" ? "Not applicable. Click to clear" : "Click to tick (today's date is filled in)";
-    return '<td data-col="' + esc(c.id) + '" class="chipc"><div class="chipcell"><button class="chip' + cls + '" data-act="step" title="' + esc(c.label + " - " + title) + '">' + mark + esc(chipName(c)) + "</button>" +
+    return '<td data-col="' + esc(c.id) + '" class="chipc"><div class="chipcell"><button class="chip' + cls + '" data-act="step" title="' + esc(c.label + " - " + title) + '">' + mark + esc(ask ? "Not " + chipName(c).toLowerCase() : chipName(c)) + "</button>" +
       (v === "na" ? '<span class="cdt"></span>' : '<button class="cdt' + (date ? "" : " empty") + '" data-act="sdate" title="Set the date">' + (date ? yy(s.d) : "add date") + "</button>") + "</div></td>";
   }
+  // A tick column is never narrower than its chip or its heading's longest word, even if it was dragged narrower.
+  function stepW(c) { return Math.max(chipW(c), wordW(c)); }
   function chipW(c) {
     try {
       if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
       measureCtx.font = "600 12px \"Segoe UI\", system-ui, sans-serif";
-      return Math.ceil(measureCtx.measureText((c.multi ? "✓ " : "N/A ") + chipName(c) + (c.multi ? " ×9" : "")).width) + 34;
+      var forms = c.multi ? ["✓ " + chipName(c) + " ×99"] : ["✓ " + chipName(c), "N/A " + chipName(c)];
+      if (!c.multi && isAsk(c)) forms.push("Not " + chipName(c).toLowerCase());
+      return Math.ceil(Math.max.apply(null, forms.map(function (f) { return measureCtx.measureText(f).width; }))) + 36;
     } catch (e) { return 96; }
   }
   // Same look in every section: blue icon = we have it; red crossed-out icon = missing (or ticked "Need email address").
@@ -836,12 +866,15 @@
   }
   function stageInfo(r) {
     var st = C.stageOf(cur, r); if (!st) return null;
-    var nm = function (c) { return c ? (c.short || c.label) : ""; };
+    var nm = function (c) { return c ? shortLabel(c) : ""; };
+    if (C.isIgnored(r, rules)) return { cls: "none", text: "N/A", title: "Ignored - nothing to do. Its ticks are kept and come back if you stop ignoring it.", tag: "" };
     var tag = r.is_new ? '<span class="stag2 new" title="Came in with the latest import">NEW</span>' : "";
+    // Two separate things: Stage says where the work is, EXPIRED says the date has passed - at any stage.
+    if (C.isExpired(cur, r)) tag += '<span class="stag2 exp" title="The expiry date has passed">EXPIRED</span>';
+    if (st.state === "na") return { cls: "none", text: "N/A", title: "Every step is N/A", tag: tag };
     // Finished but needing doing again - whether the expiry date has passed or 10ninety lists it as due - is one label: Due again.
     if (st.state === "expired" || (st.state === "done" && r.meta && r.meta.due_again)) return { cls: "bad", text: "Due again", tag: tag,
       title: st.state === "expired" ? "Finished, but the expiry date has passed. Start the renewal from the ⋯ menu." : "Finished, but 10ninety lists it as due again (" + C.showDate(r.meta.due_again.on) + "). Start the renewal from the ⋯ menu." };
-    if (C.isExpired(cur, r)) tag += '<span class="stag2 exp" title="The expiry date has passed">EXPIRED</span>';
     if (st.state === "done") return { cls: "done", text: "Done", title: "All steps done", tag: tag };
     if (st.state === "issue") return { cls: "bad", text: "Issue: " + nm(st.step), title: nm(st.step) + " is marked No / issue", tag: tag };
     if (st.state === "none") return { cls: "none", text: r.meta && r.meta.renewal ? "Renewal - not started" : "Not started", title: "Nothing ticked yet - next: " + stagePhrase(st.step), tag: tag };
@@ -855,7 +888,7 @@
     if (/licen[cs]e (received|in)/.test(l)) return "Waiting for licence";
     if (/doc(ument)?s? received|received/.test(l)) return "Waiting for documents";
     if (/confirm/.test(l)) return "Ready to confirm";
-    if (/request|initial email|emailed|email sent|^email/.test(l)) return "To email";
+    if (/request|initial email|emailed|email sent|^email/.test(l)) return "To request";
     if (/application|applied/.test(l)) return "Ready to apply";
     if (/fee/.test(l)) return "Fee to pay";
     if (/saved/.test(l)) return "To save in folder";
@@ -1048,6 +1081,7 @@
         if (rest.length) more();
       });
     })();
+    $("grid").classList.toggle("only", !!F.only);   // only those rows on screen: no need to outline them
     $("grid").classList.toggle("tight", shown.some(function (c) { return c.kind === "step" && widthOf(c) < 104; }));
     $("grid").style.width = shown.reduce(function (s, c) { return s + widthOf(c); }, MENU_W) + "px";
     lastList = list;
@@ -1316,7 +1350,7 @@
     if (nm) nm.onchange = function () { var on = nm.checked; closePop(); saveStep(rec, flag, on ? { v: true, d: C.todayISO() } : null); };
     function go() { var nv = inp.value.trim(); closePop(); if (nv !== v) saveField(rec, col, nv); }
     p.querySelector("#popSave").onclick = go;
-    if (v) p.querySelector("#popCopy").onclick = function () { copyText(v); };
+    if (v) p.querySelector("#popCopy").onclick = function () { copyText(v); closePop(); };
     inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); go(); } });
   }
   function choicePop(td, rec, col) {
@@ -1346,7 +1380,7 @@
     inp.focus(); if (!long) inp.select();
     function go() { var nv = inp.value.trim(); closePop(); if (nv !== v) saveField(rec, col, nv); }
     p.querySelector("#popSave").onclick = go;
-    p.querySelector("#popCopy").onclick = function () { copyText(v); };
+    p.querySelector("#popCopy").onclick = function () { copyText(v); closePop(); };
     inp.addEventListener("keydown", function (e) { if (e.key === "Enter" && (!long || e.ctrlKey)) { e.preventDefault(); go(); } });
   }
   function copyText(v) {
@@ -1417,7 +1451,7 @@
       '<div id="popCal">' + calHTML(cy, cm, cur0) + "</div>" +
       '<div class="row"><button class="btn small" id="pToday">Today</button><button class="btn small" id="pClear">Clear</button>' +
       (cur.allow_na || !isStep ? '<button class="btn small" id="pNA">N/A</button>' : "") +
-      (isStep && cur.settings && cur.settings.allow_no ? '<button class="btn small" id="pNo">No / issue</button>' : "") + "</div>" +
+      (isStep && cur.settings && cur.settings.allow_no ? '<button class="btn small" id="pNo">' + (isAsk(col) ? "Not requested" : "No / issue") + "</button>" : "") + "</div>" +
       '<div class="hint" style="margin-top:6px">' + (isStep ? "Picking a date ticks the step too. " : "") + "Press Enter after typing.</div>");
     var t = p.querySelector("#popDate");
     dateMask(t); t.__masked = true;
@@ -1992,6 +2026,13 @@
         cur.import_preset === "ins_10ninety" ? C.planInsImport(cur, records, rows2d) : C.planGenericImport(cur, records, rows2d);
     } catch (e) { out.innerHTML = '<p style="color:#c23a3a">' + esc(e.message || e) + "</p>"; return; }
     var items = plan.items, n = {};
+    // Rows your ignore rules would hide aren't added at all - they'd only sit hidden as "new".
+    items.forEach(function (i) {
+      if (i.status !== "new") return;
+      var f = i.fields || (i.row ? { property: i.row.address } : null);
+      var hit = f && C.matchingRules({ fields: f }, rules)[0];
+      if (hit) { i.status = "skip"; i.reason = "Matches your ignore rule: " + (hit.label || hit.field + " " + hit.mode + " '" + hit.value + "'") + " - not added."; }
+    });
     items.forEach(function (i) {
       if (i.status !== "new") return;
       var f = i.fields || (i.row ? { property: i.row.address } : null);
@@ -2487,7 +2528,7 @@
     m.q("#dupList").addEventListener("click", async function (e) {
       var b = e.target.closest("[data-d]"); if (!b) return;
       var d = dupes[+b.closest("[data-i]").getAttribute("data-i")], act = b.getAttribute("data-d");
-      if (act === "show") { m.remove(); F.only = [d.a.id, d.b.id]; render(); renderChip(); return; }
+      if (act === "show") { m.remove(); F.only = [d.a.id, d.b.id]; F.onlyLabel = "possible duplicates"; render(); renderChip(); return; }
       if (act === "not") {
         var ma = Object.assign({}, d.a.meta || {}); ma.not_dupe_of = (ma.not_dupe_of || []).concat([d.b.id]);
         var ok = await updateRecord(d.a, { meta: ma });
@@ -2502,9 +2543,9 @@
   function renderChip() {
     var chip = $("stepChip");
     if (F.only || F.special) {
-      chip.innerHTML = (F.only ? "Showing the " + F.only.length + " possible duplicates" : "Showing " + noun() + " " + SPECIAL_NAMES[F.special]) + ' <button class="btn small" id="chipX2">Show all</button>';
+      chip.innerHTML = (F.only ? "Showing " + F.only.length + " " + (F.onlyLabel === "possible duplicates" ? F.onlyLabel : (F.only.length === 1 ? noun().replace(/ies$/, "y").replace(/s$/, "") : noun()) + (F.onlyLabel ? " " + esc(F.onlyLabel) : "")) : "Showing " + noun() + " " + SPECIAL_NAMES[F.special]) + ' <button class="btn small" id="chipX2">Show all</button>';
       chip.classList.remove("hidden");
-      $("chipX2").onclick = function () { F.only = null; F.special = null; render(); renderChip(); };
+      $("chipX2").onclick = function () { F.only = null; F.onlyLabel = ""; F.special = null; render(); renderChip(); var pk = $("grid").querySelector("tr.picked"); if (pk) pk.scrollIntoView({ block: "center" }); };
     }
   }
 
@@ -3098,7 +3139,7 @@
       info.push({ s: s, act: act, dups: dups, nounS: nounS });
       var nounS = (s.settings && s.settings.noun) || (s.import_preset === "rtr_10ninety" ? "tenants" : s.import_preset === "ins_10ninety" ? "properties" : "rows");
       function stat(kind, val, label, cls) { return val ? '<a class="hstat ' + cls + '" href="' + sectHref(s.id, "k=" + kind) + '" data-nav><b>' + val + "</b>" + label + "</a>" : '<span class="hstat ' + cls + '" disabled><b>0</b>' + label + "</span>"; }
-      return '<div class="hcard"' + scStyle(s) + '><a class="top" href="' + sectHref(s.id) + '" data-nav>' + (s.icon ? '<img src="assets/' + esc(s.icon) + '" alt="">' : tileHTML(s)) +
+      return '<div class="hcard"' + scStyle(s) + '><a class="top" href="' + sectHref(s.id) + '" data-nav>' + '<span class="hcode">' + esc(s.short_code || s.name.slice(0, 3)) + "</span>" +
         "<div><b>" + esc(s.name) + '</b><div class="hint">' + act.length + " active" + (rs.length - act.length ? " · " + (rs.length - act.length) + " ignored" : "") + "</div></div></a>" +
         homeStats(s, act, n, hasSteps, hasWarn) + "</div>";
 
@@ -3114,11 +3155,16 @@
     $("hStatus").textContent = situationLine(prevSeen, h.data || []);
     var recIdx = {}; all.records.forEach(function (r) { recIdx[r.id] = r; });
     if (h.error) { $("hRecent").innerHTML = "<tbody><tr><td>" + esc(friendlyError(h.error)) + "</td></tr></tbody>"; return; }
-    var recTab = "";
+    var recTab = "", recOpen = {};
+    $("hRecent").addEventListener("click", function (e) {
+      var g = e.target.closest("tr.agrp"); if (!g) return;
+      var id = g.getAttribute("data-ag"); if (recOpen[id]) delete recOpen[id]; else recOpen[id] = true;
+      drawRecent();
+    });
     function drawRecent() {
       var list = h.data.filter(function (x) { return auditTabMatch(x, recTab); });
       $("hRecTabs").innerHTML = auditTabsHTML(h.data, recTab);
-      $("hRecent").innerHTML = "<thead><tr><th>When</th><th>Who</th><th>Section</th><th>What</th></tr></thead><tbody>" + (list.length ? auditRowsHTML(list, recIdx, null, 80).replace(/ <span class="hint">click to see each one<\/span>/g, "") :
+      $("hRecent").innerHTML = "<thead><tr><th>When</th><th>Who</th><th>Section</th><th>What</th></tr></thead><tbody>" + (list.length ? auditRowsHTML(list, recIdx, recOpen, 80) :
         '<tr><td colspan="4" class="hint">Nothing recent here.</td></tr>') + "</tbody>";
     }
     $("hRecTabs").addEventListener("click", function (e) {
@@ -3138,12 +3184,12 @@
     var bits = [];
     if (todo) bits.push('<a href="' + sectHref(s.id, "k=outstanding") + '" data-nav>' + todo + " to do</a>");
 
-    if (due) bits.push('<a href="' + sectHref(s.id, "r=" + encodeURIComponent(dueRows.map(function (r) { return r.id; }).join(","))) + '" data-nav class="bad">' + due + " expiring</a>");
+    if (due) bits.push('<a href="' + sectHref(s.id, "r=" + encodeURIComponent(dueRows.map(function (r) { return r.id; }).join(",")) + "&w=" + encodeURIComponent("expired or due soon")) + '" data-nav class="bad">' + due + " expiring</a>");
     var info = '<div class="hsum">' + (bits.join('<span class="dot">·</span>') || '<span class="hint">All up to date ✓</span>') + "</div>";
     if (!hasSteps) return '<div class="hwheel">' + info + "</div>";
     var done = act.filter(function (r) { return C.progressBand(s, r) === 4; }).length, pd = act.length ? done / act.length * 100 : 0;
     return '<div class="hwheel" title="' + done + " of " + act.length + ' done"><svg viewBox="0 0 42 42" width="64" height="64" aria-hidden="true"><circle r="15.915" cx="21" cy="21" fill="none" stroke="#e8ecf1" stroke-width="5"/>' +
-      (pd ? '<circle r="15.915" cx="21" cy="21" fill="none" stroke="#475569" stroke-width="5" stroke-linecap="round" stroke-dasharray="' + pd.toFixed(2) + " " + (100 - pd).toFixed(2) + '" stroke-dashoffset="25"/>' : "") +
+      (pd ? '<circle r="15.915" cx="21" cy="21" fill="none" class="hring" stroke-width="5" stroke-linecap="round" stroke-dasharray="' + pd.toFixed(2) + " " + (100 - pd).toFixed(2) + '" stroke-dashoffset="25"/>' : "") +
       '<text x="21" y="23.5" text-anchor="middle" font-size="8" font-weight="700" fill="#1f2937">' + Math.round(pd) + "%</text></svg>" + info + "</div>";
   }
   // ---------- Home: "Needs a look" - checks that run by themselves and only list what needs a person
@@ -3363,24 +3409,55 @@
       return k + "=" + (to && typeof to === "object" ? String(to.v) : k === "ignored" ? String(to) : "*");
     }).join("&");
   }
+  // Two kinds of line fold up: the same change made to many rows in one go, and all the changes to one row.
   function groupAudit(list) {
-    var out = [];
+    var isRec = function (x) { return (x.kind || "records") === "records" && x.record_id; };
+    var out = [], used = {}, i = 0;
+    while (i < list.length) {   // 1. bulk: one person, one section, no gap over 90 seconds, 3+ rows changed the same way
+      var x = list[i], run = [x], j = i + 1;
+      if (isRec(x)) while (j < list.length && isRec(list[j]) && list[j].changed_by === x.changed_by && list[j].section_id === x.section_id &&
+          Math.abs(new Date(list[j - 1].changed_at) - new Date(list[j].changed_at)) <= 90000) run.push(list[j++]);
+      i = j;
+      if (run.length < 3) continue;
+      var byRec = {}, bySig = {};
+      run.forEach(function (y) { (byRec[y.record_id] = byRec[y.record_id] || []).push(y); });
+      Object.keys(byRec).forEach(function (id) {
+        var seen = {}; byRec[id].forEach(function (y) { seen[auditSig(y)] = 1; });
+        var sig = Object.keys(seen).sort().join("|"); (bySig[sig] = bySig[sig] || []).push(id);
+      });
+      Object.keys(bySig).forEach(function (sig) {
+        var ids = {}; bySig[sig].forEach(function (id) { ids[id] = 1; });
+        if (bySig[sig].length < 3) return;
+        var rows = run.filter(function (y) { return ids[y.record_id]; });
+        rows.forEach(function (y) { used[y.id] = 1; });
+        out.push({ type: "bulk", key: "b" + rows[rows.length - 1].id, n: bySig[sig].length, one: byRec[bySig[sig][0]], rows: rows });
+      });
+    }
+    var recs = {};   // 2. everything else, gathered per row
     list.forEach(function (x) {
-      var g = out[out.length - 1], sig = auditSig(x);
-      if (g && sig && g.sig === sig && g.who === x.changed_by && g.sec === x.section_id &&
-          Math.abs(new Date(g.last) - new Date(x.changed_at)) <= 90000) { g.rows.push(x); g.last = x.changed_at; return; }
-      out.push({ sig: sig, who: x.changed_by, sec: x.section_id, last: x.changed_at, rows: [x] });
+      if (used[x.id]) return;
+      if (!isRec(x)) { out.push({ type: "one", key: "o" + x.id, rows: [x] }); return; }
+      if (recs[x.record_id]) { recs[x.record_id].rows.push(x); return; }
+      out.push(recs[x.record_id] = { type: "row", key: "r" + x.record_id, rows: [x] });
     });
-    return out;
+    return out.sort(function (p, q) { return new Date(q.rows[0].changed_at) - new Date(p.rows[0].changed_at); });
   }
-  function auditGroupSummary(g) {
-    var x = g.rows[0], sec = sectById(x.section_id), n = g.rows.length;
+  function auditGroupSummary(g, recIdx) {
+    var x = g.rows[0], sec = sectById(x.section_id), n = g.n;
+    var cl = function (k) { var c = sec && C.columnsOf(sec).filter(function (y) { return y.id === k; })[0]; return c ? c.label : k === "ignored" ? "Ignored" : k.replace(/_/g, " "); };
+    if (g.type === "row") {
+      var name = recIdx[x.record_id] ? recLabel(sec, recIdx[x.record_id]) : String(x.label || "").replace(/\|\|\|/g, " · "), what = [];
+      g.rows.forEach(function (y) {
+        (y.action === "added" ? ["Added"] : y.action === "deleted" ? ["Deleted"] : Object.keys(y.changes || {}).map(cl)).forEach(function (w) { if (what.indexOf(w) < 0) what.push(w); });
+      });
+      return "<b>" + esc(name) + "</b>: " + g.rows.length + ' changes <span class="hint">' + esc(what.slice(0, 4).join(", ") + (what.length > 4 ? " and " + (what.length - 4) + " more" : "")) + "</span>";
+    }
     var nounS = (sec && sec.settings && sec.settings.noun) || (sec && sec.import_preset === "rtr_10ninety" ? "tenants" : sec && sec.import_preset === "ins_10ninety" ? "properties" : "rows");
-    var cl = function (k) { var c = sec && C.columnsOf(sec).filter(function (y) { return y.id === k; })[0]; return c ? c.label : k.replace(/_/g, " "); };
-    if (x.action === "added") return "<b>Added " + n + " " + esc(nounS) + "</b>";
-    if (x.action === "deleted") return "<b>Deleted " + n + " " + esc(nounS) + "</b>";
-    return "<b>" + Object.keys(x.changes || {}).map(function (k) {
-      var to = x.changes[k].to;
+    if (g.one.every(function (y) { return y.action === "added"; })) return "<b>Added " + n + " " + esc(nounS) + "</b>";
+    if (g.one.every(function (y) { return y.action === "deleted"; })) return "<b>Deleted " + n + " " + esc(nounS) + "</b>";
+    var ch = {}; g.one.slice().reverse().forEach(function (y) { Object.keys(y.changes || {}).forEach(function (k) { ch[k] = y.changes[k]; }); });
+    return "<b>" + Object.keys(ch).map(function (k) {
+      var to = ch[k].to;
       if (k === "ignored") return to ? "Ignored" : "Stopped ignoring";
       return esc(cl(k)) + (to && typeof to === "object" ? " → " + esc(histValue(to).replace(/ \d\d\/\d\d\/\d{4}$/, "")) : " changed");
     }).join(", ") + " on " + n + " " + esc(nounS) + "</b>";
@@ -3402,14 +3479,15 @@
   function auditRowsHTML(list, recIdx, open, maxGroups) {
     var groups = groupAudit(list);
     if (maxGroups) groups = groups.slice(0, maxGroups);
-    return groups.map(function (g, i) {
-      if (g.rows.length < 3) return g.rows.map(function (x) { return auditRow(x, recIdx); }).join("");
-      var x = g.rows[0], sec = sectById(x.section_id), isOpen = open && open[x.id];
-      var first = g.rows[g.rows.length - 1];
-      return '<tr class="agrp' + (sec ? " scrow" : "") + '"' + scStyle(sec) + ' data-ag="' + x.id + '"><td style="white-space:nowrap">' + esc(nowStampFrom(x.changed_at)) +
-        (nowStampFrom(first.changed_at) !== nowStampFrom(x.changed_at) ? '<div class="hint">from ' + esc(nowStampFrom(first.changed_at).slice(-5)) + "</div>" : "") +
-        "</td><td>" + esc(x.changed_by || "Automatic") + "</td><td>" + secTag(sec) + '</td><td><span class="caret">' + (isOpen ? "▾" : "▸") + "</span> " +
-        auditGroupSummary(g) + ' <span class="hint">' + (isOpen ? "click to close" : "click to see each one") + "</span></td></tr>" +
+    return groups.map(function (g) {
+      if (g.rows.length < 2) return auditRow(g.rows[0], recIdx);
+      var x = g.rows[0], sec = sectById(x.section_id), isOpen = open && open[g.key];
+      var first = g.rows[g.rows.length - 1], a = nowStampFrom(first.changed_at), b = nowStampFrom(x.changed_at);
+      var who = {}; g.rows.forEach(function (y) { who[y.changed_by || "Automatic"] = 1; }); who = Object.keys(who);
+      return '<tr class="agrp' + (sec ? " scrow" : "") + '"' + scStyle(sec) + ' data-ag="' + esc(g.key) + '"><td style="white-space:nowrap">' + esc(b) +
+        (a !== b ? '<div class="hint">from ' + esc(a.slice(0, 10) === b.slice(0, 10) ? a.slice(-5) : a) + "</div>" : "") +
+        "</td><td>" + who.map(esc).join("<br>") + "</td><td>" + secTag(sec) + '</td><td><span class="caret">' + (isOpen ? "▾" : "▸") + "</span> " +
+        auditGroupSummary(g, recIdx) + "</td></tr>" +
         (isOpen ? g.rows.map(function (y) { return auditRow(y, recIdx).replace(/^<tr( class="scrow")?/, function (m0, c) { return '<tr class="achild' + (c ? " scrow" : "") + '"'; }); }).join("") : "");
     }).join("");
   }

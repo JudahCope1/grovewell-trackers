@@ -103,6 +103,11 @@
     if (!isFinished(section, rec)) return false;
     today = today || todayISO();
     if (isExpired(section, rec, today)) return true;
+    // Still well in date (same 60 days as the automatic tidy), however long ago it was ticked: not due.
+    var f = rec.fields || {}, exps = expiryCols(section).map(function (c) { return f[c.id]; }).filter(function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(v || ""); });
+    if (exps.length && exps.every(function (v) { return (new Date(v + "T00:00:00") - new Date(today + "T00:00:00")) / 86400000 > 60; })) return false;
+    // Right to Rent checked, with no expiry date: nothing to renew.
+    if (!exps.length && norm(f.has_right) === "yes" && f.date_checked) return false;
     var last = lastStepDate(rec);
     if (!last) return true;
     return (new Date(today + "T00:00:00") - new Date(last + "T00:00:00")) / 86400000 > 90;
@@ -145,15 +150,27 @@
   //   none     no progress step ticked yet
   //   wait     otherwise: waiting on the first unticked progress step, in column order
   // Chasers (Followed up etc.) never count - they're how you get there, not a stage.
+  //   na       every progress step is N/A
+  // Asking (the "requested" email) only matters until something later is ticked: if the documents came in
+  // without being asked for, a blank or "Not requested" there is neither an issue nor a step to go back to.
+  function askIds(section) {
+    var p = emailPlan(section); return p.send.filter(function (id) { return p.multi.indexOf(id) < 0; });
+  }
   function stageOf(section, rec) {
     var cols = columnsOf(section).filter(function (c) { return c.kind === "step" && !c.chaser; });
     if (!cols.length) return null;
-    var issue = cols.filter(function (c) { return stepValue(rec, c.id) === "no"; })[0];
+    var val = function (c) { return stepValue(rec, c.id); }, ask = askIds(section);
+    if (cols.every(function (c) { return val(c) === "na"; })) return { state: "na" };
+    var issue = cols.filter(function (c) { return val(c) === "no" && ask.indexOf(c.id) < 0; })[0];
     if (issue) return { state: "issue", step: issue };
     if (progressBand(section, rec) === 4) return { state: isExpired(section, rec) ? "expired" : "done" };
-    var next = cols.filter(function (c) { return !isDone(stepValue(rec, c.id)); })[0];
-    var anyDone = cols.some(function (c) { return isDone(stepValue(rec, c.id)); });
-    return anyDone && next ? { state: "wait", step: next } : { state: "none", step: next || cols[0] };
+    var next = cols.filter(function (c, i) {
+      if (isDone(val(c))) return false;
+      return !(ask.indexOf(c.id) >= 0 && cols.slice(i + 1).some(function (l) { return val(l) === true; }));
+    })[0];
+    if (!next) return { state: isExpired(section, rec) ? "expired" : "done" };
+    var anyDone = cols.some(function (c) { return isDone(val(c)); });
+    return anyDone ? { state: "wait", step: next } : { state: "none", step: next };
   }
 
   // ------------------------------------------------------------------ ignore rules
@@ -1078,7 +1095,7 @@
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,
     stepMatches: stepMatches, convertOldRtr: convertOldRtr, findDuplicates: findDuplicates, similarTo: similarTo, compareRows: compareRows, aiGate: aiGate, addrInfo: addrInfo, simplifyAddress: simplifyAddress, convertOldIns: convertOldIns,
-    emailPlan: emailPlan, addMonths: addMonths, isFinished: isFinished, stageOf: stageOf, chaseState: chaseState, followLog: followLog, followCount: followCount, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
+    emailPlan: emailPlan, addMonths: addMonths, isFinished: isFinished, stageOf: stageOf, askIds: askIds, chaseState: chaseState, followLog: followLog, followCount: followCount, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Core;
   else root.Core = Core;

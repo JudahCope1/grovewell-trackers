@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-21u">
+<meta name="gw-build" content="2026-12-22c">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -109,6 +109,9 @@ a.plainlink:hover span:last-child,a.plainlink:hover{text-decoration:underline}
 .hcard .top{display:flex;gap:12px;align-items:center;cursor:pointer}
 .hcard .top img,.hcard .top .tile{width:40px;height:40px;border-radius:8px}
 .hcard .top b{font-size:17px}
+/* Home cards are plain navy and white; only the code's edge and the wheel carry a hint of the section's sidebar colour */
+.hcode{width:40px;height:40px;border-radius:9px;flex:none;display:grid;place-items:center;font-weight:700;font-size:14px;background:var(--nav);color:color-mix(in srgb,var(--sc,#9fb0cc) 45%,#fff)}
+.hring{stroke:color-mix(in srgb,var(--sc,#475569) 50%,var(--nav))}
 .hstats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .hstat{border:1px solid var(--line2);background:#f8fafc;border-radius:9px;padding:6px 9px;text-align:left;font-size:12px;color:var(--muted)}
 .hstat b{display:block;font-size:20px;color:var(--ink)}
@@ -121,7 +124,7 @@ a.plainlink:hover span:last-child,a.plainlink:hover{text-decoration:underline}
 .hbig{display:flex;align-items:baseline;gap:10px;padding:10px 12px;border:1px solid var(--line2);border-radius:10px;background:#f8fafc;text-decoration:none;color:var(--muted)}
 .hbig b{font-size:30px;color:#b54708}.hbig small{display:block;font-size:12px;margin-top:2px}.hbig i{margin-left:auto;font-style:normal}.hbig:hover{border-color:var(--accent)}
 .hbar{display:flex;height:10px;border-radius:6px;overflow:hidden;background:#eef1f5;gap:2px}.hbar i{display:block}
-.hsum{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:2px}.hsum a{color:var(--ink);font-weight:600;text-decoration:none}.hsum a.bad{color:#b42318}.hsum a:hover{text-decoration:underline}.hsum .dot{display:none}
+.hsum{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:2px}.hsum a{color:var(--ink);font-weight:700;text-decoration:none}.hsum a.bad{color:#b42318}.hsum a:hover,.hsum a:focus-visible{color:var(--accent)}.hsum .dot{display:none}
 .hwheel{display:flex;align-items:center;gap:12px;min-height:64px}.hwheel .hsum{min-height:38px;justify-content:center}
 .hcard .top b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}.hcard .top>div{min-width:0}
 .hcard{justify-content:flex-start}
@@ -259,7 +262,9 @@ table.plain th{background:#f6f8fb;position:sticky;top:0}
 #toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#1f2a44;color:#fff;padding:10px 16px;border-radius:9px;z-index:60;box-shadow:0 8px 20px rgba(0,0,0,.25);max-width:90vw}
 #toast.err{background:#9b2c2c}
 tr.flash td{animation:flash 2.4s ease-out}
-.grid tr.picked td{background:#fff3b0!important;box-shadow:inset 0 2px 0 #e0b300,inset 0 -2px 0 #e0b300}
+.grid:not(.only) tr.picked td{background:#f7f8fa!important;box-shadow:inset 0 1px 0 #aeb6c2,inset 0 -1px 0 #aeb6c2}
+.grid:not(.only) tr.picked td:first-child{box-shadow:inset 0 1px 0 #aeb6c2,inset 0 -1px 0 #aeb6c2,inset 1px 0 0 #aeb6c2}
+.grid:not(.only) tr.picked td:last-child{box-shadow:inset 0 1px 0 #aeb6c2,inset 0 -1px 0 #aeb6c2,inset -1px 0 0 #aeb6c2}
 a.chaselink{display:block;text-decoration:none;color:inherit}
 a.chaselink:hover b{text-decoration:underline}
 @keyframes flash{0%,40%{background:#fff3b0}100%{background:transparent}}
@@ -484,7 +489,7 @@ tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12
       <label class="f"><span>View</span>
         <select id="fView"><option value="active">Active</option><option value="ignored">Ignored</option><option value="all">All</option></select></label>
       <label class="f"><span>Progress</span>
-        <select id="fProg"><option value="all">All</option><option value="open">Not completed</option><option value="0">Nothing done</option><option value="mid">In progress</option><option value="4">Complete</option><option value="exp">Expired - needs renewing</option></select></label>
+        <select id="fProg"><option value="all">All</option><option value="open">Not completed</option><option value="0">Nothing done</option><option value="mid">In progress</option><option value="4">Complete</option><option value="due">Due again</option><option value="exp">Expired (any stage)</option></select></label>
       <label class="f"><span>Imported on</span><select id="fBatch"></select></label>
       <label class="f search"><span>Search</span><input id="fSearch" type="search" placeholder="Name, address, email, notes…"></label>
       <label class="f"><span>Search in</span><select id="fSearchIn" title="Which column the search looks in"></select></label>
@@ -507,10 +512,10 @@ tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-21u"></script>
+<script src="core.js?v=2026-12-22c"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-21u"></script>
+<script src="app.js?v=2026-12-22c"></script>
 </body>
 </html>

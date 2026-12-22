@@ -1319,6 +1319,10 @@
     popEl.className = "pop";
     popEl.innerHTML = html;
     document.body.appendChild(popEl);
+    if (popEl.querySelector("#popVal,#popDate")) {
+      var x = document.createElement("button"); x.type = "button"; x.className = "popx"; x.title = "Close without saving (Esc)"; x.setAttribute("aria-label", "Close without saving"); x.textContent = "×";
+      x.onclick = closePop; popEl.appendChild(x);
+    }
     var r = anchor.getBoundingClientRect(), pw = popEl.offsetWidth, ph = popEl.offsetHeight;
     var left = Math.min(r.left, window.innerWidth - pw - 10), top = r.bottom + 4;
     if (top + ph > window.innerHeight - 10) top = Math.max(10, r.top - ph - 4);
@@ -1361,9 +1365,19 @@
       if (over > 0) p.style.left = p.getBoundingClientRect().left - over + "px";   // no room at all: nudge just enough to fit
     }
   }
+  // Clicking anywhere outside an open box closes it. In the table (or on whatever opened it) that click does nothing else,
+  // so clicking away never opens another box by accident: click again for that.
+  var eatClick = false;
   document.addEventListener("mousedown", function (e) {
-    if (popEl && !popEl.contains(e.target) && !e.target.closest("[data-act]") && !e.target.closest("td.txt")) closePop();
-  });
+    eatClick = false;
+    if (!popEl || popEl.contains(e.target)) return;
+    eatClick = !!(e.target.closest("#gridwrap") || (popAnchor && popAnchor.contains(e.target)));
+    closePop();
+  }, true);
+  document.addEventListener("click", function (e) {
+    if (!eatClick) return;
+    eatClick = false; e.preventDefault(); e.stopPropagation();
+  }, true);
   document.addEventListener("keydown", function (e) {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && view === "section" && !popEl &&
         !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || "") && !document.querySelector(".modal-back")) {
@@ -2693,7 +2707,7 @@
   }
   async function loadMySignature() {
     var r = await sb.from("staff").select("signature").eq("email", me.email).maybeSingle();
-    me.signature = (!r.error && r.data && r.data.signature) || "";
+    me.signature = r.error ? null : (r.data && r.data.signature) || "";   // null = couldn't check, so nobody is told it's missing by mistake
   }
   // A template tied to a step whose column has been deleted is kept, but not offered.
   function tplValid(t) {
@@ -2809,7 +2823,7 @@
           var st = C.chaseState(sec, r, plan);
           return '<label class="chk"><input type="checkbox" data-inc="' + esc(r.id) + '" checked> ' + esc(recLabel(sec, r)) + ' <span class="hint">' + esc(chaseText(sec, st)) + "</span></label>";
         }).join("") + "</div>" : "") +
-        '<div id="mlBody"></div>' +
+        '<div id="mlBody"></div><div id="mlSig"></div>' +
         '<label class="chk" id="mlTickWrap"><input type="checkbox" id="mlTick" checked> <span id="mlTickTxt"></span></label>' +
         '<p class="hint" id="mlHint"></p>' +
       "</div></div>",
@@ -2838,7 +2852,21 @@
         : "When I open it, note it on the " + (rs.length > 1 ? "rows" : "row") + " (so the chase list knows it was sent today)";
       m.q("#mlHint").textContent = emails.length ? "" : "No email address on " + (rs.length > 1 ? "these rows" : "this row") + " - type one into To.";
     }
-    fill();
+    // No signature yet: say so while writing, and ask again before the email opens.
+    function addSig(then) { editSignature(function () { body.set(body.get() + me.signature); sigNote(); if (then) then(); }); }
+    function sigNote() {
+      m.q("#mlSig").innerHTML = sigMissing() ? '<div class="signote">You haven\'t set up your signature, so this email has none. <button type="button" class="btn small" id="mlAddSig">Add my signature</button></div>' : "";
+      if (m.q("#mlAddSig")) m.q("#mlAddSig").onclick = function () { addSig(); };
+    }
+    fill(); sigNote();
+    var noSigOk = false;
+    function askSig(go) {
+      var q = modal("Send without a signature?", "<p>You haven't set up your signature yet, so this email will go without one.</p>",
+        '<button class="btn" id="sqBack" style="margin-right:auto">Go back</button><button class="btn" id="sqGo">Send without it</button><button class="btn primary" id="sqAdd">Add my signature</button>');
+      q.q("#sqBack").onclick = function () { q.remove(); };
+      q.q("#sqGo").onclick = function () { q.remove(); noSigOk = true; go(); };
+      q.q("#sqAdd").onclick = function () { q.remove(); addSig(); };
+    }
     m.q("#mlTpl").onchange = function () { tpl = templates.filter(function (t) { return t.id === m.q("#mlTpl").value; })[0] || null; fill(); };
     m.addEventListener("change", function (e) { var c = e.target.closest("[data-inc]"); if (c) { include[c.getAttribute("data-inc")] = c.checked; fill(); } });
     if (m.q("#mlSkip")) m.q("#mlSkip").onclick = function () { m.remove(); if (queue) queue.next(); };
@@ -2848,6 +2876,7 @@
         var to = C.splitEmails(m.q("#mlTo").value), cc = C.splitEmails(m.q("#mlCc").value), sub = m.q("#mlSub").value, html = body.get();
         if (!to.length) { toast("Add an email address in To first.", true); return; }
         if (!chosen().length) { toast("Tick at least one row to include.", true); return; }
+        if (sigMissing() && !noSigOk) { askSig(function () { b.click(); }); return; }
         if (how === "eml") {
           var blob = new Blob([C.buildEml({ to: to, cc: cc, subject: sub, html: html })], { type: "message/rfc822" });
           var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = safeFileName(sub) + ".eml";
@@ -3041,7 +3070,7 @@
       var tsec = sectById(tabSec), plan = tsec ? C.emailPlan(tsec) : { send: [], multi: [] };
       var kindOf = function (t) {
         if (!tplValid(t)) return { o: 9, label: "column removed" };
-        if (t.renewal) return { o: 5, label: "Renewal (expired)" };
+        if (t.renewal) return { o: 5, label: "Renewal" };
         var ix = t.step_id ? plan.send.indexOf(t.step_id) : -1;
         if (ix === 0) return { o: 1, label: "First email" };
         if (ix > 0) return { o: 2 + ix / 10, label: (plan.multi || []).indexOf(t.step_id) >= 0 ? "Follow-up" : shortStep(tsec, t.step_id) };
@@ -3060,7 +3089,7 @@
           return '<button class="tpltab' + (s2.id === tabSec ? " on" : "") + '"' + scStyle(s2) + ' data-tab="' + esc(s2.id) + '">' + tileHTML(s2) + "<span>" + esc(s2.name) + '</span><span class="tcount">' + n + "</span></button>";
         }).join("") + (templates.some(function (t) { return !t.section_id; }) ? '<button class="tpltab' + (tabSec === "" ? " on" : "") + '" data-tab="">Any section</button>' : "") + "</div>" +
         '<div class="tplwrap"' + scStyle(tsec) + '><div class="tpllist panel">' +
-        '<button class="btn" id="tpSig" style="width:100%;margin-bottom:8px">✍ My signature' + (me.signature ? "" : " (not set yet)") + "</button>" +
+        '<button class="btn" id="tpSig" style="width:100%;margin-bottom:8px">✍ My signature' + (sigMissing() ? " (not set yet)" : "") + "</button>" +
         '<button class="btn primary" id="tpNew" style="width:100%;margin-bottom:10px">+ New ' + esc(tsec ? tsec.name : "") + " template</button>" +
         (used.length ? used.map(item).join("") : '<p class="hint">No templates for this section yet.</p>') +
         (unused.length ? '<div class="tplgrp" title="These are linked to a column that no longer exists, so they are not offered when emailing">Not in use - column removed</div>' + unused.map(item).join("") : "") +
@@ -3075,7 +3104,7 @@
       page.querySelector(".tpllist").addEventListener("click", function (e) {
         var b = e.target.closest("[data-tp]"); if (b) { sel = b.getAttribute("data-tp"); draw(); }
       });
-      $("tpSig").onclick = editSignature;
+      $("tpSig").onclick = function () { editSignature(); };
       $("tpNew").onclick = async function () {
         var sec = sectById(tabSec) || null;
         var r = await sb.from("email_templates").insert({ section_id: sec ? sec.id : null, name: "New template", subject: "", body: "<p>Dear {{First name}},</p><p></p><p>Many thanks,</p>{{Signature}}", position: templates.length + 1 }).select().single();
@@ -3171,16 +3200,20 @@
     }
     draw();
   }
-  function editSignature() {
+  function sigMissing() { return me.signature != null && !htmlToText(me.signature).trim() && !/<img/i.test(me.signature); }
+  function editSignature(onSaved) {
     var m = modal("My email signature", '<p class="note">Paste your Outlook signature here (Ctrl+V keeps the formatting), or type one. It\'s added to every email you write from the tracker, and only used for your emails.</p><div id="sgEd"></div>',
       '<button class="btn" id="sgCancel">Cancel</button><button class="btn primary" id="sgSave">Save signature</button>', true);
-    var ed = richEditor(m.q("#sgEd"), me.signature || ("<p>" + esc(me.name || "") + "<br>Grovewell Properties</p>"), null);
+    var ed = richEditor(m.q("#sgEd"), (sigMissing() || !me.signature ? "<p>" + esc(me.name || "") + "<br>Grovewell Properties Ltd<br>" + esc(me.email) + "</p>" : me.signature), null);
     m.q("#sgCancel").onclick = function () { m.remove(); };
     m.q("#sgSave").onclick = async function () {
       var html = ed.get();
       var r = await sb.rpc("set_my_signature", { p_html: html });
       if (r.error) return fail(r.error);
-      me.signature = html; savedNow(); toast("Signature saved"); m.remove();
+      me.signature = html; savedNow(); m.remove();
+      if (sigMissing()) { toast("That signature is empty, so emails will go without one.", true); return; }
+      toast("Signature saved");
+      if (typeof onSaved === "function") onSaved();
       if (view === "templates") { var b = $("tpSig"); if (b) b.textContent = "✍ My signature"; }
     };
   }

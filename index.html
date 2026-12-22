@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-22m">
+<meta name="gw-build" content="2026-12-22o">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -262,6 +262,8 @@ tr.grp .cnt{font-weight:400;color:var(--muted);margin-left:8px}
 .pop input[type=text]{width:220px}
 .pop .row{display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap}
 .pop .hint{font-size:12px;color:var(--muted)}
+.popx{position:absolute;top:-10px;right:-8px;width:24px;height:24px;border-radius:50%;border:1px solid var(--line);background:#fff;color:#5d6b80;font-size:16px;line-height:1;padding:0;box-shadow:0 2px 6px rgba(20,30,50,.18)}
+.popx:hover{background:#1f2a44;border-color:#1f2a44;color:#fff}
 .pop.inplace{display:flex;flex-direction:column;width:max-content}
 .pop.inplace>.hint{max-width:240px}
 .pop.inplace.up{flex-direction:column-reverse}
@@ -329,7 +331,7 @@ tr.grp .fold.mail:hover{background:#d4e3fd}
 .mailform label.chk{flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:13px}
 .mailform input[type=text],.mailform select{font-size:14px;padding:6px 8px}
 .mlrecs{border:1px solid var(--line2);border-radius:8px;padding:8px 10px;max-height:150px;overflow:auto;display:flex;flex-direction:column;gap:4px;font-size:13px}
-.tplwrap{display:grid;grid-template-columns:260px minmax(0,1fr);gap:14px;align-items:start}
+.tplwrap{display:grid;grid-template-columns:290px minmax(0,1fr);gap:14px;align-items:start}
 .tpllist{padding:10px;display:flex;flex-direction:column;gap:2px;max-height:75vh;overflow:auto}
 .tplgrp{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:10px 4px 4px}
 .tplitem{display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:0;background:none;padding:7px 9px;border-radius:8px;cursor:pointer;font-size:14px}
@@ -364,6 +366,8 @@ tr.grp .fold.mail:hover{background:#d4e3fd}
 .tpltab .tcount{font-size:12px;color:var(--muted);background:#eef1f5;border-radius:9px;padding:0 7px}
 .tplitem{flex-direction:row!important;justify-content:space-between;align-items:center!important;gap:8px}
 .tplitem.off{opacity:.6}
+.tplitem>span:first-child{overflow-wrap:anywhere}.tplitem .tkind{flex:none}
+.tpllist{overflow-x:hidden}
 .tkind{font-size:11px;border-radius:9px;padding:1px 8px;white-space:nowrap;background:#eef1f5;color:#4b5563}
 .tkind.k1{background:#e6f1fb;color:#0c447c}.tkind.k2{background:#eaf3de;color:#27500a}.tkind.k4{background:#eef1f5;color:#444}.tkind.k5{background:#fcebeb;color:#791f1f}.tkind.k9{background:#f3f4f6;color:#888}
 .cal{margin-top:8px;width:238px}
@@ -481,6 +485,8 @@ tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12
 #pills button.exp:not(.on),#pills button.exp:not(.on) b{color:#b42318}
 #pills button.zero:not(.on),#pills button.zero:not(.on) b{color:#a2acba}
 #secView #fSearch{flex:1 1 180px;min-width:150px;max-width:420px;margin-left:auto}
+.order{display:flex;gap:16px;font-size:13px;color:#3b4658;padding-left:14px;border-left:1px solid var(--line)}
+.signote{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#fff7e6;border:1px solid #f3d19c;color:#7a4b00;border-radius:8px;padding:8px 10px;font-size:13px}
 #secMenu{max-height:calc(100vh - 90px);overflow:auto;position:absolute;right:0;top:calc(100% + 6px);z-index:45;width:270px;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(20,30,50,.2);padding:6px;display:flex;flex-direction:column}
 #secMenu>button,#secMenu>a{display:block;border:0;background:none;text-align:left;padding:8px 10px;border-radius:7px;font-size:14px;color:inherit;text-decoration:none}
 #secMenu>button:hover,#secMenu>a:hover,#secMenu>button:focus-visible,#secMenu>a:focus-visible{background:#eef2f8}
@@ -564,13 +570,13 @@ tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12
           <label><span>Rows</span><select id="fView"><option value="active">Active</option><option value="ignored">Ignored</option><option value="all">All, with ignored</option></select></label>
           <label><span>Imported on</span><select id="fBatch"></select></label>
           <label><span>Search in</span><select id="fSearchIn" title="Which column the search looks in"></select></label>
-          <label class="chk"><input type="checkbox" id="fNewTop"> New rows first</label>
-          <div id="doneLastBox"><label class="chk"><input type="checkbox" id="fDoneLast" checked> Finished rows last</label></div>
         </div>
       </div>
     </div>
     <div class="tools">
       <div id="pills" role="group" aria-label="Show"></div>
+      <div class="order"><label class="chk" title="Rows from the latest import go to the top"><input type="checkbox" id="fNewTop"> New at top</label>
+        <span id="doneLastBox"><label class="chk" title="Finished rows go to the bottom"><input type="checkbox" id="fDoneLast" checked> Done at bottom</label></span></div>
       <input id="fSearch" type="search" placeholder="Search…" aria-label="Search">
       <div id="stepChip" class="hidden"></div>
       <div id="bulkBar" class="hidden"></div>
@@ -586,10 +592,10 @@ tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-22m"></script>
+<script src="core.js?v=2026-12-22o"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-22m"></script>
+<script src="app.js?v=2026-12-22o"></script>
 </body>
 </html>

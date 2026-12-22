@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-22f">
+<meta name="gw-build" content="2026-12-22j">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -15,6 +15,10 @@ html,body{height:100%;margin:0}
 body{font:14px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;color:var(--ink);background:var(--bg)}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
+/* The hand shows on everything you click; the typing cursor only where you type */
+select,input[type=checkbox],input[type=radio],input[type=color],input[type=file],input[type=file]::file-selector-button{cursor:pointer}
+input[type=search]::-webkit-search-cancel-button{cursor:pointer}
+button:disabled,select:disabled,input:disabled{cursor:default}
 .hidden{display:none!important}
 .btn{border:1px solid var(--line);background:var(--surface);border-radius:7px;padding:7px 12px;min-height:34px;white-space:nowrap}
 .btn:hover{border-color:#b8c3d2}
@@ -79,14 +83,19 @@ a.plainlink:hover span:last-child,a.plainlink:hover{text-decoration:underline}
 #side:hover .stile .sline,#side:focus-within .stile .sline{opacity:1;transform:none}
 #side:hover .duedot,#side:focus-within .duedot{left:auto;right:10px;top:calc(50% - 4px)}
 @media (prefers-reduced-motion:reduce){.stile>*{transition:none}}
-.hprog{display:flex;flex-direction:column}
-.hpbar{display:flex;gap:2px;height:8px;border-radius:4px;overflow:hidden;background:#e8ecf1;margin:2px 0 8px}
-.hrow{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px;color:var(--ink);text-decoration:none}
-.hrow i{width:8px;height:8px;border-radius:2px;flex:none}
-.hrow b{margin-left:auto;font-weight:700}.hrow em{font-style:normal;color:var(--muted);margin-left:4px}
-a.hrow[href]:hover,a.hrow[href]:focus-visible{color:var(--accent)}
-.hrow.zero{color:#9aa4b2}.hrow.zero b{font-weight:500}
-.hrow.exp{border-top:1px solid var(--line2);margin-top:5px;padding-top:8px;color:#b42318}.hrow.exp.zero{color:#9aa4b2}
+.hcard{position:relative}
+.hcard .top{padding-right:76px}
+.hexp{position:absolute;top:18px;right:16px;font-size:13px;font-weight:700;color:#b42318;text-decoration:none}
+.hprog{position:relative}
+.hpbar{height:6px;border-radius:3px;background:#e8ecf1;overflow:hidden;margin:4px 0 8px}
+.hpbar span{display:block;height:100%;background:#3f5b8c;border-radius:3px}
+.hpline{display:flex;justify-content:space-between;align-items:baseline;font-size:13px}
+.hpline a{font-weight:700;color:var(--ink);text-decoration:none}
+.hexp:hover,.hexp:focus-visible,.hpline a:hover,.hpline a:focus-visible,.hpop a:hover,.hpop a:focus-visible{color:var(--accent)}
+.hpop{position:absolute;left:0;right:0;top:100%;z-index:20;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 22px rgba(20,30,50,.14);padding:6px 12px;opacity:0;visibility:hidden;transition:opacity .12s,visibility .12s}
+.hprog:hover .hpop,.hprog:focus-within .hpop{opacity:1;visibility:visible}
+.hpop>*{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:13px;color:var(--ink);text-decoration:none}
+.hpop b{font-weight:700}.hpop .zero{color:#9aa4b2}
 #side .grow{flex:1}
 #side .me{font-size:12px;color:var(--navsub);padding:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
@@ -188,13 +197,14 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed}
 .grid th.sorted .lab::after{content:" ▲";color:var(--accent)}
 .grid th.sorted.desc .lab::after{content:" ▼"}
 .grid td{background:inherit;border-bottom:1px solid rgba(0,0,0,.06);border-right:1px solid rgba(0,0,0,.05);padding:5px 8px;vertical-align:top;overflow:hidden;text-overflow:ellipsis}
-.grid td.txt{cursor:text;white-space:nowrap}
+.grid td.txt{cursor:pointer;white-space:nowrap}
 /* Every row the same height in every section, contents centred */
 .grid tbody tr:not(.grp) td{height:50px;box-sizing:border-box;vertical-align:middle}
 .grid td.txt{overflow:hidden;text-overflow:ellipsis}
 .grid td[data-col]{overflow:hidden}
 .grid td.txt.long{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .grid td.txt:hover{box-shadow:inset 0 0 0 1px #9db3d6}
+.grid td.txt.auto{cursor:default}
 .grid td.key{font-weight:600}
 .grid td.sticky{position:static}
 .grid th.sticky{left:auto!important}
@@ -208,17 +218,20 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed}
 .choice{text-align:left;border:1px solid var(--line);background:#fff;border-radius:7px;padding:6px 10px;font:inherit;cursor:pointer}
 .choice:hover{border-color:var(--accent);background:#f5f8ff}
 .choice.on{border-color:#bfe3cc;background:#e7f5ec;color:#1f6b3d;font-weight:600}
-.chipcell{display:flex;flex-direction:column;align-items:flex-start;gap:1px;padding:1px 0}
-.chipcell[data-act="multi"]{cursor:pointer}
-.chip{display:inline-block;border:1px dashed #c3cad5;background:#fff;color:#5b6678;border-radius:6px;padding:1px 7px;font-size:12px;font-weight:600;line-height:1.45;white-space:nowrap;cursor:pointer;font-family:inherit}
-.chip:hover{border-color:#8f9bb0;color:#26324a}
-.chip.on{background:#e7f5ec;border:1px solid #bfe3cc;color:#1f6b3d}
-.chip.no{background:#fdeee4;border:1px solid #f2c3a6;color:#8a3b12}
-.chip.na{background:#f1f3f6;border:1px solid #dde2e9;color:#6b7280}
-.cdt{border:0;background:none;padding:0 2px;font-size:11px;color:#6b7280;line-height:1.3;min-height:14px;cursor:pointer;font-family:inherit;text-align:left}
-.cdt:hover{color:#26324a;text-decoration:underline}
-.cdt.empty{color:#a2acba;visibility:hidden}
-.grid tr:hover .cdt.empty,.cdt.empty:focus{visibility:visible}
+.tk{display:flex;align-items:center;gap:2px;min-height:22px}
+.tkb{border:1px solid transparent;background:none;border-radius:6px;padding:1px 5px;min-width:24px;font-size:13px;font-weight:600;line-height:1.4;color:#a2acba;cursor:pointer;font-family:inherit}
+.tkd{border:0;background:none;padding:1px 3px;border-radius:4px;font-size:13px;color:inherit;cursor:pointer;font-family:inherit;white-space:nowrap}
+.tk.on{color:#1f6b3d}.tk.on .tkb{color:#1f6b3d}
+.tk.no .tkb{color:#8a3b12;background:#fdeee4;border-color:#f2c3a6}
+.tk.na .tkb{color:#6b7280;font-weight:500}
+.tkb:hover,.tkb:focus-visible{border-color:#8f9bb0;color:#26324a;background:#fff}
+button.tkd:hover{background:#eef2f8}
+.tkd.empty,.chased.empty{color:#a2acba;visibility:hidden}
+.grid td.stepc{position:relative}.chased.empty{position:absolute;left:8px;bottom:2px}
+.grid tr:hover .tkd.empty,.tkd.empty:focus,.grid tr:hover .chased.empty,.chased.empty:focus{visibility:visible}
+.chased{display:block;border:0;background:none;padding:0 6px;font-size:11px;line-height:1.3;color:#5d6b80;cursor:pointer;font-family:inherit}
+.chased:hover{color:var(--accent)}
+.donebar{background:#e7f5ec;border:1px solid #bfe3cc;color:#1f6b3d;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:13px}
 .step{display:flex;align-items:center;justify-content:flex-start;gap:6px;white-space:nowrap;padding-left:2px}
 .box{width:20px;height:20px;border:2px solid #8f9bb0;border-radius:5px;background:#fff;display:grid;place-items:center;flex:none;padding:0;font-size:13px;line-height:1;color:#fff}
 .box.on{background:#2e8b57;border-color:#2e8b57}
@@ -440,6 +453,23 @@ tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12
 #secView .bar .btn.dark{background:#fff;border-color:var(--line);color:var(--ink)}
 #secView .bar .btn.dark:hover{background:#f1f4f8}
 #secView .tools{border:1px solid var(--line);border-bottom:1px solid var(--line2);border-radius:14px 14px 0 0;padding:12px 16px}
+#secView .tools{align-items:center;gap:10px}
+#secView .actions{position:relative}
+#pills{display:flex;gap:2px;flex-wrap:wrap}
+#pills button{border:0;background:none;border-radius:8px;padding:6px 11px;font-size:14px;color:#3b4658;cursor:pointer;white-space:nowrap}
+#pills button b{font-weight:600;margin-left:6px;color:var(--muted)}
+#pills button:hover{background:#eef1f5}
+#pills button.on{background:var(--nav);color:#fff}#pills button.on b{color:#cfd8e6}
+#pills button.exp:not(.on),#pills button.exp:not(.on) b{color:#b42318}
+#pills button.zero:not(.on),#pills button.zero:not(.on) b{color:#a2acba}
+#secView #fSearch{flex:1 1 180px;min-width:150px;max-width:420px;margin-left:auto}
+#secMenu{max-height:calc(100vh - 90px);overflow:auto;position:absolute;right:0;top:calc(100% + 6px);z-index:45;width:270px;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(20,30,50,.2);padding:6px;display:flex;flex-direction:column}
+#secMenu>button,#secMenu>a{display:block;border:0;background:none;text-align:left;padding:8px 10px;border-radius:7px;font-size:14px;color:inherit;text-decoration:none}
+#secMenu>button:hover,#secMenu>a:hover,#secMenu>button:focus-visible,#secMenu>a:focus-visible{background:#eef2f8}
+#secMenu hr{border:0;border-top:1px solid var(--line);margin:6px 4px;width:auto}
+#secMenu label{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:4px 10px;font-size:13px}
+#secMenu label.chk{justify-content:flex-start;padding:6px 10px}
+#secMenu select{width:150px;flex:none}
 #secView #summary{border-left:1px solid var(--line);border-right:1px solid var(--line)}
 #secView #gridwrap{border-left:1px solid var(--line);border-right:1px solid var(--line);background:#fff}
 #secView #status{background:#fff;border:1px solid var(--line);border-radius:0 0 14px 14px;padding:8px 16px}
@@ -494,27 +524,31 @@ tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12
       <span id="barLogo"></span>
       <div><h2 id="sectTitle">Loading…</h2><div class="sub" id="sectSub"></div></div>
       <div class="actions">
-        <button class="btn primary" id="importBtn">⬇ Import</button>
         <button class="btn dark" id="addRowBtn">+ Add row</button>
-        <button class="btn dark" id="viewColsBtn">Columns</button>
-        <button class="btn dark adminonly" id="manageColsBtn">Manage columns</button>
-        <button class="btn dark adminonly" id="rulesBtn">Ignore rules</button>
-        <button class="btn dark" id="exportBtn">Export to Excel</button>
+        <button class="btn dark" id="secMenuBtn" aria-haspopup="true" aria-expanded="false">Settings ▾</button>
+        <div id="secMenu" class="hidden">
+          <button id="importBtn">Import a file…</button>
+          <a href="#sync10" data-nav>Sync from 10ninety</a>
+          <button id="exportBtn">Export to Excel</button>
+          <hr>
+          <button id="viewColsBtn">Show or hide columns</button>
+          <button class="adminonly" id="manageColsBtn">Manage columns</button>
+          <button class="adminonly" id="rulesBtn">Ignore rules</button>
+          <hr>
+          <button id="sumBtn">Summary</button>
+          <button class="hidden" id="dupBtn">Possible duplicates</button>
+          <hr>
+          <label><span>Rows</span><select id="fView"><option value="active">Active</option><option value="ignored">Ignored</option><option value="all">All, with ignored</option></select></label>
+          <label><span>Imported on</span><select id="fBatch"></select></label>
+          <label><span>Search in</span><select id="fSearchIn" title="Which column the search looks in"></select></label>
+          <label class="chk"><input type="checkbox" id="fNewTop"> New rows first</label>
+          <div id="doneLastBox"><label class="chk"><input type="checkbox" id="fDoneLast" checked> Finished rows last</label></div>
+        </div>
       </div>
     </div>
     <div class="tools">
-      <label class="f"><span>View</span>
-        <select id="fView"><option value="active">Active</option><option value="ignored">Ignored</option><option value="all">All</option></select></label>
-      <label class="f"><span>Progress</span>
-        <select id="fProg"><option value="all">All</option><option value="open">Not completed</option><option value="0">Nothing done</option><option value="mid">In progress</option><option value="4">Complete</option><option value="due">Due again</option><option value="exp">Expired (any stage)</option></select></label>
-      <label class="f"><span>Imported on</span><select id="fBatch"></select></label>
-      <label class="f search"><span>Search</span><input id="fSearch" type="search" placeholder="Name, address, email, notes…"></label>
-      <label class="f"><span>Search in</span><select id="fSearchIn" title="Which column the search looks in"></select></label>
-      <div class="f"><span>&nbsp;</span><label class="chk"><input type="checkbox" id="fNewTop"> NEW on top</label></div>
-      <div class="f" id="doneLastBox"><span>&nbsp;</span><label class="chk" title="Rows with every step done go to the bottom"><input type="checkbox" id="fDoneLast" checked> Completed last</label></div>
-      <div class="f"><span>&nbsp;</span><button class="btn small hidden" id="sumBtn">Summary ▸</button></div>
-      <div class="f"><span>&nbsp;</span><button class="btn small hidden" id="dupBtn">Possible duplicates</button></div>
-      <div class="legend" id="legend"></div>
+      <div id="pills" role="group" aria-label="Show"></div>
+      <input id="fSearch" type="search" placeholder="Search…" aria-label="Search">
       <div id="stepChip" class="hidden"></div>
       <div id="bulkBar" class="hidden"></div>
     </div>
@@ -529,10 +563,10 @@ tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-22f"></script>
+<script src="core.js?v=2026-12-22j"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-22f"></script>
+<script src="app.js?v=2026-12-22j"></script>
 </body>
 </html>

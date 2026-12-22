@@ -162,8 +162,13 @@
   //   na       nothing needed: see isNA
   // Asking (the "requested" email) only matters until something later is ticked: if the documents came in
   // without being asked for, a blank or "Not requested" there is neither an issue nor a step to go back to.
+  var askCache = new WeakMap();
   function askIds(section) {
-    var p = emailPlan(section); return p.send.filter(function (id) { return p.multi.indexOf(id) < 0; });
+    var k = askCache.get(section);   // asked for every row on every redraw, so remembered until the section's set-up changes
+    if (k && k.c === section.columns && k.s === section.settings) return k.v;
+    var p = emailPlan(section), v = p.send.filter(function (id) { return p.multi.indexOf(id) < 0; });
+    askCache.set(section, { c: section.columns, s: section.settings, v: v });
+    return v;
   }
   // The four plain groups Home shows, the same in every section.
   //   done (or N/A) / wait = waiting for something to come in / finish = in hand, ours to finish off / start = not started, or due again
@@ -172,8 +177,9 @@
     if (st.state === "na") return "done";
     if (st.state === "expired" || st.state === "none" || (st.state === "done" && rec.meta && rec.meta.due_again)) return "start";
     if (st.state === "done") return "done";
-    return st.state === "wait" && isReceipt(st.step) ? "wait" : "finish";
+    return st.state === "wait" && (isReceipt(st.step) || st.step.soft) ? "wait" : "finish";
   }
+  // A column with "soft" on is a go-ahead we wait for (e.g. the landlord's): left blank, it's passed over once a later step is ticked.
   function isReceipt(c) { return /received$/i.test(String(c.label || "").trim()); }   // something that comes in: documents, licence
   function stageOf(section, rec) {
     var cols = columnsOf(section).filter(function (c) { return c.kind === "step" && !c.chaser; });
@@ -188,7 +194,7 @@
     if (notIn) return { state: "wait", step: notIn };
     var next = cols.filter(function (c, i) {
       if (isDone(val(c))) return false;
-      return !(ask.indexOf(c.id) >= 0 && cols.slice(i + 1).some(function (l) { return val(l) === true; }));
+      return !((c.soft || ask.indexOf(c.id) >= 0) && cols.slice(i + 1).some(function (l) { return val(l) === true; }));
     })[0];
     if (!next) return { state: isExpired(section, rec) ? "expired" : "done" };
     var anyDone = cols.some(function (c) { return isDone(val(c)); });
@@ -507,6 +513,30 @@
   // landlord email or company of existing properties.
   var TEN90_META_FIELDS = ["id", "reference", "landlord", "landlord_email", "responsibility", "service", "note",
                            "keys", "landlord_tel", "tenant", "tenant_tel", "tenant_email"];
+  function laterDate(a, b) { var re = /^\d{4}-\d{2}-\d{2}$/; return re.test(a || "") && re.test(b || "") && a > b; }
+  // 10ninety already has an expiry well ahead (over 60 days) -> the work there is finished, so the row can be ticked Done.
+  // Marks each import item: finish = the tick to add. Nothing is saved until the person clicks Import.
+  function markFinished(section, items, today) {
+    today = today || todayISO();
+    var ec = expiryCols(section)[0], conf = section.confirmed_col, n = 0;
+    if (!ec || !conf || stepIds(section).indexOf(conf) < 0) return 0;
+    items.forEach(function (i) {
+      var inc = i.row ? i.row.expiry : (i.fields || {})[ec.id], t = i.target;
+      if (["matched", "new", "update", "differs", "same"].indexOf(i.status) < 0) return;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(inc || "")) return;
+      var cur = t ? (t.fields || {})[ec.id] || "" : "";
+      if (laterDate(cur, inc)) { i.reason = "10ninety has an earlier expiry (" + showDate(inc) + "); yours (" + showDate(cur) + ") is kept. " + (i.reason || ""); return; }
+      if ((new Date(inc + "T00:00:00") - new Date(today + "T00:00:00")) / 86400000 <= 60) return;
+      if (t && isNA(section, t)) return;
+      i.wellInDate = true;
+      if (t && stepValue(t, conf) === true && inc === cur) return;
+      i.finish = { v: true, d: today }; n++;
+      if (i.diffs && i.diffs[ec.id]) { i.changes = i.changes || {}; i.changes[ec.id] = inc; delete i.diffs[ec.id]; }
+      if (t && (i.status === "same" || i.status === "differs")) i.status = "update";
+      i.reason = "On 10ninety until " + showDate(inc) + ": will be ticked Done. " + (i.reason || "");
+    });
+    return n;
+  }
   function insApply(item, existing, batchId, nowIso) {
     var row = item.row;
     var meta = JSON.parse(JSON.stringify((existing && existing.meta) || {}));
@@ -525,7 +555,8 @@
     t.expiry_changed_on_latest_import = false;
     var fields = {}, note = "";
     var incoming = row.expiry || "", current = existing ? (existing.fields.expiry || "") : "";
-    if (incoming && incoming !== current) {
+    if (laterDate(current, incoming)) note = "10ninety has an earlier expiry (" + showDate(incoming) + "); the tracker's " + showDate(current) + " was kept.";
+    else if (incoming && incoming !== current) {
       if (current) {
         t.expiry_history = Array.isArray(t.expiry_history) ? t.expiry_history : [];
         t.expiry_history.push({ previous: current, "new": incoming, imported_on: nowIso.slice(0, 10), batch_id: batchId });
@@ -1117,7 +1148,7 @@
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,
     stepMatches: stepMatches, convertOldRtr: convertOldRtr, findDuplicates: findDuplicates, similarTo: similarTo, compareRows: compareRows, aiGate: aiGate, addrInfo: addrInfo, simplifyAddress: simplifyAddress, convertOldIns: convertOldIns,
-    emailPlan: emailPlan, addMonths: addMonths, isFinished: isFinished, stageOf: stageOf, askIds: askIds, isNA: isNA, progressGroup: progressGroup, isReceipt: isReceipt, chaseState: chaseState, followLog: followLog, followCount: followCount, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
+    emailPlan: emailPlan, addMonths: addMonths, isFinished: isFinished, stageOf: stageOf, askIds: askIds, expiryCols: expiryCols, markFinished: markFinished, isNA: isNA, progressGroup: progressGroup, isReceipt: isReceipt, chaseState: chaseState, followLog: followLog, followCount: followCount, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Core;
   else root.Core = Core;

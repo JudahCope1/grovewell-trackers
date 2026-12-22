@@ -37,6 +37,12 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.className = "hidden"; }, isErr ? 7000 : 3000);
   }
+  function toastUndo(msg, fn) {
+    toast(msg); clearTimeout(toastTimer);
+    var t = $("toast"), b = document.createElement("button"); b.type = "button"; b.className = "toastbtn"; b.textContent = "Undo";
+    b.onclick = function () { t.className = "hidden"; fn(); };
+    t.appendChild(b); toastTimer = setTimeout(function () { t.className = "hidden"; }, 8000);
+  }
   function friendlyError(err) {
     var m = (err && (err.message || err.error_description || err.msg)) || String(err);
     if (/row-level security|permission denied/i.test(m)) return "You don't have permission to do that. Ask an admin.";
@@ -368,14 +374,13 @@
     return cur.import_preset === "rtr_10ninety" ? "tenants" : cur.import_preset === "ins_10ninety" ? "properties" : "rows";
   }
 
-  async function openSection(id) {
+  // quiet: get a section ready (for its import review) without leaving the page you're on.
+  async function openSection(id, quiet) {
     cur = sections.filter(function (s) { return s.id === id; })[0];
     if (!cur) return;
-    showView("section");
-    setUrl(sectHref(id));
+    if (!quiet) { showView("section"); setUrl(sectHref(id)); }
     selected = {}; F.special = null; F.only = null; F.onlyLabel = ""; dupesFor = null; picked = {};
-    try { localStorage.setItem("gw:" + me.email + ":lastSection", id); } catch (e) { /* ignore */ }
-    renderSidebar();
+    if (!quiet) { try { localStorage.setItem("gw:" + me.email + ":lastSection", id); } catch (e) { /* ignore */ } renderSidebar(); }
     loadPrefs();
     F.batch = ""; F.search = ""; F.step = null; $("fSearch").value = "";
     // Every visit starts fresh: top of the list, default filters, landlord groups folded up.
@@ -386,11 +391,11 @@
     $("sectTitle").textContent = cur.name;
     $("barLogo").innerHTML = tileHTML(cur, true);
     var fav = cur.icon ? "assets/" + cur.icon.replace(".png", "-128.png") : null;
-    setFavicon(fav);
+    if (!quiet) setFavicon(fav);
     $("sectSub").textContent = "Loading…";
     $("grid").innerHTML = "";
     await loadSectionData();
-    subscribe();
+    if (!quiet) subscribe();
   }
 
   async function fetchAll(table, filterCol, value, order) {
@@ -442,6 +447,7 @@
   }
 
   async function loadSectionData() {
+    rank = null;
     try {
       var res = await Promise.all([
         fetchAll("records", "section_id", cur.id, { col: "created_at" }),
@@ -475,7 +481,7 @@
           if (id && byId[id]) { records = records.filter(function (r) { return r.id !== id; }); delete byId[id]; }
         } else if (p["new"]) {
           var n = p["new"];
-          if (byId[n.id]) Object.assign(byId[n.id], n); else { records.push(n); byId[n.id] = n; }
+          if (byId[n.id]) { if (matchesFilters(byId[n.id])) keep(byId[n.id]); Object.assign(byId[n.id], n); } else { records.push(n); byId[n.id] = n; }
         }
         dupesFor = null;
         renderSoon();
@@ -805,7 +811,7 @@
     }
     if (c.kind === "step") {
       var s = r.steps && r.steps[c.id];
-      return s ? (s.v === true ? "2" + (s.d || "") : "1") : "0";
+      return s ? (s.v === true ? "2" + lastContact(r, c) : "1") : "0";
     }
     var v = (r.fields && r.fields[c.id]) || "";
     return c.kind === "date" ? v : sortText(v);
@@ -813,7 +819,18 @@
   // Alphabetical order ignores titles: "Mr John Smith", "Mrs & Mr Ann Lee" sort under J and A.
   var TITLE_RE = /^(?:(?:mr|mrs|ms|miss|mx|dr|prof|rev|sir|lady|master|messrs)\.?(?:\s*(?:&|and|\/)\s*)?\s+)+/i;
   function sortText(v) { return String(v || "").trim().replace(TITLE_RE, "").trim() || String(v || "").trim(); }
+  // Rows stay where they are while you work. The order is worked out when you open the section, change a filter, a sort or
+  // "New at top" / "Done at bottom", or press "Tidy list" - never just because something was ticked or edited, here or by a colleague.
+  var rank = null, rankSig = "";
+  function orderSig() { return filterSig() + JSON.stringify([prefs.sort, prefs.newTop, prefs.doneLast, prefs.groupCol]); }
   function sortRecords(list) {
+    var s = orderSig();
+    if (!rank || s !== rankSig) { rank = {}; rankSig = s; freshOrder(records).forEach(function (r, i) { rank[r.id] = i; }); }
+    var at = function (r) { return r.id in rank ? rank[r.id] : -1; };   // a row just added shows at the top
+    return list.slice().sort(function (x, y) { return at(x) - at(y); });
+  }
+  function tidyList() { rank = null; stickyIds = {}; render(); }
+  function freshOrder(list) {
     var c = prefs.sort && (prefs.sort.col === "__stage" ? { id: "__stage", kind: "stage" } : colById(prefs.sort.col));
     if (!c) c = cols().filter(function (x) { return x.kind === "key"; })[0] || cols()[0];
     var dir = prefs.sort && prefs.sort.desc ? -1 : 1, dl = doneLast();
@@ -905,16 +922,25 @@
   function yy(iso) { var m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1].slice(2) : ""; }
   // A step is just a tick and its date; the heading says what it is. Blank is a dash that turns into a tick box when you point at it.
   function followNote(r, c) {
-    var f = isAsk(c) && cols().filter(function (x) { return x.kind === "step" && x.multi && x.chaser; })[0];
+    var f = isAsk(c) && chaseCol();
     if (!f) return "";
     var n = C.followCount(r, f.id), s = (r.steps && r.steps[f.id]) || null;
     if (!n && !C.stepOn(r, c.id)) return "";
-    return '<button class="chased' + (n ? "" : " empty") + '" data-act="multi" data-mc="' + esc(f.id) + '" title="' + (n ? "Followed up " + n + " time" + (n > 1 ? "s" : "") + (s && s.d ? ", last on " + C.showDate(s.d) : "") + ". Click to see them or add one" : "Add a follow-up") + '">' + (n ? "chased " + (s && s.d ? yy(s.d) : "×" + n) + (n > 1 && s && s.d ? " <i>×" + n + "</i>" : "") : "+ chase") + "</button>";
+    return '<button class="chased' + (n ? "" : " empty") + '" data-act="multi" data-mc="' + esc(f.id) + '" title="' + (n ? "Followed up " + n + " time" + (n > 1 ? "s" : "") + (s && s.d ? ", last on " + C.showDate(s.d) : "") + ". Click to see them or add one" : "Add a follow-up") + '">' + (n ? "chased " + (!C.stepOn(r, c.id) && s && s.d ? yy(s.d) + (n > 1 ? " <i>×" + n + "</i>" : "") : n > 1 ? "×" + n : "once") : "+ chase") + "</button>";
   }
   function multiCell(r, c) {
     var n = C.followCount(r, c.id), s = (r.steps && r.steps[c.id]) || null;
     return '<td data-col="' + esc(c.id) + '" class="stepc"><div class="tk' + (n ? " on" : "") + '"><button class="tkb" data-act="multi" title="' + (n ? n + " follow-up" + (n > 1 ? "s" : "") : "No follow-ups yet") + '. Click to see them or add one">' + (n ? "✓" : "–") + "</button>" +
       (n ? '<span class="tkd">' + (s && s.d ? yy(s.d) : "") + (n > 1 ? " ×" + n : "") + "</span>" : "") + "</div></td>";
+  }
+  // The date on a "Requested" chip is the last time they were contacted: the first request, a chase or a logged email, whichever is latest.
+  function chaseCol() { return cols().filter(function (x) { return x.kind === "step" && x.multi && x.chaser; })[0]; }
+  function lastContact(r, c) {
+    var s = (r.steps || {})[c.id], own = (s && s.d) || "";
+    if (!s || s.v !== true || !isAsk(c)) return own;
+    var f = chaseCol(), round = (r.meta && r.meta.renewal) || 1;
+    return (f ? C.followLog(r, f.id) : []).concat(((r.meta && r.meta.emails) || []).filter(function (e) { return (e.round || 1) === round; }))
+      .map(function (e) { return e.d; }).filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d || ""); }).concat(own ? [own] : []).sort().pop() || "";
   }
   function stepCell(r, c) {
     if (c.multi) return multiCell(r, c);
@@ -924,13 +950,14 @@
     var plain = v === "no" && plainNo(c), idle = !v && (C.isIgnored(r, rules) || C.isNA(cur, r));   // ignored rows need nothing doing: blanks read N/A (nothing saved is changed)
     var cls = v === true ? " on" : v === "no" && !plain ? " no" : v || idle ? " na" : "";
     var mark = v === true ? "✓" : v === "na" || idle ? "N/A" : v === "no" ? "No" : "Not yet";
-    var date = s && s.d ? C.showDate(s.d) : "";
+    var last = v === true ? lastContact(r, c) : "", later = !!last && last !== (s.d || "") && !!chaseCol();   // later: the chip shows a chase, not the first request
+    var date = last ? C.showDate(last) : "";
     var title = idle ? "Not needed - this row is " + (C.isIgnored(r, rules) ? "ignored" : "N/A") :
-      v === true ? "Done" + (date ? " on " + date : "") + ". Click for " + (allowNo ? "No" : cur.allow_na ? "N/A" : "untick") :
+      v === true ? (later ? (s.d ? "First on " + C.showDate(s.d) + ", l" : "L") + "ast contacted on " + date : "Done" + (date ? " on " + date : "")) + ". Click for " + (allowNo ? "No" : cur.allow_na ? "N/A" : "untick") :
       v === "no" ? (plain ? "Not yet - this isn't counted as an issue" : "Marked No - an issue to sort out") + ". Click for " + (cur.allow_na ? "N/A" : "blank") :
       v === "na" ? "Not applicable. Click to clear" : "Click to tick (today's date is filled in)";
     return '<td data-col="' + esc(c.id) + '" class="stepc"><div class="tk' + cls + '"><button class="tkb" data-act="step" title="' + esc(name + ": " + title) + '" aria-label="' + esc(name + ": " + (v === true ? "done" : v ? mark : "not done")) + '">' + mark + "</button>" +
-      (v === true ? '<button class="tkd' + (date ? "" : " empty") + '" data-act="sdate" title="' + (date ? "Change the date" : "Add the date") + '">' + (date ? yy(s.d) : "no date") + "</button>" : "") + "</div>" + followNote(r, c) + "</td>";
+      (v === true ? '<button class="tkd' + (date ? "" : " empty") + '" data-act="' + (later ? "multi" : "sdate") + '"' + (later && chaseCol() ? ' data-mc="' + esc(chaseCol().id) + '"' : "") + ' title="' + (later ? "Last contacted " + date + ". Click to see every date" : date ? "Change the date" : "Add the date") + '">' + (date ? yy(last) : "no date") + "</button>" : "") + "</div>" + followNote(r, c) + "</td>";
   }
   var STEP_ICONS = {
     start: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
@@ -1056,7 +1083,7 @@
     var bg = "#fff";   // the Stage column says where each row is; rows stay white
     var firstText = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "steps" && c.kind !== "contact" && c.kind !== "stage"; })[0];
     var cc = commentCounts[r.id] || 0;
-    return '<tr data-id="' + esc(r.id) + '"' + (picked[r.id] ? ' class="picked"' : r.__kept ? ' class="kept" title="Kept on screen after your change - it no longer matches the filter and will go when you change the filter"' : "") + ' style="background:' + bg + '">' +
+    return '<tr data-id="' + esc(r.id) + '"' + (picked[r.id] ? ' class="picked"' : "") + ' style="background:' + bg + '">' +
       '<td class="menu"><input type="checkbox" class="selbox" data-act="sel"' + (selected[r.id] ? " checked" : "") + ' aria-label="Select row">' +
       '<button class="rowmenu" data-act="menu" title="More options">⋯</button>' +
       (cc ? '<button class="cmt" data-act="cmt" title="' + cc + ' comment' + (cc > 1 ? "s" : "") + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16v12H8l-4 4z"/></svg>' + cc + "</button>" : "") + "</td>" +
@@ -1131,9 +1158,11 @@
     var total = records.length, ignoredN = records.filter(function (r) { return C.isIgnored(r, rules); }).length;
     $("sectSub").textContent = (total - ignoredN) + " active" + (ignoredN ? " · " + ignoredN + " ignored" : "");   // the same line in every section
     var nk = list.filter(function (r) { return r.__kept; }).length;
+    var stale = nk || (!aiNote && freshOrder(list).some(function (r, i) { return r !== list[i]; }));
     $("shown").innerHTML = esc("Showing " + list.length + " of " + total + " " + noun()) +
-      (nk ? ' <span class="keptnote">· ' + nk + " kept on screen after your changes</span>" : "") +
+      (stale ? ' <span class="keptnote">· Rows stay put while you work</span> <button type="button" class="linkbtn" id="tidyBtn" title="Put every row where it now belongs">Tidy list</button>' : "") +
       (aiNote ? ' <span class="ainote">· ✨ ' + esc(aiNote) + "</span>" : '<span id="matchIn">' + esc(matchSummary(list)) + "</span>");
+    if ($("tidyBtn")) $("tidyBtn").onclick = tidyList;
     renderPills(); renderSummary();
     var sortCol = prefs.sort && prefs.sort.col;
     var firstShownText = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "steps" && c.kind !== "contact" && c.kind !== "stage"; })[0];
@@ -1377,7 +1406,15 @@
   async function saveStep(rec, col, state, noUndo) {
     keep(rec);
     var before = rec.steps;
-    if (!noUndo) { var oldS = before[col.id] || null; pushUndo(col.label, function () { var x = byId[rec.id]; if (x) return saveStep(x, col, oldS, true); }); }
+    var filled = {}, oldS = before[col.id] || null, wasOn = !!oldS && oldS.v === true, isOn = !!state && state.v === true, entry = null;
+    if (!noUndo) {
+      pushUndo(col.label, async function () {
+        var x = byId[rec.id]; if (!x) return;
+        await saveStep(x, col, oldS, true);
+        for (var k in filled) if (x.fields[k] === filled[k]) await saveField(x, colById(k), "", true);   // what the tick filled in goes too
+      });
+      entry = undoStack[undoStack.length - 1];
+    }
     var steps = Object.assign({}, rec.steps);
     if (state) steps[col.id] = state; else delete steps[col.id];
     rec.steps = steps;
@@ -1387,6 +1424,25 @@
     if (r.error) { rec.steps = before; render(); fail(r.error); return; }
     if (r.data && r.data.id) Object.assign(rec, r.data);
     savedNow();
+    if (noUndo || !cur || !byId[rec.id]) return;
+    if (wasOn && !isOn && !col.multi) {
+      toastUndo(state ? "Tick changed to " + (state.v === "na" ? "N/A" : "No") + "." : "Tick removed.", function () {
+        var i = undoStack.indexOf(entry); if (i < 0) return;   // already undone
+        undoStack.splice(i, 1); renderUndo(); entry.fn();
+      });
+    }
+    if (isOn && !wasOn && col.id === cur.confirmed_col) afterConfirm(rec, col, filled);
+  }
+  // Ticking the last step: Right to Rent fills in who checked it and when (blanks only); if the expiry date has passed, ask for the new one.
+  async function afterConfirm(rec, col, filled) {
+    var ec = C.expiryCols(cur)[0], old = ec && rec.fields[ec.id];
+    if (ec && /^\d{4}-\d{2}-\d{2}$/.test(old || "") && old < C.todayISO() && !popEl) {
+      var td = document.querySelector('#grid tr[data-id="' + rec.id + '"] [data-ic="' + col.id + '"], #grid tr[data-id="' + rec.id + '"] td[data-col="' + col.id + '"] .tk');
+      if (td) datePop(td, rec, ec, false, false, "Expired " + C.showDate(old) + ". New expiry date?");
+    }
+    if (cur.import_preset !== "rtr_10ninety") return;
+    var put = { date_checked: C.todayISO(), checked_by: me.name || "" };
+    for (var k in put) if (put[k] && colById(k) && !rec.fields[k]) { filled[k] = put[k]; await saveField(rec, colById(k), put[k], true); }
   }
   async function updateRecord(rec, patch, noUndo) {
     keep(rec);
@@ -1500,17 +1556,22 @@
   function multiPop(anchor, rec, col) {
     var log = C.followLog(rec, col.id);
     var who = function (e) { return e.by ? (staffNames[e.by] || e.by.split("@")[0]) : (e.src || ""); };
+    var ask = cols().filter(function (x) { return x.kind === "step" && !x.multi && isAsk(x); })[0], as = ask && (rec.steps || {})[ask.id], round = (rec.meta && rec.meta.renewal) || 1;
+    var mail = ((rec.meta && rec.meta.emails) || []).filter(function (e) { return (e.round || 1) === round && e.d && !e.step; }).map(function (e) { return e.d; }).sort().pop();
     var p = openPop(anchor, '<div class="fhist"><div class="fh-t">' + esc(col.label) + " · " + esc(recLabel(cur, rec).split(" · ")[0]) + "</div>" +
       (log.length ? '<div class="fh-list">' + log.map(function (e, i) { return { e: e, n: i + 1 }; }).reverse().map(function (x, i) {   // newest first
         var ago = x.e.d ? daysSince(x.e.d + "T00:00:00") : null, k = i ? "" : ' class="last"';
         return "<span" + k + ">" + x.n + "</span><span" + k + ">" + (x.e.d ? esc(C.showDate(x.e.d)) : "No date") + "</span><span>" + (ago == null ? "" : ago <= 0 ? "today" : ago === 1 ? "yesterday" : ago + " days ago") + "</span><span>" + esc(who(x.e)) + "</span>";
       }).join("") + "</div>" : '<p class="hint" style="margin:4px 0 8px">No follow-ups yet.</p>') +
+      (mail ? '<div class="fh-first">Last reminder email: <b>' + esc(C.showDate(mail)) + "</b></div>" : "") +
+      (as && as.v === true ? '<div class="fh-first">First ' + esc(shortLabel(ask).toLowerCase()) + ": <b>" + (as.d ? esc(C.showDate(as.d)) : "no date") + '</b> <button type="button" class="linkbtn" data-fh="first">' + (as.d ? "Change" : "Add date") + "</button></div>" : "") +
       '<div class="fh-b"><button class="btn small primary" data-fh="add">+ Today</button>' + (log.length ? '<button class="btn small" data-fh="rm">Remove last</button>' : "") +
       '<button class="btn small" data-fh="close" style="margin-left:auto">Close</button></div></div>');
     p.addEventListener("click", function (e) {
       var b = e.target.closest("[data-fh]"); if (!b) return;
       var a = b.getAttribute("data-fh");
       closePop();
+      if (a === "first") { var td = document.querySelector('#grid tr[data-id="' + rec.id + '"] td[data-col="' + ask.id + '"] .tkd'); if (td) datePop(td, rec, ask, true, true); return; }
       if (a === "add") saveStep(rec, col, followState(log.concat([{ d: C.todayISO(), by: me.email }])));
       else if (a === "rm") saveStep(rec, col, followState(log.slice(0, -1)));
     });
@@ -1630,19 +1691,21 @@
     }
     return h + "</div></div>";
   }
-  function datePop(anchor, rec, col, isStep, icon) {
+  function datePop(anchor, rec, col, isStep, icon, ask) {
     var cur0 = isStep ? ((rec.steps[col.id] || {}).d || "") : (rec.fields[col.id] || "");
     var base = /^\d{4}-\d{2}-\d{2}$/.test(cur0) ? new Date(cur0 + "T00:00:00") : new Date(), cy = base.getFullYear(), cm = base.getMonth();
-    var p = openPop(anchor, (icon ? '<div class="poph">' + esc(shortLabel(col)) + "</div>" : "") +
+    if (ask) cur0 = "";
+    var p = openPop(anchor, (icon || ask ? '<div class="poph">' + esc(ask || shortLabel(col)) + "</div>" : "") +
       '<input type="text" id="popDate" data-date placeholder="--/--/----" value="' + esc(C.showDate(cur0)) + '" style="width:100%">' +
       '<div id="popCal">' + calHTML(cy, cm, cur0) + "</div>" +
-      '<div class="row"><button class="btn small" id="pToday">Today</button><button class="btn small" id="pClear">' + (icon ? "Untick" : "Clear") + "</button>" +
+      (ask ? '<div class="row"><button class="btn small primary" id="pSaveNew">Save</button><button class="btn small" id="pSkip">Skip</button></div>' : "") + '<div class="row' + (ask ? " hidden" : "") + '"><button class="btn small" id="pToday">Today</button><button class="btn small" id="pClear">' + (icon ? "Untick" : "Clear") + "</button>" +
       (cur.allow_na || !isStep ? '<button class="btn small" id="pNA">N/A</button>' : "") +
       (isStep && cur.settings && cur.settings.allow_no ? '<button class="btn small" id="pNo">' + (plainNo(col) ? "No" : "No / issue") + "</button>" : "") + "</div>" +
       '<div class="hint" style="margin-top:6px">' + (isStep ? "Picking a date ticks the step too. " : "") + "Press Enter after typing.</div>");
     var t = p.querySelector("#popDate");
     dateMask(t); t.__masked = true;
-    if (!icon) overCell(p, anchor, t);
+    if (!icon && !ask) overCell(p, anchor, t);
+    if (ask) { p.querySelector("#pSkip").onclick = closePop; p.querySelector("#pSaveNew").onclick = function () { save(); }; }
     t.focus({ preventScroll: true }); t.select();
     p.querySelector("#popCal").addEventListener("click", function (e) {
       var nav = e.target.closest("[data-cal]");
@@ -1662,7 +1725,7 @@
     }
     function save() {
       var txt = t.value.trim();
-      if (!txt) return commit("");
+      if (!txt) { if (ask) return closePop(); return commit(""); }   // nothing typed when asked: the old date stays
       if (/^n\/?a$/i.test(txt) && (cur.allow_na || !isStep)) return commit("", true);
       var iso = C.parseDate(txt);
       if (!iso) { t.style.borderColor = "#c23a3a"; p.querySelector(".hint").textContent = "That isn't a date. Use DD/MM/YYYY, e.g. 14/12/2026."; return; }
@@ -2143,7 +2206,8 @@
   }
 
   // ================================================================= import
-  $("importBtn").addEventListener("click", function () {
+  $("importBtn").addEventListener("click", function (ev) {
+    if (ev.isTrusted) window.__syncKind = null;   // opened by hand: not part of a sync
     var preset = cur.import_preset;
     var what = preset === "rtr_10ninety" ? "the 10ninety tenant export (or any Excel/CSV with Tenant and Property columns)" :
       preset === "ins_10ninety" ? "the 10ninety Property Insurance Alerts export" :
@@ -2158,6 +2222,7 @@
       '<details class="guidebox"><summary>How to get this file from 10ninety</summary>' + guideHTML(cur) + '</details></div><div id="impOut"></div>';
     var m = modal("Import into " + cur.name, first ? bringHTML + newHTML : newHTML + bringHTML,
       '<button class="btn" id="impClose">Close</button><button class="btn primary hidden" id="impGo">Import</button>');
+    secModal(m, cur);
     m.q("#impClose").onclick = function () { m.remove(); };
     m.q("#impFile").addEventListener("change", function () {
       var f = this.files[0]; if (!f) return;
@@ -2469,11 +2534,11 @@
     refreshImportStatus();
     if (stats.finished) msg += ", " + stats.finished + " ticked Done";
     if (stats.due_again) msg += ", " + stats.due_again + " labelled DUE AGAIN";
-    toast("Import done: " + msg + (stats["new"] ? ". Showing just the new ones; press Show all to see everyone." : "."));
+    toast("Import done: " + msg + (stats["new"] && view === "section" ? ". Showing just the new ones; press Show all to see everyone." : "."));
     sb.rpc("run_auto_tidy").then(function () { /* routine tidying after every import */ }, function () { /* the nightly run will catch it */ });
     if (window.__syncKind && /^10ninety|Insurance|HMO|Tenants|Suppliers/.test(fileName)) {
       markSyncDone(window.__syncKind, msg); window.__syncKind = null;
-      setTimeout(function () { setUrl("#sync10"); route("#sync10"); }, 1500);
+if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView"), y = pg.scrollTop, y2 = $("pageView").scrollTop, kept = {}; pg.querySelectorAll("[data-drop]").forEach(function (x) { kept[x.getAttribute("data-rid")] = x.value; }); showSync10().then(function () { pg.querySelectorAll("[data-drop]").forEach(function (x) { var v = kept[x.getAttribute("data-rid")]; if (v != null) x.value = v; }); pg.scrollTop = y; $("pageView").scrollTop = y2; }); }
     }
   }
 
@@ -3767,13 +3832,13 @@
         dropped.push({ r: r, live: live });
       });
     }
-    var dropHTML = rtrSec && dropped.length ? '<h2>Right to Rent: no longer on 10ninety\'s list</h2><p class="note" style="margin-top:-6px">These tenants were on the "without Right to Rent" list and aren\'t any more. If they still have an active tenancy, their Right to Rent has been added on 10ninety. Untick any you\'re not sure about.</p>' +
-      '<div class="panel"><table class="plain"><thead><tr><th style="width:34px"></th><th>Tenant</th><th>Property</th><th>What it looks like</th></tr></thead><tbody>' +
+    var dropHTML = rtrSec && dropped.length ? '<h2>Right to Rent: no longer on 10ninety\'s list</h2><p class="note" style="margin-top:-6px">These tenants were on the "without Right to Rent" list and aren\'t any more. Usually that means it was added on 10ninety, or they moved out. Click a name to open their row, and say what to do with each.</p>' +
+      '<div class="panel"><table class="plain"><thead><tr><th>Tenant</th><th>Property</th><th>What it looks like</th><th>What to do</th></tr></thead><tbody>' +
       dropped.map(function (x, i) {
-        return '<tr><td><input type="checkbox" data-drop="' + i + '"' + (x.live ? " checked" : "") + "></td><td><b>" + esc(x.r.fields.name || "") + "</b></td><td>" + esc(x.r.fields.property || "") + "</td><td>" +
-          (x.live ? '<span class="pill update">Right to Rent added</span> <span class="hint">tick “' + esc((colByIdIn(rtrSec, rtrSec.confirmed_col) || {}).label || "Confirmed") + "”</span>" :
-            '<span class="pill review">No active tenancy found</span> <span class="hint">moved out? Tick to move them to Ignored</span>') + "</td></tr>";
-      }).join("") + '</tbody></table></div><div style="margin-top:10px;display:flex;gap:10px;align-items:center"><button class="btn primary" id="dropGo">Apply ticked</button><span class="hint" id="dropMsg"></span></div>' : "";
+        return '<tr><td><a class="plainlink" href="' + sectHref(rtrSec.id, "r=" + encodeURIComponent(x.r.id)) + '" target="_blank" title="Open their row in a new tab"><b>' + esc(x.r.fields.name || "") + "</b></a></td><td>" + esc(x.r.fields.property || "") + "</td><td>" +
+          (x.live ? '<span class="pill update">Right to Rent added</span>' : '<span class="pill review">Not found among current tenants</span> <span class="hint">moved out, or the name is written differently on 10ninety</span>') +
+          '</td><td><select data-drop="' + i + '" data-rid="' + esc(x.r.id) + '" aria-label="What to do with ' + esc(x.r.fields.name || "") + '"><option value="">Leave as it is</option>' + (rtrSec.confirmed_col ? '<option value="ok"' + (x.live ? " selected" : "") + '>Has Right to Rent: tick Confirmed</option>' : "") + '<option value="out">Moved out: move to Ignored</option></select></td></tr>';
+      }).join("") + '</tbody></table></div><div style="margin-top:10px;display:flex;gap:10px;align-items:center"><button class="btn primary" id="dropGo">Apply</button><span class="hint" id="dropMsg"></span></div>' : "";
     var noLater = data.files.filter(function (f) { return f.later === false && syncSection(f.kind); }).map(function (f) { return syncSection(f.kind).name; });
     if (noLater.length) dropHTML = '<p class="syncwait">10ninety didn\'t send later expiry dates for ' + esc(listNames(noLater)) + ', so finished rows there can\'t be ticked Done this time.</p>' + dropHTML;
     page.innerHTML = '<div class="page"><h1>Sync from 10ninety</h1><p class="sub">Read from 10ninety at ' + esc(when) + ". Each section opens the usual import preview: you see every change before anything is saved, and your own ticks, dates and notes are never overwritten.</p>" +
@@ -3782,8 +3847,12 @@
     page.querySelectorAll("[data-sync]").forEach(function (b) {
       b.onclick = async function () {
         var kind = b.getAttribute("data-sync"), f = data.files.filter(function (x) { return x.kind === kind; })[0], sec = syncSection(kind);
+        // The review opens over this page and leaves you here afterwards.
+        b.disabled = true; b.textContent = "Opening…";
+        await openSection(sec.id, true);
+        b.disabled = false; b.textContent = "Review and import";
+        if (view !== "sync10") return;   // went somewhere else while it was loading
         window.__syncKind = kind;
-        await openSection(sec.id);
         $("importBtn").click();
         var inp = document.querySelector("#impFile");
         var dt = new DataTransfer(); dt.items.add(new File([f.html], f.name, { type: "application/vnd.ms-excel" })); inp.files = dt.files;
@@ -3796,10 +3865,10 @@
       var today = C.todayISO(), nowIso = new Date().toISOString(), n1 = 0, n2 = 0;
       var tasks = [];
       page.querySelectorAll("[data-drop]").forEach(function (cb) {
-        if (!cb.checked) return;
-        var x = dropped[+cb.getAttribute("data-drop")], r = x.r;
-        var meta = Object.assign({}, r.meta, { sync10: { on: nowIso, by: me.email, outcome: x.live ? "Right to Rent added on 10ninety" : "No active tenancy on 10ninety" } });
-        if (x.live && rtrSec.confirmed_col) {
+        if (!cb.value) return;
+        var ok = cb.value === "ok", x = dropped[+cb.getAttribute("data-drop")], r = x.r;
+        var meta = Object.assign({}, r.meta, { sync10: { on: nowIso, by: me.email, outcome: ok ? (x.live ? "Right to Rent added on 10ninety" : "Has Right to Rent (your choice)") : "Moved out (your choice)" } });
+        if (ok) {
           var steps = Object.assign({}, r.steps); steps[rtrSec.confirmed_col] = { v: true, d: today };
           tasks.push(function () { return sb.from("records").update({ steps: steps, meta: meta }).eq("id", r.id).then(function (q) { if (q.error) throw q.error; n1++; }); });
         } else {

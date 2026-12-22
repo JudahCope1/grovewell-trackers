@@ -523,11 +523,11 @@
       if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
       measureCtx.font = (c.kind === "key" ? "600 " : "") + "14px \"Segoe UI\", system-ui, sans-serif";
       var max = measureCtx.measureText(shortLabel(c)).width + 8;
-      if (c.kind === "stage") { measureCtx.font = "12px \"Segoe UI\", system-ui, sans-serif"; (records || []).forEach(function (r) { var si = stageInfo(r); if (si) max = Math.max(max, measureCtx.measureText(si.text).width + 18 + (si.tag ? 62 * (si.tag.match(/stag2/g) || []).length : 0)); }); return Math.ceil(max) + 18; }
+      if (c.kind === "stage") { measureCtx.font = "12px \"Segoe UI\", system-ui, sans-serif"; (records || []).forEach(function (r) { var si = stageInfo(r); if (si) max = Math.max(max, measureCtx.measureText(si.text).width + 18); }); return Math.ceil(max) + 28; }   // labels like EXPIRED sit underneath
       var ws = []; (records || []).forEach(function (r) { var v = r.fields && r.fields[c.id]; if (v) ws.push(measureCtx.measureText(String(v)).width); });
       ws.sort(function (a, b) { return a - b; });
       if (ws.length) max = Math.max(max, ws[Math.min(ws.length - 1, Math.floor(ws.length * 0.9))]);   // a few very long names don't set the width - they show in full on hover
-      return Math.ceil(max) + 22;   // cell padding
+      return Math.ceil(max) + 30;   // cell padding
     } catch (e) { return baseW(c); }
   }
   // A heading wraps onto two lines, so a column can't go narrower than its longest word.
@@ -535,27 +535,36 @@
     try {
       if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
       measureCtx.font = "600 12.5px \"Segoe UI\", system-ui, sans-serif";
-      return Math.ceil(shortLabel(c).split(/\s+/).reduce(function (m, w) { return Math.max(m, measureCtx.measureText(w).width); }, 0)) + 26;
+      return Math.ceil(shortLabel(c).split(/\s+/).reduce(function (m, w) { return Math.max(m, measureCtx.measureText(w).width); }, 0)) + 34;
     } catch (e) { return 60; }
   }
   function hardW(c) { if (c.kind === "step") return stepW(c); if (c.kind !== "contact" && c.kind !== "stage") return Math.max(hardW0(c), wordW(c)); return hardW0(c); }
-  function hardW0(c) { if (c.kind === "stage") return 96; if (c.kind === "contact") return Math.max(74, 18 + 22 * c.parts.length); return c.multi ? 40 : c.kind === "step" ? 30 : fitTier(c) === 2 ? 90 : c.kind === "date" ? 44 : 36; }
+  function hardW0(c) { if (c.kind === "stage") return 96; if (c.kind === "contact") return Math.max(74, 18 + 22 * c.parts.length); return c.multi ? 40 : c.kind === "step" ? 30 : fitTier(c) === 2 ? 90 : c.kind === "date" ? 86 : 36; }
+  function tableRoom() { var v = $("secView"), s = v && getComputedStyle(v); return v && v.clientWidth ? v.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - 2 - 16 : window.innerWidth - 240; }   // less the border and scroll bar
   function computeFit(shown) {
     fitW = {};
-    var wrap = $("gridwrap"), avail = (wrap && wrap.clientWidth ? wrap.clientWidth : window.innerWidth - 240) - MENU_W - 6 - shown.length;   // 1px border per column
+    // The table is only as wide as what's in it; it squeezes (below) when the screen is too narrow for that.
+    var avail = tableRoom() - MENU_W - 6 - shown.length;   // 1px border per column
     var free = shown.filter(function (c) { return !prefs.widths[c.id]; });
     if (!free.length) return;
-    var cw = {}; free.forEach(function (c) { if (fitTier(c) === 2) cw[c.id] = Math.max(minW(c), Math.min(DEFAULT_W.key + 120, contentW(c))); });
-    // The first column also carries the NEW / DUE AGAIN / EXPIRED labels: leave room so names aren't cut short.
+    var cap = function (c) { return c.kind === "key" ? 340 : c.kind === "longtext" ? 260 : c.kind === "stage" ? 260 : 220; };
+    var cw = {}; free.forEach(function (c) {
+      if (c.kind === "step" || c.kind === "contact") return;
+      cw[c.id] = c.kind === "date" ? Math.max(108, wordW(c)) : Math.max(c.kind === "stage" ? 96 : wordW(c), Math.min(cap(c), contentW(c)));
+    });
+    // Sections without steps carry the NEW / EXPIRED labels in the first column: leave room so names aren't cut short.
     var firstCol = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "contact"; })[0];
     if (firstCol && cw[firstCol.id] && !C.progressIds(cur).length && (records || []).some(function (r) { return r.is_new || (r.meta && r.meta.due_again) || (C.isExpired && C.isExpired(cur, r)); })) cw[firstCol.id] += 86;
     var baseW = function (c) { return cw[c.id] || baseWidth(c); };
     var fixed = shown.reduce(function (s, c) { return s + (prefs.widths[c.id] ? widthOf(c) : 0); }, 0), space = avail - fixed;
     var base = free.reduce(function (s, c) { return s + baseW(c); }, 0);
-    if (space >= base) {   // room to spare: widen text columns (names and addresses most), keep tick columns modest
-      var wt = function (c) { return c.kind === "step" || c.kind === "date" ? 0 : baseW(c) * (fitTier(c) === 2 ? 2 : 1); };
-      var extra = space - base, tw = free.reduce(function (s, c) { return s + wt(c); }, 0) || 1;
-      free.forEach(function (c) { fitW[c.id] = Math.floor(baseW(c) + extra * wt(c) / tw); });
+    if (space >= base) {   // it all fits: notes may use some of the spare room if they're long, everything else stays as it is
+      var extra = space - base;
+      free.forEach(function (c) {
+        var w = baseW(c);
+        if (c.kind === "longtext" && extra > 0) { var more = Math.min(extra, Math.max(0, Math.min(480, contentW(c)) - w)); w += more; extra -= more; }
+        fitW[c.id] = Math.ceil(w);
+      });
       return;
     }
     // Too wide: take width away tier by tier - least important first - first down to each column's
@@ -564,7 +573,7 @@
     var need = base - space;
     // Names, addresses and Stage (tier 2) only come down to a readable width - past that the table scrolls sideways.
     [[0, minW], [1, minW], [0, hardW], [1, hardW]].forEach(function (st) {
-      var tier = st[0], target = st[1];
+      var tier = st[0], target = function (c) { var t = st[1](c); return c.kind === "step" || c.kind === "stage" ? t : Math.max(t, c.kind === "contact" ? 82 : wordW(c)); };   // headings are never clipped
       (function () {
         if (need <= 0) return;
         var cs = free.filter(function (c) { return fitTier(c) === tier; });
@@ -849,19 +858,19 @@
     var s = (r.steps && r.steps[c.id]) || null;
     var v = s ? s.v : false, name = shortLabel(c);
     var allowNo = !!(cur.settings && cur.settings.allow_no);
-    var plain = v === "no" && plainNo(c), idle = !v && C.isIgnored(r, rules);   // ignored rows need nothing doing: blanks read N/A (nothing saved is changed)
+    var plain = v === "no" && plainNo(c), idle = !v && (C.isIgnored(r, rules) || C.isNA(cur, r));   // ignored rows need nothing doing: blanks read N/A (nothing saved is changed)
     var cls = v === true ? " on" : v === "no" && !plain ? " no" : v || idle ? " na" : "";
-    var mark = v === true ? "✓" : v === "na" || idle ? "N/A" : v === "no" ? "No" : "–";
+    var mark = v === true ? "✓" : v === "na" || idle ? "N/A" : v === "no" ? "No" : "Not yet";
     var date = s && s.d ? C.showDate(s.d) : "";
-    var title = idle ? "Not needed while this row is ignored" :
+    var title = idle ? "Not needed - this row is " + (C.isIgnored(r, rules) ? "ignored" : "N/A") :
       v === true ? "Done" + (date ? " on " + date : "") + ". Click for " + (allowNo ? "No" : cur.allow_na ? "N/A" : "untick") :
       v === "no" ? (plain ? "Not yet - this isn't counted as an issue" : "Marked No - an issue to sort out") + ". Click for " + (cur.allow_na ? "N/A" : "blank") :
       v === "na" ? "Not applicable. Click to clear" : "Click to tick (today's date is filled in)";
     return '<td data-col="' + esc(c.id) + '" class="stepc"><div class="tk' + cls + '"><button class="tkb" data-act="step" title="' + esc(name + ": " + title) + '" aria-label="' + esc(name + ": " + (v === true ? "done" : v ? mark : "not done")) + '">' + mark + "</button>" +
-      (v === true || !v && !idle ? '<button class="tkd' + (date ? "" : " empty") + '" data-act="sdate" title="Set the date">' + (date ? yy(s.d) : "date") + "</button>" : "") + "</div>" + followNote(r, c) + "</td>";
+      (v === true ? '<button class="tkd' + (date ? "" : " empty") + '" data-act="sdate" title="' + (date ? "Change the date" : "Add the date") + '">' + (date ? yy(s.d) : "no date") + "</button>" : "") + "</div>" + followNote(r, c) + "</td>";
   }
   // A tick column is never narrower than a tick with its date, or its heading's longest word, even if it was dragged narrower.
-  function stepW(c) { return Math.max(c.multi ? 124 : 104, wordW(c)); }
+  function stepW(c) { return Math.max(c.multi ? 128 : 112, wordW(c)); }
 
   // Same look in every section: blue icon = we have it; red crossed-out icon = missing (or ticked "Need email address").
   var ICON_PHONE = '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>';
@@ -915,11 +924,11 @@
   }
   function stageCell(r) {
     var si = stageInfo(r);
-    return '<td class="stagec" data-col="__stage">' + (si ? '<span class="stg ' + si.cls + '" title="' + esc(si.title) + '">' + esc(si.text) + "</span>" + (si.tag || "") : "") + "</td>";
+    return '<td class="stagec" data-col="__stage">' + (si ? '<span class="stg ' + si.cls + '" title="' + esc(si.title) + '">' + esc(si.text) + "</span>" + (si.tag ? '<div class="stags">' + si.tag + "</div>" : "") : "") + "</td>";
   }
   function textCell(r, c, first) {
     var raw = (r.fields && r.fields[c.id]) || "";
-    var v = c.kind === "date" ? fitDate(raw, widthOf(c), 96, 76, 0) || C.showDate(raw) : raw;
+    var v = c.kind === "date" ? fitDate(raw, widthOf(c), 104, 84, 0) || C.showDate(raw) : raw;
     var cls = "txt" + (c.kind === "key" ? " key" : "") + (c.kind === "longtext" ? " long" : "") + (c.kind === "date" && c.auto_from ? " auto" : "");
     var badge = "";
     if (first && C.progressIds(cur).length) {
@@ -961,7 +970,8 @@
     var bg = "#fff";   // the Stage column says where each row is; rows stay white
     var firstText = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "contact" && c.kind !== "stage"; })[0];
     var cc = commentCounts[r.id] || 0;
-    return '<tr data-id="' + esc(r.id) + '"' + (picked[r.id] ? ' class="picked"' : r.__kept ? ' class="kept" title="Kept on screen after your change - it no longer matches the filter and will go when you change the filter"' : "") + ' style="background:' + bg + '"><td class="menu sticky" style="left:0"><input type="checkbox" class="selbox" data-act="sel"' + (selected[r.id] ? " checked" : "") + ' aria-label="Select row">' +
+    return '<tr data-id="' + esc(r.id) + '"' + (picked[r.id] ? ' class="picked"' : r.__kept ? ' class="kept" title="Kept on screen after your change - it no longer matches the filter and will go when you change the filter"' : "") + ' style="background:' + bg + '">' +
+      '<td class="menu"><input type="checkbox" class="selbox" data-act="sel"' + (selected[r.id] ? " checked" : "") + ' aria-label="Select row">' +
       '<button class="rowmenu" data-act="menu" title="More options">⋯</button>' +
       (cc ? '<button class="cmt" data-act="cmt" title="' + cc + ' comment' + (cc > 1 ? "s" : "") + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16v12H8l-4 4z"/></svg>' + cc + "</button>" : "") + "</td>" +
       shown.map(function (c) { return c.kind === "step" ? stepCell(r, c) : c.kind === "contact" ? contactCell(r, c) : c.kind === "stage" ? stageCell(r) : textCell(r, c, c === firstText); }).join("") + "</tr>";
@@ -1037,10 +1047,10 @@
     renderPills(); renderSummary();
     var sortCol = prefs.sort && prefs.sort.col;
     var firstShownText = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "contact" && c.kind !== "stage"; })[0];
-    var head = "<colgroup><col style=\"width:" + MENU_W + "px\">" + shown.map(function (c) { return '<col data-col="' + esc(c.id) + '" style="width:' + widthOf(c) + 'px">'; }).join("") + "</colgroup>" +
-      '<thead><tr><th class="menu sticky" style="left:0"><input type="checkbox" class="selbox" data-act="selall" title="Select all shown"' + (list.length && list.every(function (r) { return selected[r.id]; }) ? " checked" : "") + '></th>' + shown.map(function (c) {
+    var head = '<colgroup><col style="width:' + MENU_W + 'px">' + shown.map(function (c) { return '<col data-col="' + esc(c.id) + '" style="width:' + widthOf(c) + 'px">'; }).join("") + "</colgroup>" +
+      '<thead><tr>' + '<th class="menu"><input type="checkbox" class="selbox" data-act="selall" title="Select all shown"' + (list.length && list.every(function (r) { return selected[r.id]; }) ? " checked" : "") + "></th>" + shown.map(function (c) {
         var first = c === firstShownText;
-        return '<th data-col="' + esc(c.id) + '" class="' + (sortCol === c.id ? "sorted" + (prefs.sort.desc ? " desc" : "") : "") + (first ? " sticky" : "") + (c.kind === "step" ? " stepcol" : "") + '" style="' + (first ? "left:" + MENU_W + "px" : "") + '">' +
+        return '<th data-col="' + esc(c.id) + '" class="' + (sortCol === c.id ? "sorted" + (prefs.sort.desc ? " desc" : "") : "") + (first ? " sticky" : "") + (c.kind === "step" ? " stepcol" : "") + " k-" + c.kind + '" style="' + (first ? "left:" + MENU_W + "px" : "") + '">' +
           '<span class="lab"' + (c.kind === "contact" ? "" : ' data-act="sort"') + ' title="' + esc(c.label) + (c.kind === "contact" ? "" : " - click to sort (click again to reverse, a third time for the normal order)") + '">' + esc(shortLabel(c)) + '</span><span class="rz" data-act="resize" title="Drag to resize"></span></th>';
       }).join("") + "</tr></thead>";
     var body = "", rest = [];
@@ -1100,6 +1110,10 @@
     $("grid").classList.toggle("only", !!F.only);   // only those rows on screen: no need to outline them
     $("grid").classList.toggle("tight", shown.some(function (c) { return c.kind === "step" && widthOf(c) < 104; }));
     $("grid").style.width = shown.reduce(function (s, c) { return s + widthOf(c); }, MENU_W) + "px";
+    var tw = shown.reduce(function (s, c) { return s + widthOf(c); }, MENU_W) + 2;
+    wrap.style.width = tw + "px";
+    var bar = wrap.offsetWidth - wrap.clientWidth - 2; if (bar > 0) wrap.style.width = tw + bar + "px";   // room for the scroll bar, only when there is one
+    wrap.classList.toggle("more", wrap.scrollWidth > wrap.clientWidth + 1);
     lastList = list;
     renderBulkBar(); renderDupBtn(); renderUndo();
     wrap.scrollTop = top; wrap.scrollLeft = left;
@@ -1222,7 +1236,7 @@
       document.removeEventListener("pointerup", up);
       h.classList.remove("drag");
       prefs.widths[cid] = Math.max(50, Math.round(startW + ev.clientX - startX));
-      savePrefs();
+      savePrefs(); render();
     }
     document.addEventListener("pointermove", move);
     document.addEventListener("pointerup", up);

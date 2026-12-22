@@ -1312,6 +1312,41 @@
     popEl.style.top = top + "px";
     return popEl;
   }
+  // Editing in place: the pop-up is laid over the cell so the words in its box sit exactly where they were in the row.
+  // Near the right edge the box stays put and the rest shifts left; near the bottom the buttons go above it.
+  function overCell(p, anchor, inp) {
+    if (p !== popEl) return;   // the second click that closes it
+    var rng = document.createRange(), box = anchor.getBoundingClientRect(), cs = getComputedStyle(anchor), txt = null, src = anchor;
+    var walk = document.createTreeWalker(anchor, NodeFilter.SHOW_TEXT), n;
+    while ((n = walk.nextNode())) if (n.nodeValue.trim() && !n.parentElement.closest(".badge") && !n.parentElement.closest(".empty")) { txt = n; break; }
+    var x = box.left + parseFloat(cs.paddingLeft), y = box.top + box.height / 2;
+    if (txt) { rng.selectNodeContents(txt); var tr = rng.getBoundingClientRect(); x = tr.left; y = tr.top + tr.height / 2; src = txt.parentElement; }
+    var ss = getComputedStyle(src), long = inp.tagName === "TEXTAREA";
+    p.classList.add("inplace");
+    inp.style.fontSize = ss.fontSize; inp.style.fontWeight = ss.fontWeight; inp.style.lineHeight = long ? "20px" : "";
+    inp.style.marginLeft = "0"; inp.style.width = Math.max(long ? 380 : inp.hasAttribute("data-date") ? 130 : 240, Math.min(box.width + 8, 460)) + "px";
+    var is = getComputedStyle(inp), inX = parseFloat(is.borderLeftWidth) + parseFloat(is.paddingLeft);
+    var place = function () {
+      var pr = p.getBoundingClientRect(), ir = inp.getBoundingClientRect();
+      var midY = long ? ir.top + parseFloat(is.borderTopWidth) + parseFloat(is.paddingTop) + 10 : ir.top + ir.height / 2;
+      p.style.left = pr.left + (x - (ir.left + inX)) + "px"; p.style.top = pr.top + (y - midY) + "px";
+    };
+    place();
+    if (p.getBoundingClientRect().bottom > window.innerHeight - 8) {
+      p.classList.add("up"); place();
+      if (p.getBoundingClientRect().top < 8) { p.classList.remove("up"); place(); }
+      var low = p.getBoundingClientRect().bottom - (window.innerHeight - 8); if (low > 0) p.style.top = p.getBoundingClientRect().top - low + "px";
+    }
+    var over = p.getBoundingClientRect().right - (window.innerWidth - 8);
+    if (over > 0) {
+      var w = inp.getBoundingClientRect().width, room = window.innerWidth - 8 - 11 - inp.getBoundingClientRect().left;
+      inp.style.width = Math.max(90, Math.min(w, room)) + "px";
+      over = p.getBoundingClientRect().right - (window.innerWidth - 8);
+      if (over > 0) { inp.style.marginLeft = Math.ceil(over) + "px"; place(); }
+      over = p.getBoundingClientRect().right - (window.innerWidth - 8);
+      if (over > 0) p.style.left = p.getBoundingClientRect().left - over + "px";   // no room at all: nudge just enough to fit
+    }
+  }
   document.addEventListener("mousedown", function (e) {
     if (popEl && !popEl.contains(e.target) && !e.target.closest("[data-act]") && !e.target.closest("td.txt")) closePop();
   });
@@ -1372,8 +1407,8 @@
   function choicePop(td, rec, col) {
     var v = rec.fields[col.id] || "", opts = col.options.slice();
     if (v && opts.indexOf(v) < 0) opts.push(v);
-    var p = openPop(td, '<div class="choices">' + opts.map(function (o) { return '<button class="choice' + (o === v ? " on" : "") + '" data-choice="' + esc(o) + '">' + (o === v ? "✓ " : "") + esc(o) + "</button>"; }).join("") + "</div>" +
-      '<div class="row"><input type="text" id="popVal" placeholder="Someone else…" style="flex:1;min-width:0"><button class="btn small" id="popSave">Save</button>' + (v ? '<button class="btn small" id="popClear">Clear</button>' : "") + "</div>" +
+    var p = openPop(td, '<input type="text" id="popVal" value="' + esc(v) + '" placeholder="Pick or type a name"><div class="choices">' + opts.map(function (o) { return '<button class="choice' + (o === v ? " on" : "") + '" data-choice="' + esc(o) + '">' + (o === v ? "✓ " : "") + esc(o) + "</button>"; }).join("") + "</div>" +
+      '<div class="row"><button class="btn primary small" id="popSave">Save</button>' + (v ? '<button class="btn small" id="popClear">Clear</button>' : "") + "</div>" +
       '<div class="hint">The list is set in Manage columns → ' + esc(col.label) + " → Choices.</div>");
     p.addEventListener("click", function (e) {
       var b = e.target.closest("[data-choice]"); if (!b) return;
@@ -1381,6 +1416,7 @@
     });
     var inp = p.querySelector("#popVal");
     function go() { var nv = inp.value.trim(); closePop(); if (nv && nv !== v) saveField(rec, col, nv); }
+    overCell(p, td, inp); inp.focus({ preventScroll: true }); inp.select();
     p.querySelector("#popSave").onclick = go;
     if (p.querySelector("#popClear")) p.querySelector("#popClear").onclick = function () { closePop(); saveField(rec, col, ""); };
     inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); go(); } });
@@ -1393,7 +1429,8 @@
       '<div class="row"><button class="btn primary small" id="popSave">Save</button><button class="btn small" id="popCopy">Copy</button>' +
       '<span class="hint">' + (long ? "Ctrl+Enter to save" : "Enter to save") + " · Esc to cancel</span></div>");
     var inp = p.querySelector("#popVal");
-    inp.focus(); if (!long) inp.select();
+    overCell(p, td, inp);
+    inp.focus({ preventScroll: true }); if (!long) inp.select();
     function go() { var nv = inp.value.trim(); closePop(); if (nv !== v) saveField(rec, col, nv); }
     p.querySelector("#popSave").onclick = go;
     p.querySelector("#popCopy").onclick = function () { copyText(v); closePop(); };
@@ -1471,7 +1508,8 @@
       '<div class="hint" style="margin-top:6px">' + (isStep ? "Picking a date ticks the step too. " : "") + "Press Enter after typing.</div>");
     var t = p.querySelector("#popDate");
     dateMask(t); t.__masked = true;
-    t.focus(); t.select();
+    overCell(p, anchor, t);
+    t.focus({ preventScroll: true }); t.select();
     p.querySelector("#popCal").addEventListener("click", function (e) {
       var nav = e.target.closest("[data-cal]");
       if (nav) { cm += +nav.getAttribute("data-cal"); if (cm < 0) { cm = 11; cy--; } if (cm > 11) { cm = 0; cy++; } p.querySelector("#popCal").innerHTML = calHTML(cy, cm, cur0); return; }

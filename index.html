@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-22j">
+<meta name="gw-build" content="2026-12-22k">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -253,6 +253,14 @@ tr.grp .cnt{font-weight:400;color:var(--muted);margin-left:8px}
 .pop input[type=text]{width:220px}
 .pop .row{display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap}
 .pop .hint{font-size:12px;color:var(--muted)}
+.pop.inplace{display:flex;flex-direction:column;width:max-content}
+.pop.inplace>.hint{max-width:240px}
+.pop.inplace.up{flex-direction:column-reverse}
+.pop.inplace #popVal,.pop.inplace #popDate{padding:4px 7px;min-height:30px;flex:none}
+.pop.inplace textarea{min-height:110px}
+.pop.inplace .row{order:0}
+.pop.inplace .choices{margin:8px 0 0}
+.pop.inplace.up .choices,.pop.inplace.up .row,.pop.inplace.up .cal{margin-bottom:8px;margin-top:0}
 .menu-list{display:flex;flex-direction:column;min-width:240px;padding:4px}
 .menu-list button{border:0;background:none;text-align:left;padding:8px 10px;border-radius:6px}
 .menu-list button:hover{background:#eef2f8}
@@ -563,10 +571,10 @@ tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-22j"></script>
+<script src="core.js?v=2026-12-22k"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-22j"></script>
+<script src="app.js?v=2026-12-22k"></script>
 </body>
 </html>

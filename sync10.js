@@ -83,11 +83,14 @@
       var isGet = (t.form.getAttribute("method") || "get").toLowerCase() === "get";
       var html = isGet ? await get(url.split("?")[0] + "?" + p) : await post(url, p);
       var d2 = new DOMParser().parseFromString(html, "text/html"), t2 = toDateBox(d2);
-      var wide = parse(await post("/Alerts/Export" + name, t2 ? formData(t2.form) : p));
+      // The export ignores the filter boxes: it goes by the list's own form, whose hidden "search" holds the filter just used.
+      var listForm = [].filter.call(d2.querySelectorAll("form"), function (f) { return f.getAttribute("action") === "/Alerts/" + name; })[0];
+      var kept = listForm && listForm.querySelector("[name=search]") ? listForm.querySelector("[name=search]").value.length : -1;
+      var wide = parse(await post("/Alerts/Export" + name, listForm ? formData(listForm) : t2 ? formData(t2.form) : p));
       var ie = col(wide, /^expiry date$/i), soon = Date.now() + 35 * 86400000;
       out.later = ie >= 0 && wide.rows.some(function (r) { var m = String(r[ie] || "").match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m && new Date(m[3] + "-" + m[2] + "-" + m[1]).getTime() > soon; });
       if (!out.later || wide.head.join("|") !== base.head.join("|")) {
-        out.why = (out.later ? "different columns" : "nothing later, " + wide.rows.length + " rows against " + base.rows.length) + "; " + (isGet ? "get" : "post") + " " + t.box.name + "; " + shape(d) + (t2 && t2.box ? "; kept " + t2.box.value : "; box gone");
+        out.why = (out.later ? "different columns" : "nothing later, " + wide.rows.length + " rows against " + base.rows.length) + "; " + (isGet ? "get" : "post") + " " + t.box.name + "; " + shape(d) + (t2 && t2.box ? "; kept " + t2.box.value : "; box gone") + "; list form search " + (kept < 0 ? "missing" : kept + " characters");
         out.later = false; return out;
       }
       var seen = {}; base.rows.forEach(function (r) { seen[r.join("|")] = 1; });

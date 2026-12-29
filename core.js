@@ -212,6 +212,9 @@
     return rule.mode === "equals" ? target === value : target.indexOf(value) >= 0;
   }
   function matchingRules(rec, rules) { return (rules || []).filter(function (r) { return ruleMatches(rec, r); }); }
+  // Ended: finished with (tenancy over, property gone...), kept for the record. It's stored as an ignored row that also has an end
+  // date and reason, so it leaves every count and list exactly as an ignored row does.
+  function isEnded(rec) { return !!(rec.ignored && rec.meta && rec.meta.ended); }
   function isIgnored(rec, rules) { return !!rec.ignored || matchingRules(rec, rules).length > 0; }
 
   // ------------------------------------------------------------------ spreadsheet rows
@@ -1147,7 +1150,7 @@
     norm: norm, cellText: cellText, parseDate: parseDate, showDate: showDate, todayISO: todayISO,
     columnsOf: columnsOf, stepIds: stepIds, makeKey: makeKey, slugId: slugId,
     stepValue: stepValue, nextStepState: nextStepState, isDone: isDone, stepSummary: stepSummary, PROGRESS_COLORS: PROGRESS_COLORS, EXPIRED_COLOR: EXPIRED_COLOR, isExpired: isExpired, laterDate: laterDate, dueAgain: dueAgain, renewalPatch: renewalPatch, lastStepDate: lastStepDate, progressBand: progressBand, progressIds: progressIds,
-    ruleMatches: ruleMatches, matchingRules: matchingRules, isIgnored: isIgnored,
+    ruleMatches: ruleMatches, matchingRules: matchingRules, isIgnored: isIgnored, isEnded: isEnded,
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,
     stepMatches: stepMatches, convertOldRtr: convertOldRtr, findDuplicates: findDuplicates, similarTo: similarTo, compareRows: compareRows, aiGate: aiGate, addrInfo: addrInfo, simplifyAddress: simplifyAddress, convertOldIns: convertOldIns,

@@ -706,15 +706,19 @@
       if (specialMatch(r, "expired")) n.exp++;
     });
     var list = [["all", "All"]].concat(steps ? [["ours", "For you to do"], ["wait", "Waiting"], ["4", "Done"]] : [], warnCols(cur).length ? [["exp", "Expired"]] : []);
+    n.ended = records.filter(C.isEnded).length;
+    if (n.ended || F.view === "ended") list.push(["ended", "Ended"]);
     var own = F.only || F.special || F.step;   // a list opened from somewhere else: none of the buttons is what you're seeing
     $("pills").innerHTML = list.map(function (p) {
-      var on = !own && F.prog === p[0];
+      var on = !own && (p[0] === "ended" ? F.view === "ended" : F.view !== "ended" && F.prog === p[0]);
       return '<button data-pill="' + p[0] + '" class="' + (on ? "on " : "") + (p[0] === "exp" && n.exp ? "exp " : "") + (n[p[0]] ? "" : "zero") + '" aria-pressed="' + on + '">' + p[1] + "<b>" + n[p[0]] + "</b></button>";
     }).join("");
   }
   $("pills").addEventListener("click", function (e) {
     var b = e.target.closest("[data-pill]"); if (!b) return;
-    F.prog = b.getAttribute("data-pill"); F.only = null; F.onlyLabel = ""; F.special = null; F.step = null; picked = {};
+    var pk = b.getAttribute("data-pill");
+    if (pk === "ended") { F.view = "ended"; F.prog = "all"; } else { F.prog = pk; if (F.view === "ended") F.view = "active"; }
+    $("fView").value = F.view; F.only = null; F.onlyLabel = ""; F.special = null; F.step = null; picked = {};
     $("gridwrap").scrollTop = 0; render();
   });
   $("fitBtn").addEventListener("click", function () {
@@ -780,7 +784,8 @@
     return (function () {
       var ign = C.isIgnored(r, rules);
       if (F.view === "active" && ign) return false;
-      if (F.view === "ignored" && !ign) return false;
+      if (F.view === "ignored" && (!ign || C.isEnded(r))) return false;
+      if (F.view === "ended" && !C.isEnded(r)) return false;
       if (F.batch && r.batch_id !== F.batch) return false;
       if (F.step && !C.stepMatches(cur, r, F.step.col, F.step.kind)) return false;
       if (F.only && F.only.indexOf(r.id) < 0) return false;
@@ -976,7 +981,7 @@
     var mark = v === true ? "✓" : v === "na" || idle ? "N/A" : v === "no" ? "No" : "Not yet";
     var last = v === true ? lastContact(r, c) : "", later = !!last && last !== (s.d || "") && !!chaseCol();   // later: the chip shows a chase, not the first request
     var date = last ? C.showDate(last) : "";
-    var title = idle ? "Not needed - this row is " + (C.isIgnored(r, rules) ? "ignored" : "N/A") :
+    var title = idle ? "Not needed - this row is " + (C.isEnded(r) ? "ended" : C.isIgnored(r, rules) ? "ignored" : "N/A") :
       v === true ? (later ? (s.d ? "First on " + C.showDate(s.d) + ", l" : "L") + "ast contacted on " + date : "Done" + (date ? " on " + date : "")) + ". Click for " + (allowNo ? "No" : cur.allow_na ? "N/A" : "untick") :
       v === "no" ? (plain ? "Not yet - this isn't counted as an issue" : "Marked No - an issue to sort out") + ". Click for " + (cur.allow_na ? "N/A" : "blank") :
       v === "na" ? "Not applicable. Click to clear" : "Click to tick (today's date is filled in)";
@@ -1023,6 +1028,7 @@
   function stageInfo(r) {
     var st = C.stageOf(cur, r); if (!st) return null;
     var nm = function (c) { return c ? shortLabel(c) : ""; };
+    if (C.isEnded(r)) return { cls: "none", text: "Ended " + yy(r.meta.ended.on), title: endedText(r) + ". Its ticks and notes are kept.", tag: r.meta.ended.why ? '<span class="endwhy">' + esc(r.meta.ended.why) + "</span>" : "" };
     if (C.isIgnored(r, rules)) return { cls: "none", text: "N/A", title: "Ignored - nothing to do. Its ticks are kept and come back if you stop ignoring it.", tag: "" };
     var tag = r.is_new ? '<span class="stag2 new" title="Came in with the latest import">NEW</span>' : "";
     // Two separate things: Stage says where the work is, EXPIRED says the date has passed - at any stage.
@@ -1072,14 +1078,14 @@
     var badge = "";
     if (first && C.progressIds(cur).length) {
       // Sections with steps: NEW / DUE AGAIN / EXPIRED all live in the Stage column.
-      if (F.view !== "active" && C.isIgnored(r, rules)) badge += '<span class="badge ign">IGNORED</span>';
+      if (F.view !== "active" && F.view !== "ended" && C.isIgnored(r, rules)) badge += '<span class="badge ign">' + (C.isEnded(r) ? "ENDED" : "IGNORED") + "</span>";
     } else if (first) {
       // One label for every row whose expiry date has passed, whatever its history.
       if (C.isExpired(cur, r) && !expiryShown()) badge += '<span class="badge exp" title="The expiry date has passed - needs renewing">EXPIRED</span>';
       else if (r.meta && r.meta.renewal && !Object.keys(r.steps || {}).length) badge += '<span class="badge renew" title="Started again for renewal - previous rounds are in Change history">RENEWAL' + (r.meta.renewal > 2 ? " " + r.meta.renewal : "") + "</span>";
       else if (r.meta && r.meta.due_again && C.isFinished(cur, r)) badge += '<span class="badge due" title="Finished, but 10ninety lists it as due again (' + esc(C.showDate(r.meta.due_again.on)) + '). Start the renewal from the ⋯ menu when you\'re ready.">DUE AGAIN</span>';
       else if (r.is_new) badge += '<span class="badge">NEW</span>';
-      if (F.view !== "active" && C.isIgnored(r, rules)) badge += '<span class="badge ign">IGNORED</span>';
+      if (F.view !== "active" && F.view !== "ended" && C.isIgnored(r, rules)) badge += '<span class="badge ign">' + (C.isEnded(r) ? "ENDED" : "IGNORED") + "</span>";
     }
     if (c.kind === "date") {
       var exp = dateWarn(c, raw);
@@ -1181,10 +1187,10 @@
       aiNote = list.length ? "No exact matches - showing the " + (list.length === 1 ? "closest match" : list.length + " closest matches") + " (smart search)" + (waiting ? "…" : "")
         : waiting ? "No exact matches - trying smart search…" : "No matches, even with smart search";
     }
-    var total = records.length, ignoredN = records.filter(function (r) { return C.isIgnored(r, rules); }).length;
+    var total = records.length, endedN = records.filter(C.isEnded).length, ignoredN = records.filter(function (r) { return C.isIgnored(r, rules); }).length - endedN;
     // The buttons above the table already say how many rows there are, so a count shows here only when a search or filter changes it.
-    var base = F.view === "active" ? total - ignoredN : F.view === "ignored" ? ignoredN : total;
-    var countText = F.only ? "" : F.search || F.step || F.special || F.batch ? "Showing " + list.length + " of " + base + " " + noun() : F.view === "active" ? "" : base + " " + (base === 1 ? noun().replace(/ies$/, "y").replace(/s$/, "") : noun());
+    var base = F.view === "active" ? total - ignoredN - endedN : F.view === "ended" ? endedN : F.view === "ignored" ? ignoredN : total;
+    var countText = F.only ? "" : F.search || F.step || F.special || F.batch ? "Showing " + list.length + " of " + base + " " + noun() : F.view === "active" || F.view === "ended" ? "" : base + " " + (base === 1 ? noun().replace(/ies$/, "y").replace(/s$/, "") : noun());
     var nk = list.filter(function (r) { return r.__kept; }).length;
     var stale = nk || (!aiNote && freshOrder(list).some(function (r, i) { return r !== list[i]; }));
     $("shown").innerHTML = (countText ? "<span>" + esc(countText) + "</span>" : "") +
@@ -1797,7 +1803,7 @@
       });
     }
     byRules.forEach(function (r) { g3.push(["info", "Hidden by rule: " + (r.label || r.field + " " + r.mode + " '" + r.value + "'")]); });
-    groups.push(["", [["sub", rec.ignored ? "Ignored" : "Ignore", g3]]]);
+    groups.push(["", C.isEnded(rec) ? [["info", endedText(rec)], ["unend", "Bring back from Ended"]] : [["end", "End…"], ["sub", rec.ignored ? "Ignored" : "Ignore", g3]]]);
     groups.push(["", g2]);
     groups.push(["", [["delete", "Delete this row…"]]]);
     var items = [];
@@ -1822,7 +1828,9 @@
       var b = e.target.closest("[data-m]"); if (!b) return;
       var m = b.getAttribute("data-m");
       closePop();
-      if (m === "ignore") updateRecord(rec, { ignored: true });
+      if (m === "end") endRows([rec]);
+      else if (m === "unend") bringBack([rec]);
+      else if (m === "ignore") updateRecord(rec, { ignored: true });
       else if (m === "unignore") updateRecord(rec, { ignored: false });
       else if (m.indexOf("rule:") === 0) { var c = colById(m.slice(5)); addRule(c.id, "equals", rec.fields[c.id]); }
       else if (m === "history") showHistory(rec);
@@ -2370,7 +2378,7 @@
     // later expiry dates. A different value for something already filled in stays as it is unless it's ticked.
     var expId = (C.expiryCols(cur)[0] || {}).id, one = ins ? "property" : noun().replace(/ies$/, "y").replace(/s$/, "");
     var say = function (id, v) { var c = colById(id); return c && c.kind === "date" ? C.showDate(v) : String(v); };
-    var ask = [], fresh2 = [], change = [], same = [], left = [], nLines = 0;
+    var ask = [], fresh2 = [], back = [], change = [], same = [], left = [], nLines = 0;
     items.forEach(function (i, idx) {
       if (i.status === "review" || i.status === "check") { ask.push(idx); return; }
       if (i.status === "new") { fresh2.push(idx); return; }
@@ -2385,6 +2393,7 @@
         });
       }
       if (i.finish) { var e = L.filter(function (x) { return x.f === expId; })[0]; if (e) e.done = true; else L.push({ f: "finish", on: true, done: true }); }
+      if (C.isEnded(t)) { back.push({ idx: idx, L: L }); return; }   // in Ended, but 10ninety still has it: the person decides
       if (!L.length) { same.push(idx); return; }
       nLines += L.length; change.push({ idx: idx, L: L, open: L.some(function (x) { return !x.on; }) });
     });
@@ -2407,11 +2416,15 @@
           var i = items[idx], cands = (i.cands || []).filter(function (c, k, l) { return c && l.indexOf(c) === k; });
           return rowHTML(keyLabel(i), "", '<select data-choice="' + idx + '" title="' + esc(i.reason || "") + '"><option value="">Skip for now</option>' + cands.map(function (c) {
             var extra = [c.fields.company, c.fields.email].filter(Boolean).join(" · ");
-            return '<option value="same:' + esc(c.id) + '">Same as ' + esc(aiText(cur, c.fields).slice(0, 60)) + (extra ? " (" + esc(extra.slice(0, 60)) + ")" : "") + "</option>"; }).join("") + '<option value="new">Add as a new ' + esc(one) + "</option></select>");
+            return '<option value="same:' + esc(c.id) + '"' + (C.isEnded(c) ? " data-ended" : "") + ">Same as " + esc(aiText(cur, c.fields).slice(0, 60)) + (extra ? " (" + esc(extra.slice(0, 60)) + ")" : "") + (C.isEnded(c) ? " - bring back from Ended" : "") + "</option>"; }).join("") + '<option value="new">Add as a new ' + esc(one) + "</option></select>");
         }).join("") : "") +
       (change.length ? head(change.length === 1 ? "1 " + esc(one) + " has changes" : change.length + " have changes", nLines > 1 ? "chg" : "") + '<div data-group="chg">' + change.map(function (g) {
         var i = items[g.idx], mine = cols().filter(function (c) { return c.kind === "key"; }).map(function (c) { return i.target.fields[c.id] || ""; }).join(" · "), theirs = ins ? i.row.address : keyLabel(i);
         return rowHTML(mine, C.norm(theirs) !== C.norm(mine) ? "On 10ninety: " + theirs : "", g.L.map(function (x) { return lineHTML(g.idx, x); }).join(""));
+      }).join("") + "</div>" : "") +
+      (back.length ? head(back.length + " ended before, back on 10ninety", back.length > 1 ? "back" : "") + '<p class="note">Tick any that should come back from Ended. The rest stay ended.</p><div data-group="back">' + back.map(function (g) {
+        var t = items[g.idx].target;
+        return rowHTML(recLabel(cur, t), endedText(t), '<label class="ichg"><input type="checkbox" data-pick="' + g.idx + '|back"><span>Bring back</span></label>');
       }).join("") + "</div>" : "") +
       (fresh2.length ? head(fresh2.length + " new", fresh2.length > 1 ? "new" : "") +
         (C.progressIds(cur).length ? '<p class="note">Start as <select id="optStart"><option value="">Not started</option><option value="done">Already done</option></select></p>' : "") +
@@ -2419,7 +2432,7 @@
           var i = items[idx], ex = ins ? i.row.expiry : (i.fields || {})[expId];
           return rowHTML(keyLabel(i), "", '<label class="ichg"><input type="checkbox" data-pick="' + idx + '|add" checked><span>Add' + (ex ? ', expiry date <b>' + esc(say(expId, ex)) + "</b>" : "") + (i.finish ? " and tick " + esc(doneName) : "") + (i.possible ? ' <span class="hint">' + esc(i.reason || "") + "</span>" : "") + "</span></label>");
         }).join("") + "</div>" : "") +
-      (!ask.length && !change.length && !fresh2.length ? '<p class="inone">Everything already matches. Nothing needs changing.</p>' : "") +
+      (!ask.length && !change.length && !fresh2.length && !back.length ? '<p class="inone">Everything already matches. Nothing needs changing.</p>' : "") +
       (nRenew ? '<p class="note" style="margin-top:12px">' + nRenew + (nRenew === 1 ? " finished row is" : " finished rows are") + " due again and will be labelled that. No ticks are cleared.</p>" : "") +
       fold(kept, "kept as they are, because 10ninety's date is earlier", false) + fold(same, "already up to date", false) + fold(left, "left out", true);
     var go = m.q("#impGo"), picks = function () { return [].slice.call(out.querySelectorAll("[data-pick]")); };
@@ -2442,7 +2455,7 @@
       var b = e.target.closest("[data-allask]"); if (!b) return;
       var v = b.getAttribute("data-allask");
       out.querySelectorAll("[data-choice]").forEach(function (s) {
-        if (v === "first") { var o = [].filter.call(s.options, function (x) { return /^same:/.test(x.value); })[0]; s.value = o ? o.value : ""; }
+        if (v === "first") { var o = [].filter.call(s.options, function (x) { return /^same:/.test(x.value) && !x.hasAttribute("data-ended"); })[0]; s.value = o ? o.value : ""; }
         else s.value = v;
       });
       count();
@@ -2452,6 +2465,7 @@
       var choices = {}, on = {};
       out.querySelectorAll("[data-choice]").forEach(function (s) { if (s.value) choices[s.getAttribute("data-choice")] = s.value; });
       picks().forEach(function (x) { on[x.getAttribute("data-pick")] = x.checked; });
+      back.forEach(function (g) { if (on[g.idx + "|back"]) g.L.forEach(function (x) { if (x.on) on[g.idx + "|" + x.f] = true; }); });   // it comes back with what 10ninety fills in
       applyImport(m, file.name, plan, { on: on, choices: choices, startDone: !!(m.q("#optStart") && m.q("#optStart").value === "done") });
     };
   }
@@ -2481,6 +2495,9 @@
     if (opt.startDone) C.progressIds(cur).forEach(function (id) { doneSteps[id] = { v: true }; });   // no date: it was done before the tracker
     plan.items.forEach(function (it, idx) {
       var choice = choices[idx] || "", picked = function (f) { return opt.on[idx + "|" + f] === true; };
+      if (it.target && !choice && /^(matched|update|differs|same)$/.test(it.status) && C.isEnded(it.target) && !picked("back")) {
+        log.push({ row: recLabel(cur, it.target), outcome: "left in Ended", reason: endedText(it.target) }); return;
+      }
       if (it.target && it.finish && !picked("finish") && !picked(expId)) it = Object.assign({}, it, { finish: null });
       if (choice && (it.status === "review" || it.status === "check")) {
         var same = /^same:/.test(choice) ? byId[choice.slice(5)] : null;
@@ -2545,6 +2562,11 @@
         log.push({ row: cols().filter(function (c) { return c.kind === "key"; }).map(function (c) { return (it.fields || {})[c.id] || ""; }).join(" · "), outcome: it.status, reason: it.reason });
       }
     });
+    updates.forEach(function (u) {   // only ended rows you chose to bring back get this far
+      if (!C.isEnded(u.rec)) return;
+      u.patch.meta = Object.assign({}, u.patch.meta || u.rec.meta); delete u.patch.meta.ended; u.patch.ignored = false;
+      stats.brought_back = (stats.brought_back || 0) + 1;
+    });
     var errs = await pool(updates.map(function (u) {
       return function () { return sb.from("records").update(u.patch).eq("id", u.rec.id).then(function (x) { if (x.error) throw x.error; }); };
     }), 6);
@@ -2561,6 +2583,7 @@
     var msg = ins ? stats.matched + " matched, " + stats["new"] + " new, " + stats.review + " to check, " + stats.expiry_updates + " expiry dates updated" :
       stats["new"] + " new, " + stats.updated + " updated";
     refreshImportStatus();
+    if (stats.brought_back) msg += ", " + stats.brought_back + " brought back from Ended";
     if (stats.finished) msg += ", " + stats.finished + " ticked Done";
     if (stats.due_again) msg += ", " + stats.due_again + " labelled DUE AGAIN";
     toast("Import done: " + msg + (stats["new"] && view === "section" ? ". Showing just the new ones; press Show all to see everyone." : "."));
@@ -2636,7 +2659,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     all.forEach(function (c) {
       if (c.kind === "step") { head.push(c.label, c.label + " date"); } else head.push(c.label);
     });
-    head.push("Ignored", "Imported in");
+    head.push("Ignored", "Ended", "Why it ended", "Imported in");
     var bLabel = {}; batches.forEach(function (b) { bLabel[b.id] = b.label; });
     var aoa = [head].concat(sortRecords(records).map(function (r) {
       var row = [];
@@ -2646,7 +2669,8 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
           row.push(s ? (c.multi && s.v === true ? "Yes ×" + C.followCount(r, c.id) : s.v === "na" ? "N/A" : s.v === "no" ? "No" : "Yes") : "", s && s.d ? C.showDate(s.d) : "");
         } else row.push(c.kind === "date" ? C.showDate(r.fields[c.id]) : (r.fields[c.id] || ""));
       });
-      row.push(C.isIgnored(r, rules) ? "Yes" : "", bLabel[r.batch_id] || "");
+      var en = C.isEnded(r) ? r.meta.ended : null;
+      row.push(!en && C.isIgnored(r, rules) ? "Yes" : "", en ? C.showDate(en.on) : "", en ? en.why : "", bLabel[r.batch_id] || "");
       return row;
     }));
     var ws = XLSX.utils.aoa_to_sheet(aoa);
@@ -2733,6 +2757,100 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
 
   // ================================================================= bulk actions
   function selectedRecs() { return records.filter(function (r) { return selected[r.id]; }); }
+  // ---------- ending a row: the tenancy, policy or licence is over. It moves to the section's Ended list with a date and reason.
+  function endedText(r) { var e = r.meta.ended; return "Ended " + C.showDate(e.on) + (e.why ? " - " + e.why : "") + (e.by ? " (marked by " + personName(e.by) + ")" : ""); }
+  function endReasons() {
+    var n = noun();
+    return n === "tenants" ? ["Tenant moved out", "Property no longer managed"] : n === "suppliers" ? ["Supplier no longer used"] :
+      /licen/i.test(cur.name) ? ["Property no longer managed", "Licence no longer needed"] : ["Property no longer managed", "Insurance no longer needed"];
+  }
+  function oneNoun(n) { return n === 1 ? noun().replace(/ies$/, "y").replace(/s$/, "") : noun(); }
+  // Saves a different patch to each row, with one Undo for the lot.
+  async function patchEach(list, make, label) {
+    var before = {};
+    var errs = await pool(list.map(function (r) {
+      return async function () {
+        var p = make(r), old = { ignored: r.ignored, meta: r.meta };
+        var x = await sb.from("records").update(p).eq("id", r.id);
+        if (x.error) throw x.error;
+        before[r.id] = old; Object.assign(r, p);
+      };
+    }), 6);
+    var n = Object.keys(before).length;
+    if (n) pushUndo(label + " (" + n + ")", function () {
+      return pool(Object.keys(before).map(function (id) { return async function () { var x = await sb.from("records").update(before[id]).eq("id", id); if (x.error) throw x.error; if (byId[id]) Object.assign(byId[id], before[id]); }; }), 6).then(function (e) { if (e.length) fail(e[0]); render(); });
+    });
+    list.forEach(function (r) { delete selected[r.id]; delete stickyIds[r.id]; });
+    if (errs.length) fail(errs[0]); else savedNow();
+    render();
+    return n;
+  }
+  // The same property written the same way (capitals, commas and spaces don't matter). A missing postcode is allowed on one side only.
+  function addrParts(v) {
+    var t = String(v || "").trim(), m = t.match(/^(.*?)[,\s]+([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})$/i), sq = function (x) { return C.norm(x).replace(/[^a-z0-9]/g, ""); };
+    return m ? { line: sq(m[1]), pc: sq(m[2]) } : { line: sq(t), pc: "" };
+  }
+  function sameAddr(a, b) { a = addrParts(a); b = addrParts(b); return !!a.line && a.line === b.line && (a.pc === b.pc || !a.pc || !b.pc); }
+  // Everything else still live for these properties, in this section and the others.
+  async function sameProperty(list) {
+    var all = await loadAll(), mine = {}; list.forEach(function (r) { mine[r.id] = 1; });
+    var props = list.map(function (r) { return r.fields.property; }).filter(Boolean), out = [];
+    sections.forEach(function (s) {
+      if (!colByIdIn(s, "property")) return;   // e.g. suppliers
+      var rl = all.rules.filter(function (x) { return x.section_id === s.id; });
+      all.records.forEach(function (r) {
+        if (r.section_id !== s.id || mine[r.id] || C.isIgnored(r, rl) || !r.fields.property) return;
+        if (props.some(function (p) { return sameAddr(p, r.fields.property); })) out.push({ s: s, r: s.id === cur.id && byId[r.id] || r });
+      });
+    });
+    return out;
+  }
+  function endRows(list) {
+    list = list.filter(function (r) { return !C.isEnded(r); });
+    if (!list.length) { toast("Already in Ended."); return; }
+    var who = list.length === 1 ? recLabel(cur, list[0]) : list.length + " " + noun();
+    var m = modal("End " + who, '<p class="note">Moves to <b>Ended</b>: out of your counts and to-do, with its ticks, dates and notes kept. You can bring it back at any time.</p><div class="formgrid">' +
+      '<label>End date<input type="text" id="enOn" inputmode="numeric" placeholder="dd/mm/yyyy" value="' + C.showDate(C.todayISO()) + '"></label>' +
+      '<label>Reason<select id="enWhy">' + endReasons().map(function (x) { return "<option>" + esc(x) + "</option>"; }).join("") + '<option value="">Other (type it)</option></select></label>' +
+      '<label class="hidden" id="enOtherBox">Other reason<input type="text" id="enOther" maxlength="80"></label></div><div id="enMore"></div><p class="hint" id="enErr" style="color:#b42318"></p>',
+      '<button class="btn" id="enNo">Cancel</button><button class="btn primary" id="enGo">Move to Ended</button>');
+    dateMask(m.q("#enOn"));
+    // A property that has left us may have rows elsewhere too: list them and let the person tick which to end as well.
+    var more = [], look = 0;
+    async function drawMore() {
+      var host = m.q("#enMore"), my = ++look, go = m.q("#enGo"); more = []; host.innerHTML = ""; go.disabled = false;
+      if (m.q("#enWhy").value !== "Property no longer managed") return;
+      host.innerHTML = '<p class="hint">Looking for this property elsewhere…</p>'; go.disabled = true;
+      var found;
+      try { found = await sameProperty(list); } catch (e) { if (my === look) { host.innerHTML = '<p class="hint" style="color:#b42318">Couldn\'t check the other sections. Close this and try again.</p>'; } return; }
+      if (my !== look) return;
+      more = found; go.disabled = false;
+      host.innerHTML = found.length ? '<h4>Also for ' + (list.length === 1 ? "this property" : "these properties") + '</h4><p class="note">Tick any that should end too, with the same date and reason.</p><div class="panel" style="max-height:240px;overflow:auto"><table class="plain"><tbody>' +
+        found.map(function (x, i) { return '<tr><td style="width:30px"><input type="checkbox" data-more="' + i + '" id="enM' + i + '"></td><td style="white-space:nowrap">' + secTag(x.s) + '</td><td><label for="enM' + i + '">' + esc(recLabel(x.s, x.r)) + "</label></td></tr>"; }).join("") + "</tbody></table></div>" +
+        (found.length > 1 ? '<button type="button" class="linkbtn" id="enAll">Tick all ' + found.length + "</button>" : "")
+        : '<p class="hint">Nothing else found under the same address.</p>';
+      if (m.q("#enAll")) m.q("#enAll").onclick = function () { host.querySelectorAll("[data-more]").forEach(function (c) { c.checked = true; }); };
+    }
+    m.q("#enWhy").onchange = function () { m.q("#enOtherBox").classList.toggle("hidden", !!this.value); if (!this.value) m.q("#enOther").focus(); drawMore(); };
+    drawMore();
+    m.q("#enNo").onclick = function () { m.remove(); };
+    m.q("#enGo").onclick = async function () {
+      var on = C.parseDate(m.q("#enOn").value);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(on || "")) { m.q("#enErr").textContent = "Type the end date as dd/mm/yyyy."; return; }
+      var why = m.q("#enWhy").value || m.q("#enOther").value.trim();
+      this.disabled = true;
+      var also = [].filter.call(m.querySelectorAll("[data-more]"), function (c) { return c.checked; }).map(function (c) { return more[+c.getAttribute("data-more")]; });
+      var n = await patchEach(list.concat(also.map(function (x) { return x.r; })), function (r) { return { ignored: true, meta: Object.assign({}, r.meta, { ended: { on: on, why: why, by: me.email, at: new Date().toISOString(), was_ignored: !!r.ignored } }) }; }, "end");
+      m.remove();
+      if (n) toastUndo(also.length ? n + " rows moved to Ended" : n + " " + oneNoun(n) + " moved to Ended", doUndo);
+    };
+  }
+  async function bringBack(list) {
+    list = list.filter(C.isEnded);
+    if (!list.length) { toast("None of these are in Ended."); return; }
+    var n = await patchEach(list, function (r) { var meta = Object.assign({}, r.meta); delete meta.ended; return { ignored: false, meta: meta }; }, "bring back");
+    if (n) toastUndo(n + " " + oneNoun(n) + " brought back", doUndo);
+  }
   function renderBulkBar() {
     var bar = $("bulkBar"), sel = selectedRecs();
     if (!sel.length) { bar.classList.add("hidden"); bar.innerHTML = ""; return; }
@@ -2745,13 +2863,19 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
         '<option value="clear">Clear</option></select><button class="btn small primary" id="bkApply">Apply</button>' : "") +
       (steps.length ? '<button class="btn small" id="bkRenew" title="Restart the steps on finished rows - the old round is kept in history">Start renewal</button>' : "") +
       (C.emailPlan(cur).enabled ? '<button class="btn small" id="bkMail" title="Write the emails one after another - rows for the same landlord go in one email">✉ Email</button>' : "") +
-      '<button class="btn small" id="bkIgn">Ignore</button><button class="btn small" id="bkUnign">Stop ignoring</button>' +
+      (F.view === "ended" ? '<button class="btn small" id="bkBack">Bring back</button>' : '<button class="btn small" id="bkEnd">End…</button><button class="btn small" id="bkIgn">Ignore</button><button class="btn small" id="bkUnign">Stop ignoring</button>') +
       '<button class="btn small danger" id="bkDel">Delete…</button><button class="btn small" id="bkClear">Clear selection</button>';
     var ap = $("bkApply");
     if (ap) ap.onclick = function () { bulkStep($("bkStep").value, $("bkState").value); };
-    $("bkIgn").onclick = function () { bulkPatch({ ignored: true }, "ignore"); };
+    if ($("bkBack")) $("bkBack").onclick = function () { bringBack(selectedRecs()); };
+    if ($("bkEnd")) $("bkEnd").onclick = function () { endRows(selectedRecs()); };
+    if ($("bkIgn")) $("bkIgn").onclick = function () { bulkPatch({ ignored: true }, "ignore"); };
     if ($("bkMail")) $("bkMail").onclick = function () { emailQueue(cur, selectedRecs()); };
-    $("bkUnign").onclick = function () { bulkPatch({ ignored: false }, "stop ignoring"); };
+    if ($("bkUnign")) $("bkUnign").onclick = async function () {
+      var ended = selectedRecs().filter(C.isEnded);
+      if (ended.length) await bringBack(ended);
+      if (selectedRecs().length) bulkPatch({ ignored: false }, "stop ignoring");
+    };
     if ($("bkRenew")) $("bkRenew").onclick = function () { startRenewals(selectedRecs()); };
     $("bkDel").onclick = function () {
       var s = selectedRecs();
@@ -2881,7 +3005,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     // Anything chosen in the Settings menu that hides rows is always spelled out here, with a way back.
     if (!F.only && !F.special) {
       var bits = [];
-      if (F.view === "ignored") bits.push("ignored rows"); else if (F.view === "all") bits.push("all rows, with ignored");
+      if (F.view === "ignored") bits.push("ignored rows"); else if (F.view === "all") bits.push("all rows, with ignored and ended");
       if (F.batch) { var bt = batches.filter(function (x) { return x.id === F.batch; })[0]; bits.push("rows added by the import on " + (bt ? nowStampFrom(bt.created_at) : "that day")); }
       if (!bits.length) return;
       chip.innerHTML = "Showing " + esc(bits.join(", ")) + ' <button class="btn small" id="chipX3">Show all</button>';
@@ -3410,6 +3534,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       var rs = all.records.filter(function (r) { return r.section_id === s.id; });
       var rl = all.rules.filter(function (r) { return r.section_id === s.id; });
       var act = rs.filter(function (r) { return !C.isIgnored(r, rl); });
+      var endN = rs.filter(C.isEnded).length, ign = rs.length - act.length - endN;
       var hasSteps = C.stepIds(s).length > 0, hasWarn = warnCols(s).length > 0;
       var n = function (k) { return act.filter(function (r) { return specialMatchIn(s, r, k); }).length; };
       var ruleD = C.findDuplicates(s, act);
@@ -3418,7 +3543,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       var nounS = (s.settings && s.settings.noun) || (s.import_preset === "rtr_10ninety" ? "tenants" : s.import_preset === "ins_10ninety" ? "properties" : "rows");
       function stat(kind, val, label, cls) { return val ? '<a class="hstat ' + cls + '" href="' + sectHref(s.id, "k=" + kind) + '" data-nav><b>' + val + "</b>" + label + "</a>" : '<span class="hstat ' + cls + '" disabled><b>0</b>' + label + "</span>"; }
       return '<div class="hcard"' + scStyle(s) + '><a class="top" href="' + sectHref(s.id) + '" data-nav>' + tileHTML(s, true) +
-        "<div><b>" + esc(s.name) + '</b><div class="hint">' + act.length + " active" + (rs.length - act.length ? " · " + (rs.length - act.length) + " ignored" : "") + "</div></div></a>" + (hasWarn && n("expired") ? '<a class="hexp" href="' + sectHref(s.id, "k=expired") + '" data-nav>' + n("expired") + " expired</a>" : "") +
+        "<div><b>" + esc(s.name) + '</b><div class="hint">' + act.length + " active" + (ign ? " · " + ign + " ignored" : "") + (endN ? " · " + endN + " ended" : "") + "</div></div></a>" + (hasWarn && n("expired") ? '<a class="hexp" href="' + sectHref(s.id, "k=expired") + '" data-nav>' + n("expired") + " expired</a>" : "") +
         homeStats(s, act, hasSteps) + "</div>";
 
     }).join("") || '<p class="hint">No sections yet.</p>';
@@ -3651,7 +3776,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       if (x.action === "deleted") return "Deleted <b>" + esc(name) + "</b>";
       return "<b>" + esc(name) + "</b>: " + Object.keys(x.changes || {}).map(function (k) {
         var ch = x.changes[k];
-        if (k === "ignored") return ch.to ? "ignored" : "stopped ignoring";
+        if (k === "ignored") return ch.to ? (recIdx[x.record_id] && C.isEnded(recIdx[x.record_id]) ? "moved to Ended" : "ignored") : "back in the list";
         return esc(cl(k)) + " " + esc(histValue(ch.from)) + " → " + esc(histValue(ch.to));
       }).join("; ");
     }
@@ -3864,7 +3989,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       dropped.map(function (x, i) {
         return '<tr><td><a class="plainlink" href="' + sectHref(rtrSec.id, "r=" + encodeURIComponent(x.r.id)) + '" target="_blank" title="Open their row in a new tab"><b>' + esc(x.r.fields.name || "") + "</b></a></td><td>" + esc(x.r.fields.property || "") + "</td><td>" +
           (x.live ? '<span class="pill update">Right to Rent added</span>' : '<span class="pill review">Not found among current tenants</span> <span class="hint">moved out, or the name is written differently on 10ninety</span>') +
-          '</td><td><select data-drop="' + i + '" data-rid="' + esc(x.r.id) + '" aria-label="What to do with ' + esc(x.r.fields.name || "") + '"><option value="">Leave as it is</option>' + (rtrSec.confirmed_col ? '<option value="ok"' + (x.live ? " selected" : "") + '>Has Right to Rent: tick Confirmed</option>' : "") + '<option value="out">Moved out: move to Ignored</option></select></td></tr>';
+          '</td><td><select data-drop="' + i + '" data-rid="' + esc(x.r.id) + '" aria-label="What to do with ' + esc(x.r.fields.name || "") + '"><option value="">Leave as it is</option>' + (rtrSec.confirmed_col ? '<option value="ok"' + (x.live ? " selected" : "") + '>Has Right to Rent: tick Confirmed</option>' : "") + '<option value="out">Moved out: move to Ended</option></select></td></tr>';
       }).join("") + '</tbody></table></div><div style="margin-top:10px;display:flex;gap:10px;align-items:center"><button class="btn primary" id="dropGo">Apply</button><span class="hint" id="dropMsg"></span></div>' : "";
     var noLater = data.files.filter(function (f) { return f.later === false && syncSection(f.kind); }).map(function (f) { return syncSection(f.kind).name; });
     if (noLater.length) dropHTML = '<p class="syncwait">10ninety didn\'t send later expiry dates for ' + esc(listNames(noLater)) + ', so finished rows there can\'t be ticked Done this time.</p>' + dropHTML;
@@ -3899,13 +4024,14 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
           var steps = Object.assign({}, r.steps); steps[rtrSec.confirmed_col] = { v: true, d: today };
           tasks.push(function () { return sb.from("records").update({ steps: steps, meta: meta }).eq("id", r.id).then(function (q) { if (q.error) throw q.error; n1++; }); });
         } else {
+          meta.ended = { on: today, why: "Tenant moved out", by: me.email, at: nowIso, was_ignored: false };
           tasks.push(function () { return sb.from("records").update({ ignored: true, meta: meta }).eq("id", r.id).then(function (q) { if (q.error) throw q.error; n2++; }); });
         }
       });
       var errs = await pool(tasks, 6);
       if (errs.length) fail(errs[0]);
-      $("dropMsg").textContent = n1 + " confirmed" + (n2 ? ", " + n2 + " moved to Ignored" : "") + ". It's in the audit trail.";
-      markSyncDone("rtrdrop", n1 + " confirmed" + (n2 ? ", " + n2 + " ignored" : ""));
+      $("dropMsg").textContent = n1 + " confirmed" + (n2 ? ", " + n2 + " moved to Ended" : "") + ". It's in the audit trail.";
+      markSyncDone("rtrdrop", n1 + " confirmed" + (n2 ? ", " + n2 + " ended" : ""));
       toast("Right to Rent updated from 10ninety");
       sb.rpc("run_auto_tidy").then(function () { /* ignore */ }, function () { /* nightly run catches it */ });
     };

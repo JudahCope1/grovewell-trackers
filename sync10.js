@@ -88,11 +88,47 @@
     return out;
   }
   async function activeLettings() {
+    await get("/Lettings");   // 10ninety only gives out the lettings pages once you're in its Lettings area
     var page = await get("/Context/Lettings/Residential/LettingsManagement/LettingsIndex");
     var d = new DOMParser().parseFromString(page, "text/html");
     var filt = d.querySelector("[name=SerialisedFilter]");
     var p = new URLSearchParams(); p.append("SelectAll", "true"); if (filt) p.append("SerialisedFilter", filt.value);
     return parse(await post("/Context/Lettings/Residential/LettingsManagement/LettingsIndexExport", p));
+  }
+  // The tenancies list names one tenant per letting. Joint tenants are only on each letting's own tenant list, so read those too.
+  async function everyTenant(progress) {
+    var lets = [], seen = {};
+    for (var pg = 1; pg <= 20; pg++) {
+      var html = await get("/Context/Lettings/Residential/LettingsManagement/LettingsIndex?page=" + pg + "&pageSize=250"), got = 0;
+      html.split(/Letting\/Edit\/(?=\d)/i).slice(1).forEach(function (part) {
+        var id = parseInt(part, 10); if (!id || seen[id]) return;
+        seen[id] = 1; got++;
+        var txt = new DOMParser().parseFromString(part, "text/html").body.textContent;
+        var svc = (txt.match(/Fully managed|Introduction-only|Introduction with rent collection|Managed no rent collection|Rent collection/i) || [""])[0];
+        var addr = "", m, re = /Letting\/View\/\d+['"][^>]*>\s*([^<]{3,}?)\s*<\/a>/gi;
+        while ((m = re.exec(part))) if (!/^(view|edit)$/i.test(m[1])) { addr = new DOMParser().parseFromString(m[1], "text/html").body.textContent; break; }
+        if (/^fully managed$/i.test(svc)) lets.push({ id: id, addr: addr });
+      });
+      if (!got) break;
+    }
+    var out = { tenants: [], missed: [], lettings: lets.length }, i = 0, n = 0;
+    async function worker() {
+      while (i < lets.length) {
+        var l = lets[i++], names = [];
+        try {
+          var d = new DOMParser().parseFromString(await get("/Context/Lettings/Residential/Letting/ViewLettingTenantGroupModal/" + l.id), "text/html"), ids = {};
+          [].forEach.call(d.querySelectorAll("a[href]"), function (a) {
+            var t = a.getAttribute("href").match(/\/Tenant\/View\/(\d+)/i), nm = a.textContent.replace(/\s+/g, " ").trim();
+            if (t && nm && !ids[t[1]]) { ids[t[1]] = 1; names.push(nm); }
+          });
+        } catch (e) { /* counted as missed below */ }
+        if (names.length) names.forEach(function (nm) { out.tenants.push({ name: nm, address: l.addr, service: "Fully managed" }); });
+        else out.missed.push(l.addr);
+        progress(++n, lets.length);
+      }
+    }
+    await Promise.all([1, 2, 3, 4, 5, 6].map(worker));
+    return out;
   }
   var norm = function (s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, ""); };
   var col = function (t, re) { for (var i = 0; i < t.head.length; i++) if (re.test(t.head[i])) return i; return -1; };
@@ -100,7 +136,7 @@
 
   (async function () {
     try {
-      say("1 of 5 · Reading active tenancies (about a minute)…", 3, 60);
+      say("1 of 6 · Reading active tenancies (about a minute)…", 3, 40);
       var lets = await activeLettings();
       var iAddr = col(lets, /^address$/i), iSvc = col(lets, /^letting service$/i), iTen = col(lets, /^tenant$/i);
       var svcByAddr = {}, tenants = [];
@@ -109,6 +145,12 @@
         if (FULLY.test(r[iSvc])) svcByAddr[a] = true; else if (!(a in svcByAddr)) svcByAddr[a] = false;
         tenants.push({ name: r[iTen], address: r[iAddr], service: r[iSvc] });
       });
+      if (!lets.rows.length || iAddr < 0) throw new Error("the list of active tenancies came back empty");
+      var group = { tenants: [], missed: [], lettings: 0 };
+      say("2 of 6 · Reading everyone on each tenancy…", 40);
+      try { group = await everyTenant(function (n, of) { say("2 of 6 · Reading everyone on each tenancy… " + n + " of " + of, 40 + 24 * n / of); }); }
+      catch (e) { /* the tracker is told below that only the first list could be read */ }
+      tenants = tenants.concat(group.tenants);
       // An alert's "Property" is "1 High St, M1 1AA"; a letting's address is the full address with the same postcode.
       var managedByShort = function (prop) {
         var m = String(prop || "").match(/^(.*),\s*([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})$/i);
@@ -118,22 +160,22 @@
         return hit;
       };
 
-      say("2 of 5 · Reading the Right to Rent alert…", 62, 78);
+      say("3 of 6 · Reading the Right to Rent alert…", 65, 78);
       var rtrAll = await alertExport("TenantsWithoutRightToRent");
       var ip = col(rtrAll, /^property$/i);
       var rtr = { head: rtrAll.head, rows: rtrAll.rows.filter(function (r) { return managedByShort(r[ip]) === true; }) };
 
-      say("3 of 5 · Reading the insurance alert…", 80, 86);
+      say("4 of 6 · Reading the insurance alert…", 80, 86);
       var insAll = await alertWithLater("InsuranceDue");
       var is1 = col(insAll, /^service$/i);
       var ins = { head: insAll.head, rows: insAll.rows.filter(function (r) { return is1 < 0 || FULLY.test(r[is1]); }) };
 
-      say("4 of 5 · Reading the HMO licence alert…", 88, 92);
+      say("5 of 6 · Reading the HMO licence alert…", 88, 92);
       var hmoAll = await alertWithLater("HMOLicencesDue");
       var is2 = col(hmoAll, /^service$/i);
       var hmo = { head: hmoAll.head, rows: hmoAll.rows.filter(function (r) { return is2 < 0 || FULLY.test(r[is2]); }) };
 
-      say("5 of 5 · Reading the supplier insurance alert…", 93, 96);
+      say("6 of 6 · Reading the supplier insurance alert…", 93, 96);
       var sup = await alertWithLater("SuppliersWithPLInsuranceDue");
 
       var payload = {
@@ -147,7 +189,8 @@
         // Everyone still missing Right to Rent on 10ninety (any service) and every active tenancy, so the tracker can
         // tell "Right to Rent added" apart from "moved out" for tenants who have dropped off the alert.
         rtrNames: rtrAll.rows.map(function (r) { return r[0] + " | " + r[ip]; }),
-        tenants: tenants
+        tenants: tenants,
+        everyTenant: group.tenants.length > 0, missedLettings: group.missed   // could every tenant on a joint tenancy be read?
       };
 
       say("Opening Grovewell Trackers…", 98);

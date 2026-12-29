@@ -4110,7 +4110,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       step(1, "Show your bookmarks bar", "Press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd>. A thin bar appears under the address bar. (Skip this if you can already see it.)") +
       step(2, "Drag this button onto that bar", drag + '<div class="hint" style="margin-top:6px">Hold the mouse down on the blue button, move it up onto the bookmarks bar and let go. You only do this once on each computer.</div>') +
       step(3, "Open 10ninety", '<a class="btn small" href="https://litke.10ninety.co.uk/" target="_blank" rel="noopener">Open 10ninety ↗</a> <span class="hint">Sign in as normal. Any page will do.</span>') +
-      step(4, "Click “Sync to GWt” on your bookmarks bar", "A small box in the corner of 10ninety shows the progress (about a minute). When it's finished, the tracker opens with everything it found.") +
+      step(4, "Click “Sync to GWt” on your bookmarks bar", "A small box in the corner of 10ninety shows the progress (a few minutes). When it's finished, the tracker opens with everything it found.") +
       step(5, "Review and import", "For each section click <b>Review and import</b>. Anything already renewed on 10ninety is ticked Done for you. You'll see every change before anything is saved, and your own ticks, dates and notes are never overwritten. 10ninety itself is never changed.") +
       "</ol>";
   }
@@ -4138,7 +4138,11 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     if (rtrSec) {
       var onAlert = {}; (data.rtrNames || []).forEach(function (x) { onAlert[C.norm(x).replace(/[^a-z0-9|]/g, "")] = true; });
       var keyOf = function (name, prop) { return (C.norm(name) + "|" + C.norm(prop)).replace(/[^a-z0-9|]/g, ""); };
-      var ten = (data.tenants || []).map(function (t) { return { n: C.norm(t.name).replace(/[^a-z0-9]/g, ""), a: C.norm(t.address).replace(/[^a-z0-9]/g, "") }; });
+      var flat = function (v) { return C.norm(v).replace(/[^a-z0-9]/g, ""); };
+      var words = function (v) { return C.norm(v).split(/[^a-z0-9'\-]+/).filter(function (w) { return w && !/^(mr|mrs|ms|miss|dr|mx)$/.test(w); }); };
+      var ten = (data.tenants || []).map(function (t) { return { n: flat(t.name), a: flat(t.address), w: words(t.name), name: t.name }; });
+      var expCol = C.columnsOf(rtrSec).filter(function (c) { return c.kind === "date" && c.warn; })[0];
+      var missed = (data.missedLettings || []).map(flat);
       var rl = all.rules.filter(function (r) { return r.section_id === rtrSec.id; });
       all.records.filter(function (r) { return r.section_id === rtrSec.id && !C.isIgnored(r, rl) && !(rtrSec.confirmed_col && C.stepOn(r, rtrSec.confirmed_col)); }).forEach(function (r) {
         var f = r.fields || {};
@@ -4147,14 +4151,24 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
         var pc = (String(f.property || "").match(/([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})\s*$/i) || [])[1];
         pc = pc ? pc.toLowerCase().replace(/\s/g, "") : "";
         var live = nm && ten.some(function (t) { return t.n.indexOf(nm) >= 0 && (!pc || t.a.slice(-pc.length) === pc); });
-        dropped.push({ r: r, live: live });
+        // Who 10ninety has at this address now, and whether one of them is this person without a middle name.
+        var line = flat(String(f.property || "").replace(/,?\s*[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\s*$/i, "")), atHome = function (a) { return !!(line && pc && a.indexOf(line) === 0 && a.slice(-pc.length) === pc); };
+        var here = ten.filter(function (t) { return atHome(t.a); }), w = words(f.name);
+        if (!live && w.length > 1) live = here.some(function (t) { return t.w.length > 1 && t.w[0] === w[0] && t.w[t.w.length - 1] === w[w.length - 1]; });
+        var who = []; here.forEach(function (t) { if (t.name && who.indexOf(t.name) < 0) who.push(t.name); });
+        var exp = expCol ? C.parseDate(f[expCol.id]) || "" : "";
+        dropped.push({ r: r, live: live, old: live && !!exp && exp < C.todayISO(), who: who, unread: !live && (!data.everyTenant || missed.some(atHome)) });
       });
     }
     var dropHTML = rtrSec && dropped.length ? '<h2>Right to Rent: no longer on 10ninety\'s list</h2><p class="note" style="margin-top:-6px">These tenants were on the "without Right to Rent" list and aren\'t any more. Usually that means it was added on 10ninety, or they moved out. Click a name to open their row, and say what to do with each.</p>' +
       '<div class="panel"><table class="plain"><thead><tr><th>Tenant</th><th>Property</th><th>What it looks like</th><th>What to do</th></tr></thead><tbody>' +
       dropped.map(function (x, i) {
         return '<tr><td><a class="plainlink" href="' + sectHref(rtrSec.id, "r=" + encodeURIComponent(x.r.id)) + '" target="_blank" title="Open their row in a new tab"><b>' + esc(x.r.fields.name || "") + "</b></a></td><td>" + esc(x.r.fields.property || "") + "</td><td>" +
-          (x.live ? '<span class="pill update">Right to Rent added</span>' : '<span class="pill review">Not found among current tenants</span> <span class="hint">moved out, or the name is written differently on 10ninety</span>') +
+          (x.old ? '<span class="pill update">Right to Rent added</span> <span class="hint">the expiry date here is the old one, so copy the new one from 10ninety</span>' :
+            x.live ? '<span class="pill update">Right to Rent added</span>' :
+            x.unread ? '<span class="pill review">Couldn\'t check</span> <span class="hint">10ninety didn\'t send everyone on this tenancy, so look them up there</span>' :
+            x.who.length ? '<span class="pill review">Not found at this address</span> <span class="hint">10ninety has ' + esc(listNames(x.who)) + ' there now</span>' :
+            '<span class="pill review">Not found among current tenants</span> <span class="hint">moved out, or the name is written differently on 10ninety</span>') +
           '</td><td><select data-drop="' + i + '" data-rid="' + esc(x.r.id) + '" aria-label="What to do with ' + esc(x.r.fields.name || "") + '"><option value="">Leave as it is</option>' + (rtrSec.confirmed_col ? '<option value="ok"' + (x.live ? " selected" : "") + '>Has Right to Rent: tick Confirmed</option>' : "") + '<option value="out">Moved out: move to Ended</option></select></td></tr>';
       }).join("") + '</tbody></table></div><div style="margin-top:10px;display:flex;gap:10px;align-items:center"><button class="btn primary" id="dropGo">Apply</button><span class="hint" id="dropMsg"></span></div>' : "";
     var noLater = data.files.filter(function (f) { return f.later === false && syncSection(f.kind); }).map(function (f) { return syncSection(f.kind).name; });

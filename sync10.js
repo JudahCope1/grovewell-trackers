@@ -8,7 +8,8 @@
   if (window.__gwSyncRunning) return;
   window.__gwSyncRunning = true;
 
-  var box = document.createElement("div");
+  var old = document.getElementById("gwsBox"); if (old) old.remove();   // the finished box from last time
+  var box = document.createElement("div"); box.id = "gwsBox";
   box.style.cssText = "position:fixed;z-index:2147483647;right:20px;top:20px;width:340px;background:#1f2a44;color:#fff;font:14px/1.45 'Segoe UI',system-ui,sans-serif;border-radius:12px;padding:14px 16px;box-shadow:0 12px 32px rgba(0,0,0,.35)";
   box.innerHTML = '<b style="font-size:15px">Sync to Grovewell Trackers</b><div id="gwsMsg" style="margin-top:6px;color:#cfd6e4">Starting…</div>' +
     '<div style="margin-top:10px;height:8px;background:rgba(255,255,255,.15);border-radius:6px;overflow:hidden"><div id="gwsBar" style="height:100%;width:2%;background:#5fd18b;border-radius:6px;transition:width .6s ease"></div></div>' +
@@ -20,6 +21,14 @@
   function creepTo(max) { clearInterval(creep); creep = setInterval(function () { if (pct < max - 1) bar(pct + Math.max(0.3, (max - pct) / 40)); }, 700); }
   function say(t, p, max) { box.querySelector("#gwsMsg").textContent = t; if (p != null) bar(p); if (max) creepTo(max); else clearInterval(creep); }
   function done() { window.__gwSyncRunning = false; }
+  // The last step, left on screen until it's closed: a script can't always bring the tracker's tab to the front, but a click can.
+  function finish(t, label, go) {
+    say(t, 100);
+    box.querySelector("#gwsPct").innerHTML = '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button type="button" id="gwsX" style="font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:1px solid #5b6886;background:none;color:#fff;cursor:pointer">Close</button>' +
+      '<button type="button" id="gwsGo" style="font:inherit;font-size:14px;padding:7px 14px;border-radius:8px;border:0;background:#3f6fd9;color:#fff;cursor:pointer"></button></div>';
+    box.querySelector("#gwsGo").textContent = label;
+    box.querySelector("#gwsGo").onclick = go; box.querySelector("#gwsX").onclick = function () { box.remove(); };
+  }
 
   function parse(html) {
     var d = new DOMParser().parseFromString(html, "text/html");
@@ -87,7 +96,7 @@
       var listForm = [].filter.call(d2.querySelectorAll("form"), function (f) { return f.getAttribute("action") === "/Alerts/" + name; })[0];
       var kept = listForm && listForm.querySelector("[name=search]") ? listForm.querySelector("[name=search]").value.length : -1;
       var wide = parse(await post("/Alerts/Export" + name, listForm ? formData(listForm) : t2 ? formData(t2.form) : p));
-      var ie = col(wide, /^expiry date$/i), soon = Date.now() + 35 * 86400000;
+      var ie = col(wide, /expiry date$/i), soon = Date.now() + 35 * 86400000;
       out.later = ie >= 0 && wide.rows.some(function (r) { var m = String(r[ie] || "").match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m && new Date(m[3] + "-" + m[2] + "-" + m[1]).getTime() > soon; });
       if (!out.later || wide.head.join("|") !== base.head.join("|")) {
         out.why = (out.later ? "different columns" : "nothing later, " + wide.rows.length + " rows against " + base.rows.length) + "; " + (isGet ? "get" : "post") + " " + t.box.name + "; " + shape(d) + (t2 && t2.box ? "; kept " + t2.box.value : "; box gone") + "; list form search " + (kept < 0 ? "missing" : kept + " characters");
@@ -215,7 +224,10 @@
 
       say("Opening Grovewell Trackers…", 98);
       var w = window.open(GWT + "#sync10", "gwt-sync10");
-      if (!w) { say("Your browser blocked the new tab. Allow pop-ups for this site, then click Sync to GWt again."); done(); return; }
+      var show = function () { if (w && !w.closed) w.focus(); else w = window.open(GWT + "#sync10", "gwt-sync10"); };
+      if (!w) {   // the browser wouldn't open a tab by itself: it will for a click
+        await new Promise(function (go) { finish("Everything has been read. One click to see it.", "Open the results", function () { show(); if (w) go(); }); });
+      }
       var sent = false, tries = 0;
       window.addEventListener("message", function (e) {
         if (e.origin !== "https://judahcope1.github.io") return;
@@ -225,7 +237,7 @@
           return;
         }
         if (e.data === "gw10-ready" && !sent) { w.postMessage(payload, "https://judahcope1.github.io"); }
-        if (e.data === "gw10-got") { sent = true; say("Done - review the changes in the Grovewell Trackers tab. Leave this 10ninety tab open while you do.", 100); setTimeout(function () { box.remove(); }, 8000); done(); }
+        if (e.data === "gw10-got") { sent = true; finish("Done. The results are in the Grovewell Trackers tab. Leave this 10ninety tab open while you review them.", "See the results", show); done(); }
       });
       var t = setInterval(function () {
         tries++;

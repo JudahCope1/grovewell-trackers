@@ -4,6 +4,7 @@ What changed in Grovewell Trackers with each upload, newest first. The code afte
 
 ## 29 December 2026
 
+- **18:29, build 29k**: When the 10ninety sync finishes, its box stays on screen with a button that takes you to the results. Later expiry dates now come through for suppliers too. A Licensing import no longer offers a note the row already has when only the spacing differs. Includes 29j.
 - **17:43, build 29i** (acb135b): Fixed the 10ninety sync so later expiry dates for insurance, licences and suppliers are asked for correctly.
 - **17:34, build 29h** (ce09268): Choose how many rows show on a page (50, 100, 250 or all). The scroll bar no longer flickers while a long list saves, and is slimmer. Tables line up with the bar above. "New at top" jumps to the top. Includes 29g.
 - **17:21, build 29f** (e2a54c3): The sync now finds every tenant in a joint tenancy and shows each one's actual check. Dates in CSV imports are read as day/month, as typed.

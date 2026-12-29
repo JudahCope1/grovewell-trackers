@@ -586,7 +586,8 @@
     if (cellText(row.licence_type) && !ef.licence_type) fields.licence_type = cellText(row.licence_type);
     // Licence notes go into the row's Notes: added when 10ninety's note is new or has changed, never repeated or overwritten.
     var ln = cellText(row.licence_notes), lastLn = cellText(t.licence_notes_seen);
-    if (ln && ln !== lastLn && String(ef.notes || "").indexOf(ln) < 0) fields.notes = ef.notes ? ef.notes + "\n" + ln : ln;
+    var bare = function (x) { return String(x || "").toLowerCase().replace(/[^a-z0-9]+/g, ""); };   // spacing and line breaks don't make it a new note
+    if (ln && ln !== lastLn && (bare(ln) ? bare(ef.notes).indexOf(bare(ln)) : String(ef.notes || "").indexOf(ln)) < 0) fields.notes = ef.notes ? ef.notes + "\n" + ln : ln;
     if (ln) t.licence_notes_seen = ln;
     return { fields: fields, meta: meta, note: note };
   }

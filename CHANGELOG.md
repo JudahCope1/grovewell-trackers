@@ -4,6 +4,7 @@ What changed in Grovewell Trackers with each upload, newest first. The code afte
 
 ## 29 December 2026
 
+- **18:55, build 29l**: Any row in any section can be marked N/A when nothing is needed, from its Stage, its menu, or for several rows at once. It stays in the list, off the to-do list and with no reminders, and can be put back.
 - **18:29, build 29k**: When the 10ninety sync finishes, its box stays on screen with a button that takes you to the results. Later expiry dates now come through for suppliers too. A Licensing import no longer offers a note the row already has when only the spacing differs. Includes 29j.
 - **17:43, build 29i** (acb135b): Fixed the 10ninety sync so later expiry dates for insurance, licences and suppliers are asked for correctly.
 - **17:34, build 29h** (ce09268): Choose how many rows show on a page (50, 100, 250 or all). The scroll bar no longer flickers while a long list saves, and is slimmer. Tables line up with the bar above. "New at top" jumps to the top. Includes 29g.

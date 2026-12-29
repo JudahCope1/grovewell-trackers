@@ -1037,7 +1037,7 @@
     if (C.isIgnored(r, rules)) return { cls: "none", text: "N/A", title: "Ignored - nothing to do. Its ticks are kept and come back if you stop ignoring it.", tag: "" };
     var tag = r.is_new ? '<span class="stag2 new" title="Came in with the latest import">NEW</span>' : "";
     // Two separate things: Stage says where the work is, EXPIRED says the date has passed - at any stage.
-    if (st.state === "na") return { cls: "none", text: "N/A", title: "Marked N/A - nothing to do", tag: tag };
+    if (st.state === "na") return { cls: "none", text: "N/A", title: naText(r), tag: r.meta && r.meta.na && r.meta.na.why ? '<span class="endwhy">' + esc(r.meta.na.why) + "</span>" : tag };
     if (C.isExpired(cur, r) && !expiryShown()) tag += '<span class="stag2 exp" title="The expiry date has passed">EXPIRED</span>';
     // Finished but needing doing again - whether the expiry date has passed or 10ninety lists it as due - is one label: Due again.
     if (st.state === "expired" || (st.state === "done" && r.meta && r.meta.due_again)) return { cls: "bad", text: "Due again", tag: tag,
@@ -1116,7 +1116,11 @@
     var idle = C.isIgnored(rec, rules) || st.state === "na", again = !idle && si.text === "Due again", c = !idle && !again ? st.step : null;
     var plan = C.emailPlan(cur), chase = chaseCol(), text = "", more = "", btns = [];
     var ask = cols().filter(function (x) { return x.kind === "step" && !x.multi && isAsk(x); })[0];
-    if (idle) { text = esc(si.title) + "."; if (C.isEnded(rec)) btns.push(["back", "Bring back"]); }
+    if (idle) {
+      text = esc(si.title) + (/[.]$/.test(si.title) ? "" : ".");
+      if (C.isEnded(rec)) btns.push(["back", "Bring back"]);
+      else if (!C.isIgnored(rec, rules)) { text += " It gets no reminders, even if an expiry date passes."; btns.push(["unna", "Put back on the to-do list"]); }
+    }
     else if (again) {
       text = "This was finished, but " + (st.state === "expired" ? "its expiry date has passed" : "10ninety lists it as due again") + ". Start the renewal to go through the steps again. The old ticks are kept in its change history.";
       if (C.progressBand(cur, rec) === 4) btns.push(["renew", "Start renewal", 1]);
@@ -1136,6 +1140,7 @@
       if (c.optional && cur.allow_na) btns.push(["na", "Not needed"]);
       btns.push(["tick", "✓ Tick " + shortLabel(c), 1]);
     }
+    if (!idle && st.state !== "done" || again) btns.push(["rowna", "Mark as N/A…"]);
     var p = openPop(anchor, '<div class="spop"><div class="sp-t">' + esc(si.text) + '</div><p>' + text + "</p>" + (more ? '<p class="hint">' + more + "</p>" : "") +
       (btns.length ? '<div class="sp-b">' + btns.map(function (b) { return '<button type="button" class="btn small' + (b[2] ? " primary" : "") + '" data-sp="' + b[0] + '">' + esc(b[1]) + "</button>"; }).join("") + "</div>" : "") + "</div>");
     p.addEventListener("click", function (e) {
@@ -1148,6 +1153,8 @@
       else if (x === "chase") multiPop(anchor, rec, chase);
       else if (x === "renew") startRenewals([rec]);
       else if (x === "back") bringBack([rec]);
+      else if (x === "rowna") naRows([rec]);
+      else if (x === "unna") undoNA([rec]);
     });
   }
 
@@ -1181,6 +1188,7 @@
     ["Change a date, a note or a name", "Click it in the table, change it, and press Enter. Esc closes the box without saving."],
     ["Undo a mistake", "Press <b>Undo</b> at the bottom right of the table, or Ctrl+Z. It can go back several steps."],
     ["Say a step isn't needed", "Click the step's tick until it says N/A. For a green icon in Licensing, click it and choose N/A."],
+    ["Say nothing is needed for a whole row", "Click its <b>Stage</b>, then <b>Mark as N/A…</b>. It stays in the list as N/A, but it's off your to-do list and gets no reminders. If you already have the document, tick it as done and put in the expiry date instead, so you're reminded when it runs out. To undo it later, click <b>N/A</b>, then <b>Put back on the to-do list</b>."],
     ["Renew something that has expired", "Click the red <b>Due again</b>, then <b>Start renewal</b>. The steps start again and the old ticks are kept in the row's change history."],
     ["Add one by hand", "Open the tracker and click <b>+ Add</b> at the top right."],
     ["Bring in the latest from 10ninety", "Go to Home and click <b>Sync now</b>. A red dot on a tracker in the side menu means it's due. You see every change before anything is saved."],
@@ -1615,11 +1623,12 @@
   async function saveStep(rec, col, state, noUndo) {
     keep(rec);
     var before = rec.steps;
-    var filled = {}, oldS = before[col.id] || null, wasOn = !!oldS && oldS.v === true, isOn = !!state && state.v === true, entry = null;
+    var filled = {}, naWas = rec.meta && rec.meta.na, oldS = before[col.id] || null, wasOn = !!oldS && oldS.v === true, isOn = !!state && state.v === true, entry = null;
     if (!noUndo) {
       pushUndo(col.label, async function () {
         var x = byId[rec.id]; if (!x) return;
         await saveStep(x, col, oldS, true);
+        if (naWas && !(x.meta && x.meta.na)) await updateRecord(x, { meta: Object.assign({}, x.meta, { na: naWas }) }, true);
         for (var k in filled) if (x.fields[k] === filled[k]) await saveField(x, colById(k), "", true);   // what the tick filled in goes too
       });
       entry = undoStack[undoStack.length - 1];
@@ -1634,6 +1643,7 @@
     if (r.data && r.data.id) Object.assign(rec, r.data);
     savedNow();
     if (noUndo || !cur || !byId[rec.id]) return;
+    if (naWas && isOn && !wasOn) { if (await updateRecord(rec, withoutNA(rec), true)) toast("Ticked, so it isn't N/A any more"); }   // ticking a step means the row is in use again
     if (wasOn && !isOn && !col.multi) {
       toastUndo(state ? "Tick changed to " + (state.v === "na" ? "N/A" : "No") + "." : "Tick removed.", function () {
         var i = undoStack.indexOf(entry); if (i < 0) return;   // already undone
@@ -1977,7 +1987,7 @@
       });
     }
     byRules.forEach(function (r) { g3.push(["info", "Hidden by rule: " + (r.label || r.field + " " + r.mode + " '" + r.value + "'")]); });
-    groups.push(["", C.isEnded(rec) ? [["info", endedText(rec)], ["unend", "Bring back from Ended"]] : [["end", "End…"], ["sub", rec.ignored ? "Ignored" : "Ignore", g3]]]);
+    groups.push(["", C.isEnded(rec) ? [["info", endedText(rec)], ["unend", "Bring back from Ended"]] : [!C.progressIds(cur).length ? null : C.isNA(cur, rec) && !rec.ignored ? ["unna", "Put back on the to-do list"] : ["rowna", "Mark as N/A…"], ["end", "End…"], ["sub", rec.ignored ? "Ignored" : "Ignore", g3]].filter(Boolean)]);
     groups.push(["", g2]);
     groups.push(["", [["delete", "Delete this row…"]]]);
     var items = [];
@@ -2004,6 +2014,8 @@
       closePop();
       if (m === "end") endRows([rec]);
       else if (m === "unend") bringBack([rec]);
+      else if (m === "rowna") naRows([rec]);
+      else if (m === "unna") undoNA([rec]);
       else if (m === "ignore") updateRecord(rec, { ignored: true });
       else if (m === "unignore") updateRecord(rec, { ignored: false });
       else if (m.indexOf("rule:") === 0) { var c = colById(m.slice(5)); addRule(c.id, "equals", rec.fields[c.id]); }
@@ -2839,7 +2851,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     all.forEach(function (c) {
       if (c.kind === "step") { head.push(c.label, c.label + " date"); } else head.push(c.label);
     });
-    head.push("Ignored", "Ended", "Why it ended", "Imported in");
+    head.push("Ignored", "N/A, nothing needed", "Ended", "Why it ended", "Imported in");
     var bLabel = {}; batches.forEach(function (b) { bLabel[b.id] = b.label; });
     var aoa = [head].concat(sortRecords(records).map(function (r) {
       var row = [];
@@ -2850,7 +2862,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
         } else row.push(c.kind === "date" ? C.showDate(r.fields[c.id]) : (r.fields[c.id] || ""));
       });
       var en = C.isEnded(r) ? r.meta.ended : null;
-      row.push(!en && C.isIgnored(r, rules) ? "Yes" : "", en ? C.showDate(en.on) : "", en ? en.why : "", bLabel[r.batch_id] || "");
+      row.push(!en && C.isIgnored(r, rules) ? "Yes" : "", !en && C.isNA(cur, r) ? (r.meta && r.meta.na && r.meta.na.why) || "Yes" : "", en ? C.showDate(en.on) : "", en ? en.why : "", bLabel[r.batch_id] || "");
       return row;
     }));
     var ws = XLSX.utils.aoa_to_sheet(aoa);
@@ -2868,6 +2880,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
   function warnCols(sec) { return C.columnsOf(sec).filter(function (c) { return c.kind === "date" && (c.warn || c.id === "expiry"); }); }
   function daysUntil(iso) { return (new Date(iso + "T00:00:00") - new Date(C.todayISO() + "T00:00:00")) / 86400000; }
   function specialMatchIn(sec, r, kind) {
+    if (/^(chase|insp|issues)$/.test(kind) && C.isNA(sec, r)) return false;   // nothing needed on this row
     if (kind === "chase") { var cs = C.chaseState(sec, r); return C.emailPlan(sec).enabled && (cs.state === "due" || cs.state === "escalate" || cs.state === "expired"); }
     if (kind === "insp") return C.columnsOf(sec).some(function (c) { var v = r.fields[c.id]; return c.due && /^\d{4}-\d{2}-\d{2}$/.test(v || "") && daysUntil(v) <= 14; });
     if (kind === "issues") return Object.keys(r.steps || {}).some(function (k) { return r.steps[k] && r.steps[k].v === "no"; });
@@ -2961,7 +2974,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     var before = {};
     var errs = await pool(list.map(function (r) {
       return async function () {
-        var p = make(r), old = { ignored: r.ignored, meta: r.meta };
+        var p = make(r), old = { ignored: r.ignored, meta: r.meta }; if (p.steps) old.steps = r.steps;
         var x = await sb.from("records").update(p).eq("id", r.id);
         if (x.error) throw x.error;
         before[r.id] = old; Object.assign(r, p);
@@ -3042,6 +3055,44 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     var n = await patchEach(list, function (r) { var meta = Object.assign({}, r.meta); delete meta.ended; return { ignored: false, meta: meta }; }, "bring back");
     if (n) toastUndo(n + " " + oneNoun(n) + " brought back", doUndo);
   }
+  // ---------- N/A for a whole row: nothing is needed, now or later. It stays in the list with its ticks, and can be put back.
+  function naText(r) { var a = r.meta && r.meta.na; return a ? "Marked N/A" + (a.why ? " - " + a.why : "") + (a.by ? " (by " + personName(a.by) + " on " + C.showDate(a.at) + ")" : "") + ". Nothing to do" : "Marked N/A - nothing to do"; }
+  function naReasons() {
+    var n = noun();
+    return n === "tenants" ? ["Tenancy began before Right to Rent checks", "Not managed by us"] : n === "suppliers" ? ["Supplier no longer used"] :
+      /licen/i.test(cur.name) ? ["No licence needed here", "Not managed by us"] : ["Covered by the block's insurance", "Not managed by us", "Garage or land"];
+  }
+  function naRows(list) {
+    list = list.filter(function (r) { return !C.isEnded(r) && (r.ignored || !C.isNA(cur, r)); });
+    if (!list.length) { toast("Already N/A."); return; }
+    var who = list.length === 1 ? recLabel(cur, list[0]) : list.length + " " + noun(), last = colById(cur.confirmed_col), exp = C.expiryCols(cur).length > 0;
+    var m = modal("Mark " + who + " as N/A", '<p class="note">Use this when <b>nothing is needed</b>. ' + (list.length === 1 ? "The row stays" : "The rows stay") + " in the list as N/A, off your to-do list, with no reminders even if an expiry date passes. Ticks, dates and notes are kept, and you can put " + (list.length === 1 ? "it" : "them") + " back at any time.</p>" +
+      (last ? '<p class="note"><b>Already have what you need?</b> Don\'t use N/A. Tick <b>' + esc(shortLabel(last)) + "</b>" + (exp ? " and put in the expiry date, so you're reminded when it runs out" : "") + ".</p>" : "") +
+      '<div class="formgrid"><label>Reason (you can leave this blank)<input type="text" id="naWhy" list="naList" maxlength="80" autocomplete="off" placeholder="Pick one or type your own"></label></div><datalist id="naList">' + naReasons().map(function (x) { return '<option value="' + esc(x) + '">'; }).join("") + "</datalist>",
+      '<button class="btn" id="naNo">Cancel</button><button class="btn primary" id="naGo">Mark as N/A</button>');
+    m.q("#naNo").onclick = function () { m.remove(); };
+    m.q("#naWhy").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); m.q("#naGo").click(); } });
+    m.q("#naGo").onclick = async function () {
+      this.disabled = true;
+      var why = m.q("#naWhy").value.trim(), at = C.todayISO();
+      var n = await patchEach(list, function (r) { return { ignored: false, meta: Object.assign({}, r.meta, { na: { why: why, by: me.email, at: at } }) }; }, "mark as N/A");
+      m.remove();
+      if (n) toastUndo(n === 1 ? "Marked as N/A" : n + " " + noun() + " marked as N/A", doUndo);
+    };
+  }
+  async function undoNA(list) {
+    list = list.filter(function (r) { return !C.isEnded(r) && C.isNA(cur, r); });
+    if (!list.length) { toast("None of these are N/A."); return; }
+    var n = await patchEach(list, function (r) {
+      var p = { ignored: r.ignored, meta: Object.assign({}, r.meta) }; delete p.meta.na;
+      if (C.isNA(cur, { fields: r.fields, steps: r.steps, meta: p.meta })) {   // marked step by step: those N/As go too
+        p.steps = {}; Object.keys(r.steps || {}).forEach(function (k) { if (r.steps[k] && r.steps[k].v !== "na") p.steps[k] = r.steps[k]; });
+      }
+      return p;
+    }, "put back");
+    if (n) toastUndo(n === 1 ? "Back on the to-do list" : n + " " + noun() + " back on the to-do list", doUndo);
+  }
+  function withoutNA(r) { var x = Object.assign({}, r.meta); delete x.na; return { meta: x }; }
   function renderBulkBar() {
     var bar = $("bulkBar"), sel = selectedRecs();
     if (!sel.length) { bar.classList.add("hidden"); bar.innerHTML = ""; return; }
@@ -3056,12 +3107,14 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
         '<option value="clear">Clear</option></select><button class="btn small primary" id="bkApply">Apply</button>' : "") +
       (steps.length ? '<button class="btn small" id="bkRenew" title="Restart the steps on finished rows - the old round is kept in history">Start renewal</button>' : "") +
       (C.emailPlan(cur).enabled ? '<button class="btn small" id="bkMail" title="Write the emails one after another - rows for the same landlord go in one email">✉ Email</button>' : "") +
-      (F.view === "ended" ? '<button class="btn small" id="bkBack">Bring back</button>' : '<button class="btn small" id="bkEnd">End…</button><button class="btn small" id="bkIgn">Ignore</button><button class="btn small" id="bkUnign">Stop ignoring</button>') +
+      (F.view === "ended" ? '<button class="btn small" id="bkBack">Bring back</button>' : (steps.length ? (sel.every(function (r) { return !r.ignored && C.isNA(cur, r); }) ? '<button class="btn small" id="bkUnna">Put back on the to-do list</button>' : '<button class="btn small" id="bkNA">Mark as N/A…</button>') : "") + '<button class="btn small" id="bkEnd">End…</button><button class="btn small" id="bkIgn">Ignore</button><button class="btn small" id="bkUnign">Stop ignoring</button>') +
       '<button class="btn small danger" id="bkDel">Delete…</button><button class="btn small" id="bkClear">Clear selection</button>';
     if ($("bkAll")) $("bkAll").onclick = function () { pageAll.forEach(function (r) { selected[r.id] = true; }); render(); };
     var ap = $("bkApply");
     if (ap) ap.onclick = function () { bulkStep($("bkStep").value, $("bkState").value); };
     if ($("bkBack")) $("bkBack").onclick = function () { bringBack(selectedRecs()); };
+    if ($("bkNA")) $("bkNA").onclick = function () { naRows(selectedRecs()); };
+    if ($("bkUnna")) $("bkUnna").onclick = function () { undoNA(selectedRecs()); };
     if ($("bkEnd")) $("bkEnd").onclick = function () { endRows(selectedRecs()); };
     if ($("bkIgn")) $("bkIgn").onclick = function () { bulkPatch({ ignored: true }, "ignore"); };
     if ($("bkMail")) $("bkMail").onclick = function () { emailQueue(cur, selectedRecs()); };
@@ -3101,7 +3154,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       });
   }
   async function bulkStep(colId, state) {
-    var col = colById(colId), sel = selectedRecs(), before = {};
+    var col = colById(colId), sel = selectedRecs(), before = {}, naB = {};
     sel.forEach(keep);
     var st = state === "done" ? { v: true, d: C.todayISO() } : state === "no" ? { v: "no" } : state === "na" ? { v: "na" } : null;
     $("saved").textContent = "Saving " + sel.length + "…";
@@ -3116,6 +3169,10 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
         var res = await sb.rpc("set_record_step", { p_id: r.id, p_key: colId, p_state: keepDate ? r.steps[colId] : st });
         if (res.error) throw res.error;
         if (res.data && res.data.id) Object.assign(r, res.data);
+        if (st && st.v === true && r.meta && r.meta.na) {
+          var na0 = r.meta.na, cl = withoutNA(r), rn = await sb.from("records").update(cl).eq("id", r.id); if (rn.error) throw rn.error;
+          Object.assign(r, cl); naB[r.id] = na0;
+        }
       };
     }), 6);
     pushUndo(col.label + " on " + sel.length, function () {
@@ -3124,6 +3181,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
           var res = await sb.rpc("set_record_step", { p_id: id, p_key: colId, p_state: before[id] });
           if (res.error) throw res.error;
           if (byId[id] && res.data) Object.assign(byId[id], res.data);
+          if (naB[id] && byId[id]) { var bk = { meta: Object.assign({}, byId[id].meta, { na: naB[id] }) }, rb = await sb.from("records").update(bk).eq("id", id); if (rb.error) throw rb.error; Object.assign(byId[id], bk); }
         };
       }), 6).then(function () { render(); });
     });
@@ -4232,7 +4290,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       var onAlert = {}; (data.rtrNames || []).forEach(function (x) { onAlert[C.norm(x).replace(/[^a-z0-9|]/g, "")] = true; });
       var keyOf = function (name, prop) { return (C.norm(name) + "|" + C.norm(prop)).replace(/[^a-z0-9|]/g, ""); };
       var rl = all.rules.filter(function (r) { return r.section_id === rtrSec.id; });
-      all.records.filter(function (r) { return r.section_id === rtrSec.id && !C.isIgnored(r, rl) && !(rtrSec.confirmed_col && C.stepOn(r, rtrSec.confirmed_col)); }).forEach(function (r) {
+      all.records.filter(function (r) { return r.section_id === rtrSec.id && !C.isIgnored(r, rl) && !C.isNA(rtrSec, r) && !(rtrSec.confirmed_col && C.stepOn(r, rtrSec.confirmed_col)); }).forEach(function (r) {
         var f = r.fields || {};
         if (!onAlert[keyOf(f.name, f.property)]) dropped.push(Object.assign({ r: r }, syncLookup(data, f)));
       });

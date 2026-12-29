@@ -115,7 +115,7 @@
   function renewalPatch(section, rec, nowIso, why) {
     var meta = JSON.parse(JSON.stringify(rec.meta || {}));
     var exp = {}; expiryCols(section).forEach(function (c) { if ((rec.fields || {})[c.id]) exp[c.id] = rec.fields[c.id]; });
-    delete meta.due_again;
+    delete meta.due_again; delete meta.na;
     meta.rounds = (Array.isArray(meta.rounds) ? meta.rounds : []).concat([{ ended: nowIso.slice(0, 10), why: why || "", steps: rec.steps || {}, expiry: exp }]);
     meta.renewal = meta.rounds.length + 1;
     return { steps: {}, meta: meta, is_new: true };
@@ -134,7 +134,9 @@
   }
   // N/A row: everything between asking and the final tick is N/A, so there's nothing to finish off either
   // (e.g. a garage or a property that isn't managed). The last box doesn't need marking as well.
+  // A whole row can also be marked N/A (meta.na: who, when, why). Its ticks are kept, and nothing is asked for until it's put back.
   function isNA(section, rec) {
+    if (rec.meta && rec.meta.na) return true;
     var ask = askIds(section), v = function (id) { return stepValue(rec, id); }, opt = {};
     columnsOf(section).forEach(function (c) { if (c.optional) opt[c.id] = 1; });
     var ids = progressIds(section).filter(function (id) { return !(opt[id] && !v(id)); });   // an optional step left blank doesn't matter
@@ -1010,6 +1012,7 @@
   // Where a row is in the chasing: replied / new (never emailed) / due / waiting / escalate / escalated
   function chaseState(section, rec, plan, today) {
     plan = plan || emailPlan(section); today = today || todayISO();
+    if (isNA(section, rec)) return { state: "replied" };   // nothing needed, so nobody to chase
     if (plan.stop.some(function (id) { return stepOn(rec, id); })) {
       // Finished before, but the expiry date has passed -> needs a renewal email
       if (isExpired(section, rec, today)) {

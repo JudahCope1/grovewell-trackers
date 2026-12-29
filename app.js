@@ -290,6 +290,7 @@
     $("navAudit").classList.toggle("on", view === "audit");
     $("navSettings").classList.toggle("on", view === "settings");
     $("navTemplates").classList.toggle("on", view === "templates");
+    $("navHelp").classList.toggle("on", view === "help");
     renderSidebar();
   }
   function setFavicon(href) { $("favicon").href = href || "assets/gwt.ico"; }
@@ -335,10 +336,11 @@
         else if (q.k === "dupes") $("dupBtn").click();
         else if (q.k) {   // a fixed list, so a row you update stays put until you leave or choose Show all
           F.only = records.filter(function (r) { return !C.isIgnored(r, rules) && specialMatch(r, q.k); }).map(function (r) { return r.id; });
-          F.onlyLabel = SPECIAL_NAMES[q.k] || ""; render(); renderChip();
+          F.onlyLabel = q.k.indexOf("j_") === 0 ? "· " + jobText(cur, q.k.slice(2)) : SPECIAL_NAMES[q.k] || ""; render(); renderChip();
         }
       } else if ("audit" in q) await showAudit();
       else if ("templates" in q) await showTemplates();
+      else if ("help" in q) showHelp();
       else if ("sync10" in q) await showSync10();
       else if ("settings" in q && me.is_admin) await showSettings();
       else await showHome();
@@ -388,7 +390,7 @@
     prefs.summary = false;   // the Summary panel only opens when you click it, never by itself
     freshView = true; $("gridwrap").scrollTop = 0; $("gridwrap").scrollLeft = 0;
     fillSearchIn();
-    $("sectTitle").textContent = cur.name;
+    $("sectTitle").textContent = cur.name; $("sectAbout").textContent = aboutSec(cur); $("addRowBtn").textContent = "+ Add " + oneNoun(1);
     $("barLogo").innerHTML = tileHTML(cur, true);
     var fav = cur.icon ? "assets/" + cur.icon.replace(".png", "-128.png") : null;
     if (!quiet) setFavicon(fav);
@@ -708,10 +710,13 @@
     var list = [["all", "All"]].concat(steps ? [["ours", "For you to do"], ["wait", "Waiting"], ["4", "Done"]] : [], warnCols(cur).length ? [["exp", "Expired"]] : []);
     n.ended = records.filter(C.isEnded).length;
     if (n.ended || F.view === "ended") list.push(["ended", "Ended"]);
+    var PT = { all: aboutSec(cur), ours: "The next step on these is yours. Click a blue stage to see what to do.", wait: "You've done your part on these. Click an amber stage to see when they were last contacted, or to chase.",
+      "4": "Every step is ticked. Nothing to do.", exp: "The expiry date on these has passed, whatever stage they're at.", ended: "Finished with, and kept for the record." };
     var own = F.only || F.special || F.step;   // a list opened from somewhere else: none of the buttons is what you're seeing
+    $("sectAbout").textContent = PT[own ? "all" : F.view === "ended" ? "ended" : F.view === "active" ? F.prog : "all"] || PT.all;   // one line on what you're looking at
     $("pills").innerHTML = list.map(function (p) {
       var on = !own && (p[0] === "ended" ? F.view === "ended" : F.view !== "ended" && F.prog === p[0]);
-      return '<button data-pill="' + p[0] + '" class="' + (on ? "on " : "") + (p[0] === "exp" && n.exp ? "exp " : "") + (n[p[0]] ? "" : "zero") + '" aria-pressed="' + on + '">' + p[1] + "<b>" + n[p[0]] + "</b></button>";
+      return '<button data-pill="' + p[0] + '" class="' + (on ? "on " : "") + (p[0] === "exp" && n.exp ? "exp " : "") + (n[p[0]] ? "" : "zero") + '" aria-pressed="' + on + '" title="' + esc(p[0] === "all" ? "Everything in this tracker" : PT[p[0]]) + '">' + ({ ours: '<i class="pd you"></i>', wait: '<i class="pd wait"></i>', "4": '<i class="pd done"></i>' }[p[0]] || "") + p[1] + "<b>" + n[p[0]] + "</b></button>";
     }).join("");
   }
   $("pills").addEventListener("click", function (e) {
@@ -978,14 +983,14 @@
     var allowNo = !!(cur.settings && cur.settings.allow_no);
     var plain = v === "no" && plainNo(c), idle = !v && (C.isIgnored(r, rules) || C.isNA(cur, r));   // ignored rows need nothing doing: blanks read N/A (nothing saved is changed)
     var cls = v === true ? " on" : v === "no" && !plain ? " no" : v || idle ? " na" : "";
-    var mark = v === true ? "✓" : v === "na" || idle ? "N/A" : v === "no" ? "No" : "Not yet";
+    var mark = v === true ? "✓" : v === "na" || idle ? "N/A" : v === "no" ? "No" : nextCls(c, v) === " nxy" ? "To do" : "Not yet";
     var last = v === true ? lastContact(r, c) : "", later = !!last && last !== (s.d || "") && !!chaseCol();   // later: the chip shows a chase, not the first request
     var date = last ? C.showDate(last) : "";
     var title = idle ? "Not needed - this row is " + (C.isEnded(r) ? "ended" : C.isIgnored(r, rules) ? "ignored" : "N/A") :
       v === true ? (later ? (s.d ? "First on " + C.showDate(s.d) + ", l" : "L") + "ast contacted on " + date : "Done" + (date ? " on " + date : "")) + ". Click for " + (allowNo ? "No" : cur.allow_na ? "N/A" : "untick") :
       v === "no" ? (plain ? "Not yet - this isn't counted as an issue" : "Marked No - an issue to sort out") + ". Click for " + (cur.allow_na ? "N/A" : "blank") :
-      v === "na" ? "Not applicable. Click to clear" : "Click to tick (today's date is filled in)";
-    return '<td data-col="' + esc(c.id) + '" class="stepc"><div class="tk' + cls + '"><button class="tkb" data-act="step" title="' + esc(name + ": " + title) + '" aria-label="' + esc(name + ": " + (v === true ? "done" : v ? mark : "not done")) + '">' + mark + "</button>" +
+      v === "na" ? "Not applicable. Click to clear" : (nextCls(c, v) === " nxy" ? "This is the next step. " : "") + "Click to tick when it's done (today's date is filled in)";
+    return '<td data-col="' + esc(c.id) + '" class="stepc"><div class="tk' + cls + nextCls(c, v) + '"><button class="tkb" data-act="step" title="' + esc(name + ": " + title) + '" aria-label="' + esc(name + ": " + (v === true ? "done" : v ? mark : "not done")) + '">' + mark + "</button>" +
       (v === true ? '<button class="tkd' + (date ? "" : " empty") + '" data-act="' + (later ? "multi" : "sdate") + '"' + (later && chaseCol() ? ' data-mc="' + esc(chaseCol().id) + '"' : "") + ' title="' + (later ? "Last contacted " + date + ". Click to see every date" : date ? "Change the date" : "Add the date") + '">' + (date ? yy(last) : "no date") + "</button>" : "") + "</div>" + followNote(r, c) + "</td>";
   }
   var STEP_ICONS = {
@@ -1001,7 +1006,7 @@
       var s = (r.steps && r.steps[c.id]) || null, v = s ? s.v : false, name = shortLabel(c), off = !v && idle;
       var cls = v === true ? " on" : v === "no" ? " no" : v || off ? " na" : "";
       var tip = name + ": " + (v === true ? "done" + (s.d ? " on " + C.showDate(s.d) : ", no date") + ". Click to change the date or untick it" : v === "na" || off ? "not needed" + (off ? "" : ". Click to change it") : v === "no" ? "marked No. Click to change it" : "not yet. Click to tick it");
-      return '<button class="ic' + cls + '" data-act="icon" data-ic="' + esc(c.id) + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '"><span class="icb">' +
+      return '<button class="ic' + cls + nextCls(c, v) + '" data-act="icon" data-ic="' + esc(c.id) + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '"><span class="icb">' +
         (v === "na" || off ? "N/A" : v === "no" ? "No" : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (STEP_ICONS[c.icon] || STEP_ICONS.start) + "</svg>") +
         '</span><span class="icl">' + esc(name.replace(/^Documents sent$/, "Documents")) + "</span></button>";
     }).join("") + "</div></td>";
@@ -1036,36 +1041,160 @@
     if (C.isExpired(cur, r) && !expiryShown()) tag += '<span class="stag2 exp" title="The expiry date has passed">EXPIRED</span>';
     // Finished but needing doing again - whether the expiry date has passed or 10ninety lists it as due - is one label: Due again.
     if (st.state === "expired" || (st.state === "done" && r.meta && r.meta.due_again)) return { cls: "bad", text: "Due again", tag: tag,
-      title: st.state === "expired" ? "Finished, but the expiry date has passed. Start the renewal from the ⋯ menu." : "Finished, but 10ninety lists it as due again (" + C.showDate(r.meta.due_again.on) + "). Start the renewal from the ⋯ menu." };
-    if (st.state === "done") return { cls: "done", text: "Done", title: "All steps done", tag: tag };
+      title: (st.state === "expired" ? "Finished, but the expiry date has passed." : "Finished, but 10ninety lists it as due again (" + C.showDate(r.meta.due_again.on) + ").") + " Click to renew it" };
+    if (st.state === "done") return { cls: "done", text: "Done", title: "Every step is done", tag: tag };
     if (st.state === "issue") return { cls: "bad", text: "Issue: " + nm(st.step), title: nm(st.step) + " is marked No / issue", tag: tag };
-    if (st.state === "none") return { cls: "none", text: r.meta && r.meta.renewal ? "Renewal - not started" : "Not started", title: "Nothing ticked yet - next: " + stagePhrase(st.step), tag: tag };
-    return { cls: "wait", text: stagePhrase(st.step), title: "Holding at " + st.step.label, tag: tag };
+    var yours = C.progressGroup(cur, r) !== "wait";
+    return { cls: yours ? "you" : "wait", tag: tag, step: st.step.id, text: (st.state === "none" && r.meta && r.meta.renewal ? "Renewal: " : "") + stagePhrase(st.step),
+      title: (yours ? "For you to do" : "Waiting for someone else") + ". Click to see what to do" };
   }
-  // What the next step means in plain words ("Waiting for documents", not just the column's name).
+  // What the next step means in plain words: an instruction when it's ours to do, "Waiting for..." when it's someone else's.
   function stagePhrase(c) {
     if (c.stage) return c.stage;   // a section can set its own wording on a step
     var l = (c.label + " " + (c.short || "")).toLowerCase();
-    if (/landlord emailed/.test(l)) return "To email landlord";
+    if (/landlord emailed/.test(l)) return "Email the landlord";
     if (/application (in progress|started)/.test(l)) return "Waiting for go-ahead";
-    if (/application submitted/.test(l)) return "Application to submit";
-    if (/council documents sent/.test(l)) return "Documents to send";
+    if (/application submitted/.test(l)) return "Submit application";
+    if (/council documents sent/.test(l)) return "Send documents";
     if (/insurance received|policy received/.test(l)) return "Waiting for documents";
     if (/licen[cs]e (received|in)/.test(l)) return "Waiting for licence";
     if (/doc(ument)?s? received|received/.test(l)) return "Waiting for documents";
-    if (/confirm/.test(l)) return "Ready to confirm";
-    if (/request|initial email|emailed|email sent|^email/.test(l)) return "To request";
-    if (/application|applied/.test(l)) return "Ready to apply";
-    if (/fee/.test(l)) return "Fee to pay";
-    if (/saved/.test(l)) return "To save in folder";
-    if (/copied/.test(l)) return "To copy to property folder";
-    if (/dates entered/.test(l)) return "To enter dates on 10ninety";
-    if (/10ninety/.test(l)) return "To update 10ninety";
+    if (/confirm/.test(l)) return "Check and confirm";
+    if (/request|initial email|emailed|email sent|^email/.test(l)) return "Request documents";
+    if (/application|applied/.test(l)) return "Submit application";
+    if (/fee/.test(l)) return "Pay the fee";
+    if (/saved/.test(l)) return "Save in folder";
+    if (/copied/.test(l)) return "Copy to property folder";
+    if (/dates entered/.test(l)) return "Enter dates on 10ninety";
+    if (/10ninety/.test(l)) return "Update 10ninety";
     return "Next: " + (c.short || c.label);
   }
   function stageCell(r) {
     var si = stageInfo(r);
-    return '<td class="stagec" data-col="__stage">' + (si ? '<span class="stg ' + si.cls + '" title="' + esc(si.title) + '">' + esc(si.text) + "</span>" + (si.tag ? '<div class="stags">' + si.tag + "</div>" : "") : "") + "</td>";
+    return '<td class="stagec" data-col="__stage">' + (si ? '<button type="button" class="stg ' + si.cls + '" data-act="stage" aria-haspopup="true" title="' + esc(si.title) + '">' + esc(si.text) + "</button>" + (si.tag ? '<div class="stags">' + si.tag + "</div>" : "") : "") + "</td>";
+  }
+
+  // ================================================================= what each step asks of you, in plain words (Stage pop-up, How it works)
+  function kindOfSec(sec) {
+    if (sec.import_preset === "rtr_10ninety" || /right to rent/i.test(sec.name)) return "rtr";
+    if (/supplier/i.test(sec.name)) return "sup";
+    if (/licen[cs]/i.test(sec.name)) return "lic";
+    if (sec.import_preset === "ins_10ninety" || /insurance/i.test(sec.name)) return "ins";
+    return "";
+  }
+  var ABOUT = {
+    rtr: "Checks that every tenant has the right to rent, and shows when a check runs out.",
+    ins: "Keeps an up-to-date insurance policy on file for every landlord's property.",
+    sup: "Keeps an up-to-date insurance certificate on file for every supplier.",
+    lic: "Follows each property's licence from the first email to the landlord until the licence arrives."
+  };
+  function aboutSec(sec) { return ABOUT[kindOfSec(sec)] || (C.stepIds(sec).length ? "Follows each row through its steps until it's done." : "A plain list to look things up in."); }
+  function whoFor(sec) { return { rtr: "the tenant", sup: "the supplier", ins: "the landlord", lic: "the landlord" }[kindOfSec(sec)] || "them"; }
+  function stepHelp(sec, c) {
+    var who = whoFor(sec), k = kindOfSec(sec), p = stagePhrase(c), tick = " Then tick <b>" + esc(shortLabel(c)) + "</b>.";
+    var papers = k === "rtr" ? "Right to Rent documents" : k === "ins" || k === "sup" ? "current insurance documents" : "documents";
+    if (c.stage) return "Do this, then tick <b>" + esc(shortLabel(c)) + "</b>.";
+    switch (p) {
+      case "Request documents": return "Ask " + who + " for their " + papers + "." + tick;
+      case "Waiting for documents": return "Nothing to do until " + who + " " + (who === "them" ? "send" : "sends") + " the documents. Chase if it's been a while. When they arrive, tick <b>" + esc(shortLabel(c)) + "</b>.";
+      case "Check and confirm": return "The documents are in. Check them." + tick;
+      case "Update 10ninety": return "The documents are in. Put the new details on 10ninety." + tick;
+      case "Email the landlord": return "Email the landlord about the licence." + tick;
+      case "Waiting for go-ahead": return "Nothing to do until the landlord says go ahead. When they do, start the application and tick <b>" + esc(shortLabel(c)) + "</b>.";
+      case "Submit application": return "Finish the application and send it to the council." + tick;
+      case "Send documents": return "Send the council any documents it asked for." + tick + (c.optional ? " If it didn't ask for any, carry on to the next step." : "");
+      case "Pay the fee": return "Pay the council's fee." + tick;
+      case "Waiting for licence": return "Nothing to do until the council sends the licence. When it arrives, tick <b>" + esc(shortLabel(c)) + "</b> and put in the new expiry date.";
+    }
+    return "Do this, then tick <b>" + esc(shortLabel(c)) + "</b>.";
+  }
+  // Whose turn a step is: ours, unless it's something that has to come in.
+  function stepIsWait(c) { return C.isReceipt(c) || !!c.soft; }
+  // Clicking the Stage says what it means and offers the next thing to do, right there.
+  function stagePop(anchor, rec) {
+    var si = stageInfo(rec), st = C.stageOf(cur, rec); if (!si || !st) return;
+    var idle = C.isIgnored(rec, rules) || st.state === "na", again = !idle && si.text === "Due again", c = !idle && !again ? st.step : null;
+    var plan = C.emailPlan(cur), chase = chaseCol(), text = "", more = "", btns = [];
+    var ask = cols().filter(function (x) { return x.kind === "step" && !x.multi && isAsk(x); })[0];
+    if (idle) { text = esc(si.title) + "."; if (C.isEnded(rec)) btns.push(["back", "Bring back"]); }
+    else if (again) {
+      text = "This was finished, but " + (st.state === "expired" ? "its expiry date has passed" : "10ninety lists it as due again") + ". Start the renewal to go through the steps again. The old ticks are kept in its change history.";
+      if (C.progressBand(cur, rec) === 4) btns.push(["renew", "Start renewal", 1]);
+    } else if (st.state === "done") text = "Every step is done. Nothing to do.";
+    else {
+      var asks = isAsk(c), licence = /licen[cs]e/i.test(c.label), wait = stepIsWait(c);
+      text = st.state === "issue" ? "<b>" + esc(shortLabel(c)) + "</b> is marked No, so there's a problem to sort out. Once it's sorted, tick it." : stepHelp(cur, c);
+      if (wait && !licence && ask) {
+        var d = lastContact(rec, ask), n = d ? daysSince(d + "T00:00:00") : null;
+        if (d) more = "Last contacted " + esc(C.showDate(d)) + " (" + (n <= 0 ? "today" : n === 1 ? "yesterday" : n + " days ago") + ").";
+      }
+      if (plan.enabled && (asks || (wait && !licence))) {
+        if (C.splitEmails(rec.fields[plan.to]).length) btns.push(["mail", asks ? "✉ Write the email" : "✉ Chase by email"]);
+        else { more = (more ? more + " " : "") + "There's no email address on this row."; btns.push(["addr", "Add an email address"]); }
+      }
+      if (wait && !licence && chase) btns.push(["chase", "Log a chase"]);
+      if (c.optional && cur.allow_na) btns.push(["na", "Not needed"]);
+      btns.push(["tick", "✓ Tick " + shortLabel(c), 1]);
+    }
+    var p = openPop(anchor, '<div class="spop"><div class="sp-t">' + esc(si.text) + '</div><p>' + text + "</p>" + (more ? '<p class="hint">' + more + "</p>" : "") +
+      (btns.length ? '<div class="sp-b">' + btns.map(function (b) { return '<button type="button" class="btn small' + (b[2] ? " primary" : "") + '" data-sp="' + b[0] + '">' + esc(b[1]) + "</button>"; }).join("") + "</div>" : "") + "</div>");
+    p.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-sp]"); if (!b) return;
+      var x = b.getAttribute("data-sp"); closePop();
+      if (x === "tick") saveStep(rec, c, { v: true, d: C.todayISO() });
+      else if (x === "na") saveStep(rec, c, { v: "na" });
+      else if (x === "mail") mailMenu(anchor, cur, [rec]);
+      else if (x === "addr") contactPop(anchor, rec, colById(plan.to));
+      else if (x === "chase") multiPop(anchor, rec, chase);
+      else if (x === "renew") startRenewals([rec]);
+      else if (x === "back") bringBack([rec]);
+    });
+  }
+
+  // ================================================================= How it works
+  var SAMPLES = [["you", "Request documents", "Blue: your turn", "The next step is yours. Click it to see what to do."],
+    ["wait", "Waiting for documents", "Amber: waiting", "You've done your part and someone else needs to reply. Chase if it's been a while."],
+    ["done", "Done", "Green: finished", "Every step is ticked. Nothing to do until it expires."],
+    ["bad", "Due again", "Red: needs sorting", "It was finished but has run out, or a step is marked No because there's a problem."],
+    ["none", "N/A", "Grey: not needed", "Nothing to do on this row."]];
+  function keyHTML() {
+    return '<div class="hkey">' + SAMPLES.map(function (x) { return '<div><span class="stg ' + x[0] + '">' + x[1] + "</span></div><div><b>" + x[2] + "</b><br>" + x[3] + "</div>"; }).join("") +
+      '<div><b class="xd">09/12/26</b></div><div><b>Expiry dates</b><br>Red has passed, <span style="color:#b54708">amber</span> runs out within 30 days, <span style="color:#1f6b3d">green</span> has longer left.</div></div>';
+  }
+  function flowHTML(sec) {
+    var st = C.columnsOf(sec).filter(function (c) { return c.kind === "step" && !c.chaser && !isNoEmailStep(c); });
+    return '<ol class="hflow">' + st.map(function (c) { var w = stepIsWait(c); return '<li class="' + (w ? "wait" : "you") + '"><b>' + esc(stagePhrase(c)) + "</b>" + (c.optional ? ' <span class="hint">(only if asked)</span>' : "") + "<div>" + stepHelp(sec, c) + "</div></li>"; }).join("") + "</ol>";
+  }
+  function showSecHelp() {
+    var m = modal("How " + cur.name + " works", "<p>" + esc(aboutSec(cur)) + " Each " + esc(oneNoun(1)) + " has its own row" + (C.stepIds(cur).length ? ", and these are the steps it goes through:</p>" + flowHTML(cur) : ".</p>") +
+      "<h4>What the colours mean</h4>" + keyHTML(), '<a class="btn" href="#help" data-nav id="shFull">See the full guide</a><button class="btn primary" id="shOk">Close</button>');
+    m.q("#shOk").onclick = function () { m.remove(); };
+    m.q("#shFull").addEventListener("click", function () { m.remove(); });
+  }
+  var STARTER = [["Pick a job", "Home lists what needs doing in each tracker. Click a job to see just those rows."],
+    ["Click the blue stage", "Each row's <b>Stage</b> says what's next. Click it and it tells you what to do, and can open the email for you."],
+    ["Tick it when it's done", "The row moves on to its next step by itself. If you tick something by mistake, press <b>Undo</b>."]];
+  function starterHTML() { return '<ol class="hstart">' + STARTER.map(function (x) { return "<li><div><b>" + x[0] + "</b><div>" + x[1] + "</div></div></li>"; }).join("") + "</ol>"; }
+  var HOWTO = [
+    ["Email someone", "Click the row's blue or amber <b>Stage</b>, or the envelope under <b>Contact</b>. Pick a template and Outlook opens with the email written. Send it from there, then answer <b>Yes</b> at the bottom of the tracker so the date is recorded."],
+    ["Chase someone who hasn't replied", "Click <b>Waiting</b> above the table, then click a row's amber <b>Stage</b>. It shows when they were last contacted, and lets you email them again or log a phone call as a chase."],
+    ["Change a date, a note or a name", "Click it in the table, change it, and press Enter. Esc closes the box without saving."],
+    ["Undo a mistake", "Press <b>Undo</b> at the bottom right of the table, or Ctrl+Z. It can go back several steps."],
+    ["Say a step isn't needed", "Click the step's tick until it says N/A. For a green icon in Licensing, click it and choose N/A."],
+    ["Renew something that has expired", "Click the red <b>Due again</b>, then <b>Start renewal</b>. The steps start again and the old ticks are kept in the row's change history."],
+    ["Add one by hand", "Open the tracker and click <b>+ Add</b> at the top right."],
+    ["Bring in the latest from 10ninety", "Go to Home and click <b>Sync now</b>. A red dot on a tracker in the side menu means it's due. You see every change before anything is saved."],
+    ["Take out a tenant or property that has left", "Click <b>⋯</b> at the start of the row, then <b>End…</b> to move it out of the list. It's kept under <b>Ended</b> and can be brought back."],
+    ["Update several rows at once", "Tick the boxes at the start of the rows. A bar appears with everything you can do to them together."],
+    ["See who changed something", "Click <b>⋯</b> then <b>Change history</b> for one row, or <b>Audit trail</b> in the side menu for everything."]];
+  function showHelp() {
+    showView("help");
+    $("page").innerHTML = '<div class="page helppage"><h1>How it works</h1><p class="sub">Each tracker is a list. Every row goes through a few steps, and the tracker shows whose turn it is.</p>' +
+      starterHTML() + '<h2>What the colours mean</h2><div class="hbox">' + keyHTML() + "</div>" +
+      '<h2>What each tracker is for</h2><div class="hsecs">' + sections.map(function (s) {
+        return '<details class="hfold"><summary><span class="ft">' + tileHTML(s) + "<span>" + esc(s.name) + '<small>' + esc(aboutSec(s)) + '</small></span></span></summary><div class="fbody">' + flowHTML(s) + '<a class="btn small" href="' + sectHref(s.id) + '" data-nav>Open ' + esc(s.name) + "</a></div></details>";
+      }).join("") + '</div><h2>How do I…</h2><div class="hsecs">' + HOWTO.map(function (x) { return '<details class="hfold"><summary><span class="ft">' + x[0] + '</span></summary><div class="fbody">' + x[1] + "</div></details>"; }).join("") + "</div></div>";
+    $("pageView").scrollTop = 0;
   }
   function subLine(r, c) {
     var v = String((r.fields || {})[c.id] || "");
@@ -1109,7 +1238,10 @@
     return { color: "#1f6b3d", title: "Valid" };
   }
 
+  var nextStep = null;   // the row being drawn: its next step, and whose turn it is
+  function nextCls(c, v) { return nextStep && nextStep.id === c.id && v !== true && v !== "na" ? " " + nextStep.cls : ""; }
   function rowHTML(r, shown) {
+    var nx = stageInfo(r); nextStep = nx && nx.step ? { id: nx.step, cls: nx.cls === "wait" ? "nxw" : "nxy" } : null;
     var band = bandOf(r);
     // Colour shows progress only (a finished row stays green even once it has expired); the EXPIRED label says it has expired.
     var bg = "#fff";   // the Stage column says where each row is; rows stay white
@@ -1213,8 +1345,8 @@
     var token = ++renderToken;
     lastGroups = [];
     if (!list.length) {
-      body = '<tr><td colspan="' + span + '" class="empty-state">' + (records.length ? "Nothing matches these filters." :
-        "No " + noun() + " yet. Use Import" + (me.is_admin ? " (or bring across your desktop tracker's data there)" : "") + ", or + Add row.") + "</td></tr>";
+      body = '<tr><td colspan="' + span + '" class="empty-state">' + (records.length ? (F.search ? "Nothing matches your search." : F.only || F.special || F.step || F.batch || F.view !== "active" ? "Nothing matches these filters." : { ours: "Nothing for you to do here ✓", wait: "Nothing is waiting on anyone ✓", "4": "Nothing is finished yet.", exp: "Nothing has expired ✓" }[F.prog] || "Nothing to show.") :
+        "No " + noun() + " yet. Bring them in with Settings, then Import a file" + (me.is_admin ? " (or bring across your desktop tracker's data there)" : "") + ", or add one with + Add " + oneNoun(1) + ".") + "</td></tr>";
     } else if (groupColId()) {
       var groups = simpleGroups(list, groupColId());
       groups.forEach(function (g) {
@@ -1357,6 +1489,7 @@
     var rec = byId[tr.getAttribute("data-id")];
     var td = e.target.closest("td[data-col]");
     var col = td && colById(td.getAttribute("data-col"));
+    if (act === "stage") { stagePop(actEl, rec); return; }
     if (act === "menu") { rowMenu(rec, actEl); return; }
     if (act === "contact") { contactPop(actEl, rec, colById(actEl.getAttribute("data-part"))); return; }
     if (act === "sel") { if (actEl.checked) selected[rec.id] = true; else delete selected[rec.id]; renderBulkBar(); return; }
@@ -1867,6 +2000,7 @@
   }
 
   // ---------- your columns (show / hide, widths)
+  $("secHelpBtn").addEventListener("click", showSecHelp);
   $("viewColsBtn").addEventListener("click", function () {
     var m = modal("Columns - your view", '<p class="note">Choose which columns you see. This only changes your own screen. Drag a column\'s right edge in the grid to make it wider or narrower (double-click the edge to reset).</p>' +
       '<div class="collist">' + (C.progressIds(cur).length ? [{ id: "__stage", label: "Stage", kind: "stage" }] : []).concat(cols()).map(function (c) {
@@ -2120,7 +2254,7 @@
     var m = modal("Add " + noun().replace(/ies$/, "y").replace(/s$/, ""), '<div class="formgrid">' + editable.map(function (c) {
       return "<label>" + esc(c.label) + (c.kind === "key" ? " *" : "") + (c.kind === "longtext" ? '<textarea data-c="' + esc(c.id) + '"></textarea>' :
         '<input type="text" data-c="' + esc(c.id) + '"' + (c.kind === "date" ? ' data-date placeholder="--/--/----"' : "") + ">") + "</label>";
-    }).join("") + "</div>", '<button class="btn" id="arNo">Cancel</button><button class="btn primary" id="arYes">Add</button>', true);
+    }).join("") + '</div><p class="note" id="arNote" aria-live="polite" style="margin-top:12px">Only the boxes marked * are needed. You can fill in the rest later.</p>', '<button class="btn" id="arNo">Cancel</button><button class="btn primary" id="arYes">Add</button>', true);
     m.q("#arNo").onclick = function () { m.remove(); };
     m.q("#arYes").onclick = async function () {
       var fields = {}, bad = false;
@@ -2131,7 +2265,7 @@
         if (c.kind === "key" && !v) { el.style.borderColor = "#c23a3a"; bad = true; }
         if (v) fields[c.id] = v;
       });
-      if (bad) return;
+      if (bad) { var arn = m.q("#arNote"); arn.textContent = "Check the boxes outlined in red. The ones marked * are needed."; arn.style.color = "#b42318"; return; }
       var mk = C.makeKey(cur, fields);
       if (records.some(function (r) { return r.match_key === mk; })) { toast("There's already a row with those details.", true); return; }
       var r = await sb.from("records").insert({ section_id: cur.id, match_key: mk, fields: fields }).select().single();
@@ -2695,6 +2829,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     if (kind === "outstanding") return C.progressBand(sec, r) !== 4;
     if (kind === "g_left") return C.progressGroup(sec, r) !== "done";
     if (kind === "g_ours") return /^(finish|start)$/.test(C.progressGroup(sec, r));
+    if (kind.indexOf("j_") === 0) return jobKey(sec, r) === kind.slice(2);
     if (kind.indexOf("g_") === 0) return C.progressGroup(sec, r) === kind.slice(2);
     if (kind === "expired" || kind === "soon") {
       if (C.stepIds(sec).length && C.isNA(sec, r)) return false;   // N/A rows don't need renewing
@@ -2706,6 +2841,16 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       });
     }
     return true;
+  }
+  // The job a row is asking of you now ("" when it's done or waiting on someone else): a step's id, "due" (renew it) or "issue".
+  function jobKey(sec, r) {
+    var g = C.progressGroup(sec, r); if (g !== "start" && g !== "finish") return "";
+    var st = C.stageOf(sec, r);
+    return st.state === "expired" || st.state === "done" ? "due" : st.state === "issue" ? "issue" : st.step ? st.step.id : "";
+  }
+  function jobText(sec, k) {
+    if (k === "due") return "Renew"; if (k === "issue") return "Sort out a problem";
+    var c = C.columnsOf(sec).filter(function (x) { return x.id === k; })[0]; return c ? stagePhrase(c) : "";
   }
   function specialMatch(r, kind) { return specialMatchIn(cur, r, kind); }
   var SPECIAL_NAMES = { g_done: "done", g_wait: "waiting", g_left: "left to do", g_ours: "for you to do", insp: "with an inspection due or overdue", chase: "due a chaser email", issues: "with a No / issue", complete: "complete", outstanding: "still in progress", expired: "expired", soon: "expiring within 30 days" };
@@ -3519,13 +3664,14 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     var seenKey = "gw:seen:" + me.email, prevSeen = null;
     try { prevSeen = localStorage.getItem(seenKey); localStorage.setItem(seenKey, new Date().toISOString()); } catch (e) { /* ignore */ }
     var hello = pickGreeting(prevSeen);
-    page.innerHTML = '<div class="page"><h1>' + esc(hello) + '</h1><p class="sub" id="hStatus">&nbsp;</p><div class="hgrid" id="hCards" style="--n:' + Math.max(1, Math.min(sections.length, 4)) + ';--n2:' + Math.max(1, Math.min(Math.ceil(sections.length / 2), 2)) + '"><p class="hint">Loading…</p></div>' +
-      '<div class="hsync" id="hSync"></div>' +
+    page.innerHTML = '<div class="page"><h1>' + esc(hello) + '</h1><p class="sub" id="hStatus">&nbsp;</p>' + introHTML() + '<div class="hgrid" id="hCards" style="--n:' + Math.max(1, Math.min(sections.length, 4)) + ';--n2:' + Math.max(1, Math.min(Math.ceil(sections.length / 2), 2)) + '"><p class="hint">Loading…</p></div>' +
+      '<div id="hJobs"></div><div class="hsync" id="hSync"></div>' +
       foldHTML("look", "Needs a look", '<p class="note">Found automatically: things only you can decide. Routine tidying happens on its own every night and after each sync.</p><div class="panel scrollbox" data-box="look"><table class="plain" id="hLook"><tbody><tr><td class="hint">Checking…</td></tr></tbody></table></div>') +
       foldHTML("recent", "Recent changes", '<div class="tpltabs audtabs" id="hRecTabs"></div><div class="panel scrollbox" data-box="recent"><table class="plain" id="hRecent"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>') + '</div>';
     var all;
     try { all = await loadAll(); } catch (e) { fail(e); return; }
     if (view !== "home") return;
+    if ($("hIntroX")) $("hIntroX").onclick = function () { try { localStorage.setItem("gw:intro:" + me.email, "1"); } catch (e) { /* ignore */ } $("hIntro").remove(); };
     initScrollBoxes(page);
     var info = [], aiBySec = {};
     await Promise.all(sections.map(function (s) { return loadAiPairs(s).then(function (p) { aiBySec[s.id] = p; }); }));
@@ -3548,6 +3694,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
 
     }).join("") || '<p class="hint">No sections yet.</p>';
     chaseData = sections.map(function (s) { return { sec: s, records: all.records, rules: all.rules }; });
+    drawJobs(info);
     drawLook(info);
     initFolds(page);
     await refreshImportStatus();
@@ -3587,6 +3734,26 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     return '<div class="hprog"><div class="hpbar" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' +
       '<div class="hpline">' + (left ? '<span class="hleft"><a href="' + sectHref(s.id, "k=g_left") + '" data-nav>' + left + ' left to do</a><span class="hpop">' + row("g_wait", "Waiting", cnt.wait) + row("g_ours", "For you to do", ours) + "</span></span>" : "<span>All done ✓</span>") +
       '<span class="hint">' + pct + "% done</span></div></div>";
+  }
+  // ---------- Home: first visit, until you close it
+  function introHTML() {
+    try { if (localStorage.getItem("gw:intro:" + me.email)) return ""; } catch (e) { /* ignore */ }
+    return '<section class="hintro" id="hIntro"><div class="hi-h"><b>New here? This is all there is to it</b><button class="btn small" id="hIntroX">Got it</button></div>' + starterHTML() +
+      '<p class="hint">You can come back to this any time under <a href="#help" data-nav>How it works</a> in the side menu.</p></section>';
+  }
+  // ---------- Home: what's yours to do in each tracker, as jobs you can click
+  var homeJobs = 0;
+  function drawJobs(info) {
+    homeJobs = 0;
+    var rows = info.map(function (x) {
+      var n = {}; x.act.forEach(function (r) { var k = jobKey(x.s, r); if (k) { n[k] = (n[k] || 0) + 1; homeJobs++; } });
+      var order = ["due", "issue"].concat(C.columnsOf(x.s).map(function (c) { return c.id; })).filter(function (k) { return n[k]; });
+      if (!C.stepIds(x.s).length) return "";
+      return '<div class="jrow"><span class="jsec">' + tileHTML(x.s) + esc(x.s.name) + '</span><span class="jobs">' + (order.length ? order.map(function (k) {
+        return '<a class="job' + (k === "due" || k === "issue" ? " bad" : "") + '" href="' + sectHref(x.s.id, "k=j_" + encodeURIComponent(k)) + '" data-nav>' + esc(jobText(x.s, k)) + "<b>" + n[k] + "</b></a>";
+      }).join("") : '<span class="hint">Nothing for you to do ✓</span>') + "</span></div>";
+    }).join("");
+    $("hJobs").innerHTML = rows ? '<section class="hjobs"><h2>What needs doing</h2>' + rows + "</section>" : "";
   }
   // ---------- Home: "Needs a look" - checks that run by themselves and only list what needs a person
   var EMAIL_OK = /^[^@\s;,]+@[^@\s;,]+\.[a-z]{2,}$/i;
@@ -3697,8 +3864,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       }
     }
     if (!bits.length) {
-      var calm = ["Nothing needs you right now.", "All quiet - nothing waiting on you.", "Everything's in hand.", "Nothing new since you were last here."];
-      return prevSeen ? calm[Math.floor(Math.random() * calm.length)] : "Everything's set up and ready.";
+      return homeJobs ? "Pick a job below and you'll see just those rows." : "Nothing needs you right now.";
     }
     return bits.join(" ");
   }

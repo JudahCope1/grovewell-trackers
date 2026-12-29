@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-29c">
+<meta name="gw-build" content="2026-12-29d">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -458,6 +458,7 @@ tr.grp .fold.mail:hover{background:#d4e3fd}
 /* ---------- section colour-coding (audit, templates, settings, pop-ups) ---------- */
 .stag{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;padding:1px 8px 1px 6px;border-radius:7px;background:#f1f3f6;color:#374151}
 .stg{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;padding:2px 8px;border-radius:999px;font-size:12px;line-height:1.4}
+.stg.you{background:#e5eefd;color:#1d4fae}button.stg{border:0;cursor:pointer;font-family:inherit}button.stg:hover,button.stg:focus-visible{box-shadow:inset 0 0 0 1px currentColor}
 .stg.none{background:#f1f3f6;color:#4b5563}.stg.wait{background:#fff4e0;color:#8a4b00}.stg.done{background:#e7f5ec;color:#1f6b3d}.stg.bad{background:#fdecec;color:#a12a1d}
 .grid td.stagec{white-space:nowrap;overflow:hidden;line-height:1.25}
 .stags{margin-top:3px;line-height:1}.stags{padding-left:9px}.stags .stag2:first-child{margin-left:0}
@@ -550,6 +551,44 @@ body:has(.mailbar) #toast{bottom:84px}
 .grid tbody tr:last-child td{border-bottom:0}
 .grid th:last-child .rz{right:0}
 #secView #status{background:none;border:0;padding:8px 6px}
+
+/* ---------- made for a first visit: whose turn it is, what to do next ---------- */
+.authcard p.authnew{margin:14px 0 0;font-size:13px}
+#secView .bar{flex-wrap:nowrap;align-items:flex-start}#secView .bar .actions{flex-wrap:nowrap;flex:none}
+.bar .about{margin:4px 0 0;font-size:13.5px;color:var(--muted);line-height:1.4}.bar .about .linkbtn{padding:0 0 0 4px;white-space:nowrap}
+#secMenu .mhead{font-size:11px;font-weight:600;color:var(--muted);padding:10px 10px 2px}#secMenu .mhead:first-child{padding-top:4px}
+.pd{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px}
+.pd.you{background:#3b78e0}.pd.wait{background:#e59a1c}.pd.done{background:#3aa166}
+#pills button[data-pill=exp]{margin-left:10px}
+.tk.nxy{border:1px solid #6f9deb;background:#f1f6ff;color:#1d4fae}.tk.nxw{border-color:#dfa344;color:#8a4b00}
+.ic.nxy .icb{border:1px solid #6f9deb;background:#f1f6ff}.ic.nxy,.ic.nxy .icl{color:#1d4fae}.ic.nxy .icl{font-weight:600}
+.ic.nxw .icb{border-color:#dfa344}.ic.nxw,.ic.nxw .icl{color:#8a4b00}
+.spop{width:min(330px,82vw);padding:4px}.spop .sp-t{font-weight:700;font-size:15px}.spop p{margin:6px 0 0;line-height:1.45}.spop .sp-b{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.hint a,.hintro a{color:var(--accent)}
+.hintro{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin:0 0 16px}
+.hi-h{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:16px}
+.hintro .hint{margin:12px 0 0}
+.hstart{list-style:none;counter-reset:n;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.hstart li{counter-increment:n;display:flex;gap:10px;line-height:1.45}.hstart li>div>div{color:var(--muted)}.hstart li>div>div b{color:var(--ink)}
+.hstart li::before{content:counter(n);flex:none;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px}
+@media (max-width:900px){.hstart{grid-template-columns:minmax(0,1fr);gap:12px}}
+.hcard .top{padding-right:68px}.hcard .top b{font-size:16px;white-space:normal;line-height:1.25}
+.hjobs{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px 8px;margin-top:16px}
+.page .hjobs h2{margin:0 0 6px;font-size:16px}
+.jrow{display:grid;grid-template-columns:190px minmax(0,1fr);gap:14px;align-items:center;padding:9px 0;border-top:1px solid var(--line2)}
+.jsec{display:flex;align-items:center;gap:10px;font-weight:600}.jobs{display:flex;flex-wrap:wrap;gap:8px}
+.job{display:inline-flex;gap:8px;align-items:center;background:#e5eefd;color:#1d4fae;border-radius:8px;padding:5px 11px;text-decoration:none;font-size:13.5px}
+.job.bad{background:#fdecec;color:#a12a1d}.job:hover,.job:focus-visible{box-shadow:inset 0 0 0 1px currentColor}
+@media (max-width:700px){.jrow{grid-template-columns:minmax(0,1fr);gap:6px}}
+.helppage{max-width:960px}.helppage .hstart{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.hbox{background:#fff;border:1px solid var(--line);border-radius:14px;padding:6px 18px}
+.hkey{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:0 20px;line-height:1.45}.hkey>div{padding:9px 0;border-bottom:1px solid var(--line2)}.hkey>div:nth-last-child(-n+2){border-bottom:0}.hkey .xd{color:#b42318;padding-left:8px}
+.hflow{list-style:none;counter-reset:n;margin:10px 0 16px;padding:0;line-height:1.45}
+.hflow li{counter-increment:n;position:relative;padding:0 0 14px 38px}.hflow li>div{color:#3b4658}
+.hflow li::before{content:counter(n);position:absolute;left:0;top:-2px;width:25px;height:25px;border-radius:50%;display:grid;place-items:center;font-size:12.5px;font-weight:700;background:#e5eefd;color:#1d4fae}
+.hflow li.wait::before{background:#fff4e0;color:#8a4b00}
+.hflow li:not(:last-child)::after{content:"";position:absolute;left:12px;top:27px;bottom:5px;width:1px;background:var(--line)}
+.hsecs details.hfold .ft{display:flex;gap:12px;align-items:center}.hsecs small{display:block;font-weight:400;font-size:13px;color:var(--muted)}.hsecs .fbody{line-height:1.5}
 </style>
 </head>
 <body>
@@ -578,6 +617,7 @@ body:has(.mailbar) #toast{bottom:84px}
       <button class="btn primary" type="submit">Save password</button>
     </form>
     <div class="authmsg" id="authMsg"></div>
+    <p class="authnew">New here? Ask an admin to add you, and you'll get an email to set your password.</p>
   </div>
 </section>
 
@@ -590,6 +630,7 @@ body:has(.mailbar) #toast{bottom:84px}
     <button class="sect hidden" id="newSectBtn"><span class="tile" style="border-color:#5d6b80;color:#cfd8e6">+</span><span>New section</span></button>
     <a class="sect" id="navAudit" href="#audit" data-nav><span class="tile navico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span>Audit trail</span></a>
     <a class="sect" id="navTemplates" href="#templates" data-nav><span class="tile navico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></span><span>Email templates</span></a>
+    <a class="sect" id="navHelp" href="#help" data-nav><span class="tile navico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.300-1 .8-1 1.700"/><path d="M12 17v.01"/></svg></span><span>How it works</span></a>
     <a class="sect hidden" id="navSettings" href="#settings" data-nav><span class="tile navico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span><span>Settings</span></a>
     <div class="grow"></div>
     <div class="me" id="meBox"></div>
@@ -599,23 +640,23 @@ body:has(.mailbar) #toast{bottom:84px}
    <div id="secView" class="view">
     <div class="bar">
       <span id="barLogo"></span>
-      <div><h2 id="sectTitle">Loading…</h2></div>
+      <div><h2 id="sectTitle">Loading…</h2><p class="about"><span id="sectAbout"></span> <button type="button" class="linkbtn" id="secHelpBtn">How this works</button></p></div>
       <div class="actions">
-        <button class="btn dark" id="addRowBtn">+ Add row</button>
+        <button class="btn dark" id="addRowBtn">+ Add</button>
         <button class="btn dark" id="secMenuBtn" aria-haspopup="true" aria-expanded="false">Settings ▾</button>
         <div id="secMenu" class="hidden">
+          <div class="mhead">Bring in or take out</div>
           <button id="importBtn">Import a file…</button>
           <a href="#sync10" data-nav>Sync from 10ninety</a>
           <button id="exportBtn">Export to Excel</button>
-          <hr>
-          <button id="viewColsBtn">Show or hide columns</button>
-          <button class="adminonly" id="manageColsBtn">Manage columns</button>
-          <button class="adminonly" id="rulesBtn">Ignore rules</button>
-          <hr>
+          <div class="mhead">Columns</div>
+          <button id="viewColsBtn">Show or hide columns (just for you)</button>
+          <button class="adminonly" id="manageColsBtn">Manage columns (for everyone)</button>
+          <div class="mhead">Rows</div>
           <button id="sumBtn">Summary</button>
           <button class="hidden" id="dupBtn">Possible duplicates</button>
-          <hr>
-          <label><span>Rows</span><select id="fView"><option value="active">Active</option><option value="ignored">Ignored</option><option value="ended">Ended</option><option value="all">All, with ignored and ended</option></select></label>
+          <button class="adminonly" id="rulesBtn">Ignore rules</button>
+          <label><span>Show</span><select id="fView"><option value="active">Active</option><option value="ignored">Ignored</option><option value="ended">Ended</option><option value="all">All, with ignored and ended</option></select></label>
           <label><span>Imported on</span><select id="fBatch"></select></label>
         </div>
       </div>
@@ -639,10 +680,10 @@ body:has(.mailbar) #toast{bottom:84px}
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-29c"></script>
+<script src="core.js?v=2026-12-29d"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-29c"></script>
+<script src="app.js?v=2026-12-29d"></script>
 </body>
 </html>

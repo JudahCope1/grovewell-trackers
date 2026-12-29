@@ -2432,7 +2432,12 @@
       if (head.indexOf("<table") >= 0 || head.indexOf("<html") >= 0) {
         wb = XLSX.read(new TextDecoder("utf-8").decode(buf), { type: "string", cellDates: true, raw: true });  // 10ninety .xls = HTML table
       } else {
-        wb = XLSX.read(buf, { type: "array", cellDates: true });
+        var b = new Uint8Array(buf);
+        if ((b[0] === 0x50 && b[1] === 0x4B) || (b[0] === 0xD0 && b[1] === 0xCF)) wb = XLSX.read(buf, { type: "array", cellDates: true });   // a real Excel file
+        else {   // CSV: keep every cell as typed. Left to itself the reader takes 07/12/2026 as the American 12 July, and drops a phone's first 0.
+          var txt; try { txt = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch (e) { txt = new TextDecoder("windows-1252").decode(buf); }
+          wb = XLSX.read(txt.replace(/^\uFEFF/, ""), { type: "string", raw: true });
+        }
       }
       var ws = wb.Sheets[wb.SheetNames[0]];
       return XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "" });
@@ -4110,9 +4115,53 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       step(1, "Show your bookmarks bar", "Press <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd>. A thin bar appears under the address bar. (Skip this if you can already see it.)") +
       step(2, "Drag this button onto that bar", drag + '<div class="hint" style="margin-top:6px">Hold the mouse down on the blue button, move it up onto the bookmarks bar and let go. You only do this once on each computer.</div>') +
       step(3, "Open 10ninety", '<a class="btn small" href="https://litke.10ninety.co.uk/" target="_blank" rel="noopener">Open 10ninety ↗</a> <span class="hint">Sign in as normal. Any page will do.</span>') +
-      step(4, "Click “Sync to GWt” on your bookmarks bar", "A small box in the corner of 10ninety shows the progress (a few minutes). When it's finished, the tracker opens with everything it found.") +
+      step(4, "Click “Sync to GWt” on your bookmarks bar", "A small box in the corner of 10ninety shows the progress (about a minute). When it's finished, the tracker opens with everything it found.") +
       step(5, "Review and import", "For each section click <b>Review and import</b>. Anything already renewed on 10ninety is ticked Done for you. You'll see every change before anything is saved, and your own ticks, dates and notes are never overwritten. 10ninety itself is never changed.") +
       "</ol>";
+  }
+  // ---- Who 10ninety has at a tracker row's address, and what their own Right to Rent record says.
+  function syncFlat(v) { return C.norm(v).replace(/[^a-z0-9]/g, ""); }
+  function syncLettings(data, property) {   // 10ninety's lettings list leaves the postcode off, so match on the address line
+    var line = syncFlat(String(property || "").replace(/,?\s*[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\s*$/i, "")); if (!line) return [];
+    var L = (data.lettings || []).map(function (l) { return { id: l.id, a: syncFlat(String(l.addr || "").replace(/,?\s*[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\s*$/i, "")) }; });
+    var same = L.filter(function (l) { return l.a === line; });
+    return (same.length ? same : L.filter(function (l) { return l.a && (l.a.indexOf(line) === 0 || line.indexOf(l.a) === 0); })).map(function (l) { return l.id; });
+  }
+  function syncLookup(data, f) {
+    var no = function (say, more) { return { ok: false, say: say, more: more }; };
+    if (!data.lettings || !data.lettings.length) return no("Couldn't check", "run the sync again to look this person up on 10ninety");
+    var ids = syncLettings(data, f.property), got = data.found || {};
+    if (!ids.length) return no("No current tenancy at this address", "moved out, or the address is written differently on 10ninety");
+    var wait = ids.filter(function (id) { return !(id in got); });
+    if (wait.length) return Object.assign(no(data.asked === "failed" ? "Couldn't check" : "Checking on 10ninety…", data.asked === "failed" ? "the 10ninety tab didn't answer. Keep it open and run the sync again" : ""), { need: wait });
+    var words = function (v) { return C.norm(v).split(/[^a-z0-9'\-]+/).filter(function (w) { return w && !/^(mr|mrs|ms|miss|dr|mx)$/.test(w); }); };
+    var w = words(f.name), people = []; ids.forEach(function (id) { (got[id] || []).forEach(function (t) { people.push(t); }); });
+    var exact = people.filter(function (t) { return words(t.name).join("") === w.join(""); });
+    var near = exact.length ? exact : people.filter(function (t) { var u = words(t.name); return w.length > 1 && u.length > 1 && u[0] === w[0] && u[u.length - 1] === w[w.length - 1]; });
+    if (near.length !== 1) {
+      if (near.length) return no("Couldn't check", "10ninety has more than one tenant with this name here");
+      if (ids.some(function (id) { return !got[id]; })) return no("Couldn't check", "10ninety didn't send everyone on this tenancy, so look them up there");
+      return no("Not a tenant here now", "10ninety has " + listNames(people.map(function (t) { return t.name; })) + " at this address");
+    }
+    var t = near[0], on = C.parseDate(t.on), exp = C.parseDate(t.exp), today = C.todayISO();
+    if (t.unread) return no("Current tenant", "their Right to Rent page couldn't be read, so look them up on 10ninety");
+    if (!/^yes$/i.test(t.has || "")) return no("Current tenant, no Right to Rent on 10ninety", t.has ? "10ninety says " + t.has : "");
+    if ((t.on && !on) || (t.exp && !exp)) return no("Current tenant", "couldn't read the dates on 10ninety, so look them up there");
+    if (exp && exp < today) return no("Current tenant, check has expired", "10ninety's expiry date is " + C.showDate(exp));
+    if (!on) return no("Current tenant, no check date on 10ninety", "it says Yes but not when it was checked" + (exp ? ". Expires " + C.showDate(exp) : ""));
+    if (on > today) return no("Current tenant", "10ninety's check date is in the future: " + C.showDate(on));
+    return { ok: true, say: "Right to Rent added", more: "checked " + C.showDate(on) + (exp ? ", expires " + C.showDate(exp) : ", no expiry date"), check: { date_checked: on, checked_by: t.by || "", expiry_date: exp || "" } };
+  }
+  // Ask the 10ninety tab about the lettings we need. It only reads. The answer comes back as a "gw10-tenants" message (see below).
+  function askSync10(data, dropped) {
+    var need = []; dropped.forEach(function (x) { (x.need || []).forEach(function (id) { if (need.indexOf(id) < 0) need.push(id); }); });
+    if (!need.length || data.asked) return;
+    data.asked = "yes"; window.__sync10 = data;
+    var src = window.__sync10src || (window.opener ? { postMessage: function (m) { window.opener.postMessage(m, data.from); } } : null);
+    var fail10 = function () { if (window.__sync10 && window.__sync10 !== data) return; if (data.asked === "yes") { data.asked = "failed"; if (view === "sync10") showSync10(); } };
+    if (!src || !SYNC_ORIGIN.test(data.from || "")) { setTimeout(fail10, 0); return; }
+    try { src.postMessage({ type: "gw10-need", lettings: need }, data.from); } catch (e) { setTimeout(fail10, 0); return; }
+    setTimeout(fail10, 60000 + need.length * 2000);
   }
   async function showSync10() {
     document.querySelectorAll(".modal-back").forEach(function (x) { x.remove(); });
@@ -4138,44 +4187,27 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     if (rtrSec) {
       var onAlert = {}; (data.rtrNames || []).forEach(function (x) { onAlert[C.norm(x).replace(/[^a-z0-9|]/g, "")] = true; });
       var keyOf = function (name, prop) { return (C.norm(name) + "|" + C.norm(prop)).replace(/[^a-z0-9|]/g, ""); };
-      var flat = function (v) { return C.norm(v).replace(/[^a-z0-9]/g, ""); };
-      var words = function (v) { return C.norm(v).split(/[^a-z0-9'\-]+/).filter(function (w) { return w && !/^(mr|mrs|ms|miss|dr|mx)$/.test(w); }); };
-      var ten = (data.tenants || []).map(function (t) { return { n: flat(t.name), a: flat(t.address), w: words(t.name), name: t.name }; });
-      var expCol = C.columnsOf(rtrSec).filter(function (c) { return c.kind === "date" && c.warn; })[0];
-      var missed = (data.missedLettings || []).map(flat);
       var rl = all.rules.filter(function (r) { return r.section_id === rtrSec.id; });
       all.records.filter(function (r) { return r.section_id === rtrSec.id && !C.isIgnored(r, rl) && !(rtrSec.confirmed_col && C.stepOn(r, rtrSec.confirmed_col)); }).forEach(function (r) {
         var f = r.fields || {};
-        if (onAlert[keyOf(f.name, f.property)]) return;
-        var nm = C.norm(f.name).replace(/^(mr|mrs|ms|miss|dr|mx)\s+/, "").replace(/[^a-z0-9]/g, "");
-        var pc = (String(f.property || "").match(/([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})\s*$/i) || [])[1];
-        pc = pc ? pc.toLowerCase().replace(/\s/g, "") : "";
-        var live = nm && ten.some(function (t) { return t.n.indexOf(nm) >= 0 && (!pc || t.a.slice(-pc.length) === pc); });
-        // Who 10ninety has at this address now, and whether one of them is this person without a middle name.
-        var line = flat(String(f.property || "").replace(/,?\s*[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\s*$/i, "")), atHome = function (a) { return !!(line && pc && a.indexOf(line) === 0 && a.slice(-pc.length) === pc); };
-        var here = ten.filter(function (t) { return atHome(t.a); }), w = words(f.name);
-        if (!live && w.length > 1) live = here.some(function (t) { return t.w.length > 1 && t.w[0] === w[0] && t.w[t.w.length - 1] === w[w.length - 1]; });
-        var who = []; here.forEach(function (t) { if (t.name && who.indexOf(t.name) < 0) who.push(t.name); });
-        var exp = expCol ? C.parseDate(f[expCol.id]) || "" : "";
-        dropped.push({ r: r, live: live, old: live && !!exp && exp < C.todayISO(), who: who, unread: !live && (!data.everyTenant || missed.some(atHome)) });
+        if (!onAlert[keyOf(f.name, f.property)]) dropped.push(Object.assign({ r: r }, syncLookup(data, f)));
       });
+      askSync10(data, dropped);
     }
-    var dropHTML = rtrSec && dropped.length ? '<h2>Right to Rent: no longer on 10ninety\'s list</h2><p class="note" style="margin-top:-6px">These tenants were on the "without Right to Rent" list and aren\'t any more. Usually that means it was added on 10ninety, or they moved out. Click a name to open their row, and say what to do with each.</p>' +
+    var dropHTML = rtrSec && dropped.length ? '<h2>Right to Rent: no longer on 10ninety\'s list</h2><p class="note" style="margin-top:-6px">These tenants were on the "without Right to Rent" list and aren\'t any more. Usually that means it was added on 10ninety, or they moved out. Only a check that 10ninety shows in full (has right, date checked, not expired) is set to Confirmed for you. Click a name to open their row, and say what to do with each.</p>' +
       '<div class="panel"><table class="plain"><thead><tr><th>Tenant</th><th>Property</th><th>What it looks like</th><th>What to do</th></tr></thead><tbody>' +
       dropped.map(function (x, i) {
         return '<tr><td><a class="plainlink" href="' + sectHref(rtrSec.id, "r=" + encodeURIComponent(x.r.id)) + '" target="_blank" title="Open their row in a new tab"><b>' + esc(x.r.fields.name || "") + "</b></a></td><td>" + esc(x.r.fields.property || "") + "</td><td>" +
-          (x.old ? '<span class="pill update">Right to Rent added</span> <span class="hint">the expiry date here is the old one, so copy the new one from 10ninety</span>' :
-            x.live ? '<span class="pill update">Right to Rent added</span>' :
-            x.unread ? '<span class="pill review">Couldn\'t check</span> <span class="hint">10ninety didn\'t send everyone on this tenancy, so look them up there</span>' :
-            x.who.length ? '<span class="pill review">Not found at this address</span> <span class="hint">10ninety has ' + esc(listNames(x.who)) + ' there now</span>' :
-            '<span class="pill review">Not found among current tenants</span> <span class="hint">moved out, or the name is written differently on 10ninety</span>') +
-          '</td><td><select data-drop="' + i + '" data-rid="' + esc(x.r.id) + '" aria-label="What to do with ' + esc(x.r.fields.name || "") + '"><option value="">Leave as it is</option>' + (rtrSec.confirmed_col ? '<option value="ok"' + (x.live ? " selected" : "") + '>Has Right to Rent: tick Confirmed</option>' : "") + '<option value="out">Moved out: move to Ended</option></select></td></tr>';
+          '<span class="pill ' + (x.ok ? "update" : "review") + '">' + esc(x.say) + '</span> <span class="hint">' + esc(x.more) + "</span>" +
+          '</td><td><select data-drop="' + i + '" data-rid="' + esc(x.r.id) + '" aria-label="What to do with ' + esc(x.r.fields.name || "") + '"><option value="">Leave as it is</option>' + (rtrSec.confirmed_col ? '<option value="ok"' + (x.ok ? " selected" : "") + '>Has Right to Rent: tick Confirmed</option>' : "") + '<option value="out">Moved out: move to Ended</option></select></td></tr>';
       }).join("") + '</tbody></table></div><div style="margin-top:10px;display:flex;gap:10px;align-items:center"><button class="btn primary" id="dropGo">Apply</button><span class="hint" id="dropMsg"></span></div>' : "";
     var noLater = data.files.filter(function (f) { return f.later === false && syncSection(f.kind); }).map(function (f) { return syncSection(f.kind).name; });
-    if (noLater.length) dropHTML = '<p class="syncwait">10ninety didn\'t send later expiry dates for ' + esc(listNames(noLater)) + ', so finished rows there can\'t be ticked Done this time.</p>' + dropHTML;
+    var whys = data.files.filter(function (f) { return f.later === false && f.why; }).map(function (f) { return f.kind + ": " + f.why; }).join(" | ");
+    if (noLater.length) dropHTML = '<p class="syncwait">10ninety didn\'t send later expiry dates for ' + esc(listNames(noLater)) + ', so finished rows there can\'t be ticked Done this time.' + (whys ? ' <button class="btn small" id="syncWhy">Copy the details for Claude</button>' : "") + "</p>" + dropHTML;
     page.innerHTML = '<div class="page"><h1>Sync from 10ninety</h1><p class="sub">Read from 10ninety at ' + esc(when) + ". Each section opens the usual import preview: you see every change before anything is saved, and your own ticks, dates and notes are never overwritten.</p>" +
       '<div class="panel"><table class="plain"><tbody>' + rowsHTML + "</tbody></table></div>" + dropHTML +
       '<h2>Next time</h2><p class="note" style="margin-top:-6px">Open 10ninety and click <b>Sync to GWt</b> on your bookmarks bar.</p>' + bookmarkHTML(true) + "</div>";
+    if ($("syncWhy")) $("syncWhy").onclick = function () { navigator.clipboard.writeText(whys).then(function () { toast("Copied. Paste it to Claude."); }, function () { toast("Couldn't copy it"); }); };
     page.querySelectorAll("[data-sync]").forEach(function (b) {
       b.onclick = async function () {
         var kind = b.getAttribute("data-sync"), f = data.files.filter(function (x) { return x.kind === kind; })[0], sec = syncSection(kind);
@@ -4194,23 +4226,30 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     var go = $("dropGo");
     if (go) go.onclick = async function () {
       go.disabled = true;
-      var today = C.todayISO(), nowIso = new Date().toISOString(), n1 = 0, n2 = 0;
+      var today = C.todayISO(), nowIso = new Date().toISOString(), n1 = 0, n2 = 0, n3 = 0;
       var tasks = [];
       page.querySelectorAll("[data-drop]").forEach(function (cb) {
         if (!cb.value) return;
-        var ok = cb.value === "ok", x = dropped[+cb.getAttribute("data-drop")], r = x.r;
-        var meta = Object.assign({}, r.meta, { sync10: { on: nowIso, by: me.email, outcome: ok ? (x.live ? "Right to Rent added on 10ninety" : "Has Right to Rent (your choice)") : "Moved out (your choice)" } });
-        if (ok) {
-          var steps = Object.assign({}, r.steps); steps[rtrSec.confirmed_col] = { v: true, d: today };
-          tasks.push(function () { return sb.from("records").update({ steps: steps, meta: meta }).eq("id", r.id).then(function (q) { if (q.error) throw q.error; n1++; }); });
-        } else {
-          meta.ended = { on: today, why: "Tenant moved out", by: me.email, at: nowIso, was_ignored: false };
-          tasks.push(function () { return sb.from("records").update({ ignored: true, meta: meta }).eq("id", r.id).then(function (q) { if (q.error) throw q.error; n2++; }); });
-        }
+        var ok = cb.value === "ok", x = dropped[+cb.getAttribute("data-drop")];
+        tasks.push(async function () {
+          // Read the row again first: someone may have updated it since this page was opened.
+          var q = await sb.from("records").select("*").eq("id", x.r.id).maybeSingle(); if (q.error) throw q.error;
+          var r = q.data; if (!r || r.ignored || C.stepOn(r, rtrSec.confirmed_col)) { n3++; return; }
+          var meta = Object.assign({}, r.meta, { sync10: { on: nowIso, by: me.email, outcome: ok ? (x.ok ? "Right to Rent added on 10ninety" : "Has Right to Rent (your choice)") : "Moved out (your choice)" } }), put = { meta: meta };
+          if (ok) {
+            put.steps = Object.assign({}, r.steps); put.steps[rtrSec.confirmed_col] = { v: true, d: x.ok ? x.check.date_checked : today };
+            if (x.ok && !((r.fields || {}).date_checked > x.check.date_checked)) {   // bring the check itself across, so the old expiry date isn't left behind
+              put.fields = Object.assign({}, r.fields);
+              ["date_checked", "checked_by", "expiry_date"].forEach(function (k) { if (colByIdIn(rtrSec, k) && (x.check[k] || k === "expiry_date")) put.fields[k] = x.check[k]; });
+            }
+          } else { put.ignored = true; meta.ended = { on: today, why: "Tenant moved out", by: me.email, at: nowIso, was_ignored: false }; }
+          var w = await sb.from("records").update(put).eq("id", r.id); if (w.error) throw w.error;
+          if (ok) n1++; else n2++;
+        });
       });
       var errs = await pool(tasks, 6);
       if (errs.length) fail(errs[0]);
-      $("dropMsg").textContent = n1 + " confirmed" + (n2 ? ", " + n2 + " moved to Ended" : "") + ". It's in the audit trail.";
+      $("dropMsg").textContent = n1 + " confirmed" + (n2 ? ", " + n2 + " moved to Ended" : "") + (n3 ? ", " + n3 + " already dealt with" : "") + ". It's in the audit trail.";
       markSyncDone("rtrdrop", n1 + " confirmed" + (n2 ? ", " + n2 + " ended" : ""));
       toast("Right to Rent updated from 10ninety");
       sb.rpc("run_auto_tidy").then(function () { /* ignore */ }, function () { /* nightly run catches it */ });
@@ -4464,9 +4503,19 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
   // ---- "Sync to GWt" bookmark: 10ninety hands its data to this tab. Kept for this tab only until you've reviewed it.
   var SYNC_ORIGIN = /^https:\/\/[a-z0-9-]+\.10ninety\.co\.uk$/i;
   window.addEventListener("message", function (e) {
+    if (SYNC_ORIGIN.test(e.origin) && e.data && e.data.type === "gw10-tenants") {
+      var d0 = syncData(); if (!d0 || d0.at !== e.data.at) return;
+      d0.found = Object.assign({}, d0.found, e.data.lettings); d0.asked = "";
+      window.__sync10 = d0; try { localStorage.setItem("gw:sync10", JSON.stringify(d0)); } catch (x) { /* this tab keeps it */ }
+      if (view === "sync10" && !document.querySelector(".modal-back")) {
+        var picked = {}; document.querySelectorAll("[data-drop]").forEach(function (x) { if (x.value) picked[x.getAttribute("data-rid")] = x.value; });
+        showSync10().then(function () { document.querySelectorAll("[data-drop]").forEach(function (x) { var v = picked[x.getAttribute("data-rid")]; if (v) x.value = v; }); });
+      }
+      return;
+    }
     if (!SYNC_ORIGIN.test(e.origin) || !e.data || e.data.type !== "gw10-data") return;
     // Kept on this computer (any tab, survives Back and refresh) until every section has been reviewed or a newer sync arrives.
-    window.__sync10 = e.data;
+    window.__sync10 = e.data; window.__sync10src = { postMessage: function (m, o) { e.source.postMessage(m, o); } };
     try { localStorage.setItem("gw:sync10", JSON.stringify(e.data)); localStorage.removeItem("gw:sync10done"); } catch (x) { /* too big for storage - this tab keeps it */ }
     try { e.source.postMessage("gw10-got", e.origin); } catch (x) { /* tab closed */ }
     if (me && !$("app").classList.contains("hidden")) { setUrl("#sync10"); route("#sync10"); }

@@ -68,11 +68,16 @@
     var from = lab.htmlFor ? d.getElementById(lab.htmlFor) : null, k = from ? texts.indexOf(from) : -1;
     return { form: form, box: k >= 0 ? texts[k + 1] : after[1] };
   }
+  function shape(d) {   // the page's forms and box names (never what's in them), so a change on 10ninety can be put right
+    return [].map.call(d.querySelectorAll("form"), function (f) {
+      return (f.getAttribute("method") || "get") + " " + (f.getAttribute("action") || "").split("?")[0] + " [" + [].map.call(f.querySelectorAll("input,select,button"), function (i) { return (i.name || i.id || "-") + ":" + (i.type || ""); }).join(",") + "]";
+    }).join(" ").slice(0, 900);
+  }
   async function alertWithLater(name) {
-    var base = await alertExport(name), out = { head: base.head, rows: base.rows, later: false };
+    var base = await alertExport(name), out = { head: base.head, rows: base.rows, later: false, why: "" };
     try {
       var d = new DOMParser().parseFromString(await get("/Alerts/" + name + "?branchId=1"), "text/html"), t = toDateBox(d);
-      if (!t || !t.box) return out;
+      if (!t || !t.box) { out.why = "no expiry date boxes: " + shape(d); return out; }
       var p = formData(t.form), url = t.form.getAttribute("action") || "/Alerts/" + name;
       p.set(t.box.name, "31/12/" + (new Date().getFullYear() + 9));
       var isGet = (t.form.getAttribute("method") || "get").toLowerCase() === "get";
@@ -81,10 +86,13 @@
       var wide = parse(await post("/Alerts/Export" + name, t2 ? formData(t2.form) : p));
       var ie = col(wide, /^expiry date$/i), soon = Date.now() + 35 * 86400000;
       out.later = ie >= 0 && wide.rows.some(function (r) { var m = String(r[ie] || "").match(/^(\d{2})\/(\d{2})\/(\d{4})/); return m && new Date(m[3] + "-" + m[2] + "-" + m[1]).getTime() > soon; });
-      if (!out.later || wide.head.join("|") !== base.head.join("|")) { out.later = false; return out; }
+      if (!out.later || wide.head.join("|") !== base.head.join("|")) {
+        out.why = (out.later ? "different columns" : "nothing later, " + wide.rows.length + " rows against " + base.rows.length) + "; " + (isGet ? "get" : "post") + " " + t.box.name + "; " + shape(d) + (t2 && t2.box ? "; kept " + t2.box.value : "; box gone");
+        out.later = false; return out;
+      }
       var seen = {}; base.rows.forEach(function (r) { seen[r.join("|")] = 1; });
       out.rows = base.rows.concat(wide.rows.filter(function (r) { return !seen[r.join("|")]; }));
-    } catch (e) { out.later = false; }
+    } catch (e) { out.later = false; out.why = String(e && e.message || e); }
     return out;
   }
   async function activeLettings() {
@@ -95,39 +103,52 @@
     var p = new URLSearchParams(); p.append("SelectAll", "true"); if (filt) p.append("SerialisedFilter", filt.value);
     return parse(await post("/Context/Lettings/Residential/LettingsManagement/LettingsIndexExport", p));
   }
-  // The tenancies list names one tenant per letting. Joint tenants are only on each letting's own tenant list, so read those too.
-  async function everyTenant(progress) {
+  // 10ninety's tenancies export names one tenant per letting. Everyone else on a joint tenancy is only on the letting's own
+  // tenant list, so the tracker is given each letting's number and asks for the ones it needs (see answer() below).
+  var textOf = function (html) { return new DOMParser().parseFromString(html, "text/html").body.textContent.replace(/\s+/g, " ").trim(); };
+  async function lettingNumbers() {
     var lets = [], seen = {};
     for (var pg = 1; pg <= 20; pg++) {
       var html = await get("/Context/Lettings/Residential/LettingsManagement/LettingsIndex?page=" + pg + "&pageSize=250"), got = 0;
       html.split(/Letting\/Edit\/(?=\d)/i).slice(1).forEach(function (part) {
         var id = parseInt(part, 10); if (!id || seen[id]) return;
         seen[id] = 1; got++;
-        var txt = new DOMParser().parseFromString(part, "text/html").body.textContent;
-        var svc = (txt.match(/Fully managed|Introduction-only|Introduction with rent collection|Managed no rent collection|Rent collection/i) || [""])[0];
         var addr = "", m, re = /Letting\/View\/\d+['"][^>]*>\s*([^<]{3,}?)\s*<\/a>/gi;
-        while ((m = re.exec(part))) if (!/^(view|edit)$/i.test(m[1])) { addr = new DOMParser().parseFromString(m[1], "text/html").body.textContent; break; }
-        if (/^fully managed$/i.test(svc)) lets.push({ id: id, addr: addr });
+        while ((m = re.exec(part))) if (!/^(view|edit)$/i.test(m[1])) { addr = textOf(m[1]); break; }
+        lets.push({ id: id, addr: addr });
       });
       if (!got) break;
     }
-    var out = { tenants: [], missed: [], lettings: lets.length }, i = 0, n = 0;
-    async function worker() {
-      while (i < lets.length) {
-        var l = lets[i++], names = [];
-        try {
-          var d = new DOMParser().parseFromString(await get("/Context/Lettings/Residential/Letting/ViewLettingTenantGroupModal/" + l.id), "text/html"), ids = {};
-          [].forEach.call(d.querySelectorAll("a[href]"), function (a) {
-            var t = a.getAttribute("href").match(/\/Tenant\/View\/(\d+)/i), nm = a.textContent.replace(/\s+/g, " ").trim();
-            if (t && nm && !ids[t[1]]) { ids[t[1]] = 1; names.push(nm); }
-          });
-        } catch (e) { /* counted as missed below */ }
-        if (names.length) names.forEach(function (nm) { out.tenants.push({ name: nm, address: l.addr, service: "Fully managed" }); });
-        else out.missed.push(l.addr);
-        progress(++n, lets.length);
-      }
+    return lets;
+  }
+  function under(L, label, stops) {   // the value written under a label, up to the next label
+    var i = L.indexOf(label); if (i < 0) return "";
+    var out = []; for (var j = i + 1; j < L.length && stops.indexOf(L[j]) < 0; j++) out.push(L[j]);
+    return out.join(" ").trim();
+  }
+  var CHECK = ["Has Right To Rent?", "Evidence", "Additional Evidence", "Expiry Date", "Checked By", "Date Checked", "Additional Info", "Sanctions Checks"];
+  async function lettingTenants(id) {   // everyone on one letting, with the Right to Rent check on each tenant's own page
+    var d = new DOMParser().parseFromString(await get("/Context/Lettings/Residential/Letting/ViewLettingTenantGroupModal/" + id), "text/html"), seen = {}, list = [];
+    [].forEach.call(d.querySelectorAll("a[href]"), function (a) {
+      var t = a.getAttribute("href").match(/\/Tenant\/View\/(\d+)/i), nm = a.textContent.replace(/\s+/g, " ").trim();
+      if (t && nm && !seen[t[1]]) { seen[t[1]] = 1; list.push({ tid: t[1], name: nm }); }
+    });
+    if (!list.length) throw new Error("no tenants read");
+    for (var k = 0; k < list.length; k++) {
+      var html = await get("/Context/Lettings/Residential/Tenant/ViewManagementDetails/" + list[k].tid);
+      var L = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, "").replace(/<[^>]+>/g, "\n").split("\n").map(textOf).filter(Boolean);
+      if (L.indexOf("Has Right To Rent?") < 0) { list[k].unread = true; continue; }
+      list[k].has = under(L, "Has Right To Rent?", CHECK); list[k].on = under(L, "Date Checked", CHECK);
+      list[k].by = under(L, "Checked By", CHECK); list[k].exp = under(L, "Expiry Date", CHECK);
     }
-    await Promise.all([1, 2, 3, 4, 5, 6].map(worker));
+    return list;
+  }
+  async function answer(ids) {
+    var out = {}, i = 0;
+    ids = ids.filter(function (x) { return /^\d+$/.test(String(x)); }).slice(0, 400);
+    await Promise.all([1, 2, 3, 4].map(async function () {
+      while (i < ids.length) { var id = ids[i++]; try { out[id] = await lettingTenants(id); } catch (e) { out[id] = null; } }
+    }));
     return out;
   }
   var norm = function (s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]/g, ""); };
@@ -136,7 +157,7 @@
 
   (async function () {
     try {
-      say("1 of 6 · Reading active tenancies (about a minute)…", 3, 40);
+      say("1 of 5 · Reading active tenancies (about a minute)…", 3, 60);
       var lets = await activeLettings();
       var iAddr = col(lets, /^address$/i), iSvc = col(lets, /^letting service$/i), iTen = col(lets, /^tenant$/i);
       var svcByAddr = {}, tenants = [];
@@ -146,11 +167,8 @@
         tenants.push({ name: r[iTen], address: r[iAddr], service: r[iSvc] });
       });
       if (!lets.rows.length || iAddr < 0) throw new Error("the list of active tenancies came back empty");
-      var group = { tenants: [], missed: [], lettings: 0 };
-      say("2 of 6 · Reading everyone on each tenancy…", 40);
-      try { group = await everyTenant(function (n, of) { say("2 of 6 · Reading everyone on each tenancy… " + n + " of " + of, 40 + 24 * n / of); }); }
-      catch (e) { /* the tracker is told below that only the first list could be read */ }
-      tenants = tenants.concat(group.tenants);
+      var numbers = [];
+      try { numbers = await lettingNumbers(); } catch (e) { /* the tracker then says these tenants couldn't be checked */ }
       // An alert's "Property" is "1 High St, M1 1AA"; a letting's address is the full address with the same postcode.
       var managedByShort = function (prop) {
         var m = String(prop || "").match(/^(.*),\s*([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})$/i);
@@ -160,37 +178,36 @@
         return hit;
       };
 
-      say("3 of 6 · Reading the Right to Rent alert…", 65, 78);
+      say("2 of 5 · Reading the Right to Rent alert…", 62, 78);
       var rtrAll = await alertExport("TenantsWithoutRightToRent");
       var ip = col(rtrAll, /^property$/i);
       var rtr = { head: rtrAll.head, rows: rtrAll.rows.filter(function (r) { return managedByShort(r[ip]) === true; }) };
 
-      say("4 of 6 · Reading the insurance alert…", 80, 86);
+      say("3 of 5 · Reading the insurance alert…", 80, 86);
       var insAll = await alertWithLater("InsuranceDue");
       var is1 = col(insAll, /^service$/i);
       var ins = { head: insAll.head, rows: insAll.rows.filter(function (r) { return is1 < 0 || FULLY.test(r[is1]); }) };
 
-      say("5 of 6 · Reading the HMO licence alert…", 88, 92);
+      say("4 of 5 · Reading the HMO licence alert…", 88, 92);
       var hmoAll = await alertWithLater("HMOLicencesDue");
       var is2 = col(hmoAll, /^service$/i);
       var hmo = { head: hmoAll.head, rows: hmoAll.rows.filter(function (r) { return is2 < 0 || FULLY.test(r[is2]); }) };
 
-      say("6 of 6 · Reading the supplier insurance alert…", 93, 96);
+      say("5 of 5 · Reading the supplier insurance alert…", 93, 96);
       var sup = await alertWithLater("SuppliersWithPLInsuranceDue");
 
       var payload = {
         type: "gw10-data", at: new Date().toISOString(), from: location.origin,
         files: [
           { kind: "rtr", name: "TenantsWithoutRightToRent.xls", html: toHtml(rtr), rows: rtr.rows.length, all: rtrAll.rows.length },
-          { kind: "ins", name: "InsuranceDue.xls", html: toHtml(ins), rows: ins.rows.length, all: insAll.rows.length, later: insAll.later },
-          { kind: "lic", name: "HMOLicencesDue.xls", html: toHtml(hmo), rows: hmo.rows.length, all: hmoAll.rows.length, later: hmoAll.later },
-          { kind: "sup", name: "SuppliersWithPLInsuranceDue.xls", html: toHtml(sup), rows: sup.rows.length, all: sup.rows.length, later: sup.later }
+          { kind: "ins", name: "InsuranceDue.xls", html: toHtml(ins), rows: ins.rows.length, all: insAll.rows.length, later: insAll.later, why: insAll.why },
+          { kind: "lic", name: "HMOLicencesDue.xls", html: toHtml(hmo), rows: hmo.rows.length, all: hmoAll.rows.length, later: hmoAll.later, why: hmoAll.why },
+          { kind: "sup", name: "SuppliersWithPLInsuranceDue.xls", html: toHtml(sup), rows: sup.rows.length, all: sup.rows.length, later: sup.later, why: sup.why }
         ],
         // Everyone still missing Right to Rent on 10ninety (any service) and every active tenancy, so the tracker can
         // tell "Right to Rent added" apart from "moved out" for tenants who have dropped off the alert.
         rtrNames: rtrAll.rows.map(function (r) { return r[0] + " | " + r[ip]; }),
-        tenants: tenants,
-        everyTenant: group.tenants.length > 0, missedLettings: group.missed   // could every tenant on a joint tenancy be read?
+        tenants: tenants, lettings: numbers
       };
 
       say("Opening Grovewell Trackers…", 98);
@@ -199,8 +216,13 @@
       var sent = false, tries = 0;
       window.addEventListener("message", function (e) {
         if (e.origin !== "https://judahcope1.github.io") return;
+        if (e.data && e.data.type === "gw10-need" && Array.isArray(e.data.lettings)) {
+          var from = e.source;
+          answer(e.data.lettings).then(function (got) { from.postMessage({ type: "gw10-tenants", at: payload.at, lettings: got }, "https://judahcope1.github.io"); });
+          return;
+        }
         if (e.data === "gw10-ready" && !sent) { w.postMessage(payload, "https://judahcope1.github.io"); }
-        if (e.data === "gw10-got") { sent = true; say("Done - review the changes in the Grovewell Trackers tab.", 100); setTimeout(function () { box.remove(); }, 4000); done(); }
+        if (e.data === "gw10-got") { sent = true; say("Done - review the changes in the Grovewell Trackers tab. Leave this 10ninety tab open while you do.", 100); setTimeout(function () { box.remove(); }, 8000); done(); }
       });
       var t = setInterval(function () {
         tries++;

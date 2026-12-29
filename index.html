@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-22z2">
+<meta name="gw-build" content="2026-12-29a">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -453,7 +453,7 @@ tr.grp .fold.mail:hover{background:#d4e3fd}
   .startbar{background:#f3f7ef;border:1px solid #cfe3c4;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:13px}
   .startbar select{margin:0 6px}
   mark.hl{background:#ffe066;color:inherit;border-radius:2px;padding:0 1px}
-  #matchIn{color:#5b6472;margin-left:10px}
+  #matchIn{color:#5b6472}#matchIn:empty{display:none}#shown{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 
 /* ---------- section colour-coding (audit, templates, settings, pop-ups) ---------- */
 .stag{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;padding:1px 8px 1px 6px;border-radius:7px;background:#f1f3f6;color:#374151}
@@ -599,7 +599,7 @@ body:has(.mailbar) #toast{bottom:84px}
    <div id="secView" class="view">
     <div class="bar">
       <span id="barLogo"></span>
-      <div><h2 id="sectTitle">Loading…</h2><div class="sub" id="sectSub"></div></div>
+      <div><h2 id="sectTitle">Loading…</h2></div>
       <div class="actions">
         <button class="btn dark" id="addRowBtn">+ Add row</button>
         <button class="btn dark" id="secMenuBtn" aria-haspopup="true" aria-expanded="false">Settings ▾</button>
@@ -639,10 +639,10 @@ body:has(.mailbar) #toast{bottom:84px}
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-22z2"></script>
+<script src="core.js?v=2026-12-29a"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-22z2"></script>
+<script src="app.js?v=2026-12-29a"></script>
 </body>
 </html>

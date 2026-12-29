@@ -351,7 +351,7 @@
     var c = colById(id); if (!c) return;
     var at = isContactCol(c) || isNoEmailStep(c) ? "__contact" : c.id;
     if (c.multi && c.chaser) { var ask = cols().filter(function (x) { return x.kind === "step" && isAsk(x); })[0]; if (ask) at = ask.id; }
-    if (c.group) at = "__g_" + c.group; else if (c.under) at = c.under;
+    if (c.group) at = "__g_" + c.group; else if (underOf(c)) at = underOf(c);
     var tds = trs.map(function (tr) { return tr.querySelector('td[data-col="' + CSS.escape(at) + '"]'); }).filter(Boolean);
     if (!tds.length) return;
     tds[0].scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -392,7 +392,7 @@
     $("barLogo").innerHTML = tileHTML(cur, true);
     var fav = cur.icon ? "assets/" + cur.icon.replace(".png", "-128.png") : null;
     if (!quiet) setFavicon(fav);
-    $("sectSub").textContent = "Loading…";
+    $("shown").textContent = "Loading…";
     $("grid").innerHTML = "";
     await loadSectionData();
     if (!quiet) subscribe();
@@ -530,16 +530,37 @@
   // Phone and email are tucked into one narrow "Contact" column of icons (hover to see, click to copy or edit).
   function isContactCol(c) { return c.kind === "text" && /phone|mobile|\btel\b|e-?mail/i.test(c.id + " " + c.label); }
   function isNoEmailStep(c) { return c.kind === "step" && !c.multi && /need(s)?( an)? email|no email|email (address )?(missing|needed)/i.test(c.label + " " + (c.short || "")); }
+  // Shown as a second line under another column: set on the column, or a landlord beside a property (the same in every section).
+  function underOf(c) {
+    if (c.under) return c.under;
+    if (c.kind !== "text" || shortLabel(c) !== "Landlord") return "";
+    var p = colById("property");
+    return p && p.kind === "key" ? p.id : "";
+  }
+  // Every section runs in the same order: names, Stage, contact, details, steps, expiry date, anything else, then notes.
+  // Within each of those, the order set in Manage columns is kept.
+  function sameOrder(list) {
+    var all = cols(), firstStep = all.map(function (c) { return c.kind; }).indexOf("step");
+    var place = function (c) {
+      if (c.kind === "key") return 0;
+      if (c.kind === "contact") return 1;
+      if (c.kind === "step" || c.kind === "steps") return 3;
+      if (c.kind === "longtext") return 6;
+      if (c.kind === "date" && (c.warn || c.id === "expiry")) return 4;
+      return c.kind !== "date" && firstStep >= 0 && all.map(function (x) { return x.id; }).indexOf(c.id) < firstStep ? 2 : 5;
+    };
+    return list.map(function (c, i) { return { c: c, p: place(c), i: i }; }).sort(function (a, b) { return a.p - b.p || a.i - b.i; }).map(function (x) { return x.c; });
+  }
   function shownCols() {
     var out = [], contact = null, flag = null;
     var all = cols().filter(isShown);
     var hasContact = all.some(isContactCol);
     var hasAsk = all.some(function (c) { return c.kind === "step" && isAsk(c); });
     var ids = {}; all.forEach(function (c) { ids[c.id] = 1; });
-    var subs = {}; all.forEach(function (c) { if (c.under && ids[c.under]) subs[c.under] = c; });   // shown as a second line under another column
+    var subs = {}; all.forEach(function (c) { var u = underOf(c); if (u && ids[u] && !subs[u]) subs[u] = c; });   // shown as a second line under another column
     var groups = {};
     all.forEach(function (c) {
-      if (c.under && ids[c.under]) return;
+      if (subs[underOf(c)] === c) return;
       if (subs[c.id]) c = Object.assign({}, c, { sub: subs[c.id] });
       if (c.kind === "step" && c.group) {   // steps in a group share one column of icons
         var g = groups[c.group];
@@ -554,6 +575,7 @@
     });
     if (contact) contact.parts.sort(function (a, b) { return (/mail/i.test(a.id + " " + a.label) ? 1 : 0) - (/mail/i.test(b.id + " " + b.label) ? 1 : 0); });
     if (contact && flag) contact.flag = flag;   // the "no email address" tick lives on the email icon
+    out = sameOrder(out);
     if (cur && C.progressIds(cur).length && !(prefs && prefs.vis && prefs.vis.__stage === false)) {
       var at = 0; out.forEach(function (c, i) { if (c.kind === "key") at = i + 1; });
       out.splice(at, 0, { id: "__stage", kind: "stage", label: "Stage - where this row is holding", short: "Stage" });
@@ -564,7 +586,7 @@
   function baseWidth(c) { return baseW(c); }
   function baseW(c) { if (c.kind === "steps") return groupW(c); if (c.kind === "step") return stepW(c) + 8; if (c.kind === "stage") return Math.min(230, contentW(c)); if (c.kind === "contact") return 30 + 26 * c.parts.length; if (c.multi) return 140; return c.id === "property" ? 260 : c.id === "email" ? 210 : DEFAULT_W[c.kind] || 150; }
   function groupW(c) { return 24 + 68 * c.parts.length; }
-  function minW(c) { if (c.kind === "steps") return groupW(c); if (c.kind === "contact") return Math.max(70, 22 + 24 * c.parts.length); if (c.kind === "step") return stepW(c); if (c.kind === "stage") return 118; if (c.kind === "contact") return 22 + 24 * c.parts.length; if (c.multi) return 124; return c.kind === "step" ? 92 : c.kind === "date" ? 86 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.id === "phone" ? 112 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
+  function minW(c) { if (c.kind === "steps") return groupW(c); if (c.kind === "contact") return Math.max(70, 22 + 24 * c.parts.length); if (c.kind === "step") return stepW(c); if (c.kind === "stage") return 118; if (c.kind === "contact") return 22 + 24 * c.parts.length; if (c.multi) return 124; return c.kind === "step" ? 92 : c.kind === "date" ? 96 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.id === "phone" ? 112 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
   // Columns you haven't sized yourself share out the screen width so there's no sideways scroll (when it can fit).
   var fitW = {}, fitTimer = null, fills = false;
   window.addEventListener("resize", function () { clearTimeout(fitTimer); fitTimer = setTimeout(function () { if (view === "section" && cur) render(); }, 200); });
@@ -607,7 +629,7 @@
     } catch (e) { return 60; }
   }
   function hardW(c) { if (c.kind === "steps") return groupW(c); if (c.kind === "step") return stepW(c); if (c.kind !== "contact" && c.kind !== "stage") return Math.max(hardW0(c), wordW(c)); return hardW0(c); }
-  function hardW0(c) { if (c.kind === "stage") return 96; if (c.kind === "contact") return Math.max(74, 18 + 22 * c.parts.length); return c.multi ? 40 : c.kind === "step" ? 30 : fitTier(c) === 2 ? 90 : c.kind === "date" ? 86 : 36; }
+  function hardW0(c) { if (c.kind === "stage") return 96; if (c.kind === "contact") return Math.max(74, 18 + 22 * c.parts.length); return c.multi ? 40 : c.kind === "step" ? 30 : fitTier(c) === 2 ? 90 : c.kind === "date" ? 96 : 36; }
   function tableRoom() { var v = $("secView"), s = v && getComputedStyle(v); return v && v.clientWidth ? v.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - 2 - 16 : window.innerWidth - 240; }   // less the border and scroll bar
   function computeFit(shown) {
     fitW = {}; fills = false;
@@ -794,7 +816,7 @@
       });
     });
     var parts = Object.keys(n).map(function (k) { var c = colById(k); return (c ? c.label : k) + " " + n[k]; });
-    return parts.length > 1 ? "Found in: " + parts.join(" · ") + ". Use \"Search in\" to narrow it." : "";
+    return parts.length > 1 ? "Found in: " + parts.join(" · ") + ". Pick a column beside the search box to narrow it." : "";
   }
   function highlight(html, colId) {
     if (!F.search || (prefs && prefs.searchIn && prefs.searchIn !== colId)) return html;
@@ -918,10 +940,8 @@
   function renderSoon() { clearTimeout(renderTimer); renderTimer = setTimeout(render, 60); }
 
   // Dates get shorter as a column gets narrower: 16/12/2026 -> 16/12/26 -> 16/12 -> (hidden)
-  function fitDate(iso, w, full, mid, small) {
-    var d = C.showDate(iso); if (!d) return "";
-    return w >= full ? d : w >= mid ? d.slice(0, 6) + d.slice(8) : w >= small ? d.slice(0, 5) : "";
-  }
+  // Dates in the tables are always written the same way as on the ticks: 22/12/26. Pointing at one shows it in full.
+  function gridDate(iso) { var d = C.showDate(iso); return /^\d\d\/\d\d\/\d{4}$/.test(d) ? d.slice(0, 6) + d.slice(8) : d; }
   // Steps show as a small chip with the step's name (tick it by clicking) and its date underneath (click to change).
   function yy(iso) { var m = String(iso || "").match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + "/" + m[2] + "/" + m[1].slice(2) : ""; }
   // A step is just a tick and its date; the heading says what it is. Blank is a dash that turns into a tick box when you point at it.
@@ -998,6 +1018,8 @@
         '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' + (mail ? ICON_MAIL : ICON_PHONE) + (missing ? '<path d="M21 3L3 21" stroke-width="2.4"/>' : "") + "</svg></button>";
     }).join("") + "</td>";
   }
+  // The red expiry date already says it has passed; the EXPIRED label is only for when that column is hidden.
+  function expiryShown() { return warnCols(cur).some(isShown); }
   function stageInfo(r) {
     var st = C.stageOf(cur, r); if (!st) return null;
     var nm = function (c) { return c ? shortLabel(c) : ""; };
@@ -1005,7 +1027,7 @@
     var tag = r.is_new ? '<span class="stag2 new" title="Came in with the latest import">NEW</span>' : "";
     // Two separate things: Stage says where the work is, EXPIRED says the date has passed - at any stage.
     if (st.state === "na") return { cls: "none", text: "N/A", title: "Marked N/A - nothing to do", tag: tag };
-    if (C.isExpired(cur, r)) tag += '<span class="stag2 exp" title="The expiry date has passed">EXPIRED</span>';
+    if (C.isExpired(cur, r) && !expiryShown()) tag += '<span class="stag2 exp" title="The expiry date has passed">EXPIRED</span>';
     // Finished but needing doing again - whether the expiry date has passed or 10ninety lists it as due - is one label: Due again.
     if (st.state === "expired" || (st.state === "done" && r.meta && r.meta.due_again)) return { cls: "bad", text: "Due again", tag: tag,
       title: st.state === "expired" ? "Finished, but the expiry date has passed. Start the renewal from the ⋯ menu." : "Finished, but 10ninety lists it as due again (" + C.showDate(r.meta.due_again.on) + "). Start the renewal from the ⋯ menu." };
@@ -1020,7 +1042,7 @@
     var l = (c.label + " " + (c.short || "")).toLowerCase();
     if (/landlord emailed/.test(l)) return "To email landlord";
     if (/application (in progress|started)/.test(l)) return "Waiting for go-ahead";
-    if (/application submitted/.test(l)) return "Application started";
+    if (/application submitted/.test(l)) return "Application to submit";
     if (/council documents sent/.test(l)) return "Documents to send";
     if (/insurance received|policy received/.test(l)) return "Waiting for documents";
     if (/licen[cs]e (received|in)/.test(l)) return "Waiting for licence";
@@ -1045,7 +1067,7 @@
   }
   function textCell(r, c, first) {
     var raw = (r.fields && r.fields[c.id]) || "";
-    var v = c.kind === "date" ? fitDate(raw, widthOf(c), 104, 84, 0) || C.showDate(raw) : raw;
+    var v = c.kind === "date" ? gridDate(raw) : raw;
     var cls = "txt" + (c.kind === "key" ? " key" : "") + (c.kind === "longtext" ? " long" : "") + (c.kind === "date" && c.auto_from ? " auto" : "");
     var badge = "";
     if (first && C.progressIds(cur).length) {
@@ -1053,7 +1075,7 @@
       if (F.view !== "active" && C.isIgnored(r, rules)) badge += '<span class="badge ign">IGNORED</span>';
     } else if (first) {
       // One label for every row whose expiry date has passed, whatever its history.
-      if (C.isExpired(cur, r) && !C.progressIds(cur).length) badge += '<span class="badge exp" title="The expiry date has passed - needs renewing">EXPIRED</span>';
+      if (C.isExpired(cur, r) && !expiryShown()) badge += '<span class="badge exp" title="The expiry date has passed - needs renewing">EXPIRED</span>';
       else if (r.meta && r.meta.renewal && !Object.keys(r.steps || {}).length) badge += '<span class="badge renew" title="Started again for renewal - previous rounds are in Change history">RENEWAL' + (r.meta.renewal > 2 ? " " + r.meta.renewal : "") + "</span>";
       else if (r.meta && r.meta.due_again && C.isFinished(cur, r)) badge += '<span class="badge due" title="Finished, but 10ninety lists it as due again (' + esc(C.showDate(r.meta.due_again.on)) + '). Start the renewal from the ⋯ menu when you\'re ready.">DUE AGAIN</span>';
       else if (r.is_new) badge += '<span class="badge">NEW</span>';
@@ -1064,7 +1086,7 @@
       if (exp) v = '<span style="color:' + exp.color + ';font-weight:600" title="' + exp.title + '">' + esc(v) + "</span>";
       else v = esc(v);
     } else v = highlight(esc(v), c.id);
-    return '<td class="' + cls + (first ? " sticky" : "") + '" style="' + (first ? "left:" + MENU_W + "px;" : "") + '" data-col="' + esc(c.id) + '" title="' + esc(raw) + '">' + badge + (c.sub ? "<div class=\"mainl\">" + (v || "&nbsp;") + "</div>" + subLine(r, c.sub) : v) + "</td>";
+    return '<td class="' + cls + (first ? " sticky" : "") + '" style="' + (first ? "left:" + MENU_W + "px;" : "") + '" data-col="' + esc(c.id) + '" title="' + esc(c.kind === "date" ? C.showDate(raw) : raw) + '">' + badge + (c.sub ? "<div class=\"mainl\">" + (v || "&nbsp;") + "</div>" + subLine(r, c.sub) : v) + "</td>";
   }
   // Policy expiry in the past -> red; within 30 days -> amber
   function dateWarn(c, iso) {
@@ -1160,13 +1182,17 @@
         : waiting ? "No exact matches - trying smart search…" : "No matches, even with smart search";
     }
     var total = records.length, ignoredN = records.filter(function (r) { return C.isIgnored(r, rules); }).length;
-    $("sectSub").textContent = (total - ignoredN) + " active" + (ignoredN ? " · " + ignoredN + " ignored" : "");   // the same line in every section
+    // The buttons above the table already say how many rows there are, so a count shows here only when a search or filter changes it.
+    var base = F.view === "active" ? total - ignoredN : F.view === "ignored" ? ignoredN : total;
+    var countText = F.only ? "" : F.search || F.step || F.special || F.batch ? "Showing " + list.length + " of " + base + " " + noun() : F.view === "active" ? "" : base + " " + (base === 1 ? noun().replace(/ies$/, "y").replace(/s$/, "") : noun());
     var nk = list.filter(function (r) { return r.__kept; }).length;
     var stale = nk || (!aiNote && freshOrder(list).some(function (r, i) { return r !== list[i]; }));
-    $("shown").innerHTML = esc("Showing " + list.length + " of " + total + " " + noun()) +
-      (stale ? ' <span class="keptnote">· Rows stay put while you work</span> <button type="button" class="linkbtn" id="tidyBtn" title="Put every row where it now belongs">Tidy list</button>' : "") +
-      (aiNote ? ' <span class="ainote">· ✨ ' + esc(aiNote) + "</span>" : '<span id="matchIn">' + esc(matchSummary(list)) + "</span>");
+    $("shown").innerHTML = (countText ? "<span>" + esc(countText) + "</span>" : "") +
+      (ignoredN && F.view === "active" && !F.only ? '<button type="button" class="linkbtn" id="ignBtn" title="Show the ignored ' + esc(noun()) + '">' + ignoredN + " ignored</button>" : "") +
+      (stale ? '<span class="keptnote">Rows stay put while you work <button type="button" class="linkbtn" id="tidyBtn" title="Put every row where it now belongs">Tidy list</button></span>' : "") +
+      (aiNote ? '<span class="ainote">✨ ' + esc(aiNote) + "</span>" : '<span id="matchIn">' + esc(matchSummary(list)) + "</span>");
     if ($("tidyBtn")) $("tidyBtn").onclick = tidyList;
+    if ($("ignBtn")) $("ignBtn").onclick = function () { F.view = "ignored"; $("fView").value = "ignored"; F.prog = "all"; $("gridwrap").scrollTop = 0; render(); };
     renderPills(); renderSummary();
     var sortCol = prefs.sort && prefs.sort.col;
     var firstShownText = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "steps" && c.kind !== "contact" && c.kind !== "stage"; })[0];
@@ -1902,7 +1928,7 @@
         return '<option value="' + esc(c.id) + '"' + (cur.group_col === c.id ? " selected" : "") + ">" + esc(c.label) + "</option>";
       }).join("");
     };
-    var m = modal("Manage columns and section", '<p class="note">These changes apply to everyone. Deleting a column hides it and its information from the tracker; the information itself is kept in the database.</p>' +
+    var m = modal("Manage columns and section", '<p class="note">These changes apply to everyone. Deleting a column hides it and its information from the tracker; the information itself is kept in the database.</p><p class="note">Every section shows its columns in the same order: names, Stage, contact, details, steps, expiry date, other information, then notes. The arrows change the order within each of those.</p>' +
       '<div class="collist" id="mcList"></div>' +
       '<h4>Add a column</h4><div style="display:flex;gap:8px;flex-wrap:wrap"><input type="text" id="mcNew" placeholder="Column name" style="flex:1 1 200px">' +
       '<select id="mcKind"><option value="text">Text</option><option value="longtext">Long text (notes)</option><option value="step">Checkbox + date</option><option value="date">Date</option></select>' +
@@ -2658,7 +2684,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     return true;
   }
   function specialMatch(r, kind) { return specialMatchIn(cur, r, kind); }
-  var SPECIAL_NAMES = { g_done: "done", g_wait: "waiting on others", g_left: "left to do", g_ours: "for you to do", insp: "with an inspection due or overdue", chase: "due a chaser email", issues: "with a No / issue", complete: "complete", outstanding: "still in progress", expired: "expired", soon: "expiring within 30 days" };
+  var SPECIAL_NAMES = { g_done: "done", g_wait: "waiting", g_left: "left to do", g_ours: "for you to do", insp: "with an inspection due or overdue", chase: "due a chaser email", issues: "with a No / issue", complete: "complete", outstanding: "still in progress", expired: "expired", soon: "expiring within 30 days" };
 
   // ================================================================= undo
   function pushUndo(label, fn) { undoStack.push({ label: label, fn: fn, section: cur && cur.id }); if (undoStack.length > 40) undoStack.shift(); renderUndo(); }
@@ -3425,8 +3451,6 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
   }
 
   // ---------- Home card: one plain bar, what's left and % done. Pointing at it shows how what's left splits up.
-  // What a section waits for: documents, or in Licensing the landlord and the council.
-  function waitWords(s) { return C.columnsOf(s).some(function (c) { return c.kind === "step" && /^(documents|insurance) received$/i.test(c.label); }) ? "Waiting for documents" : "Waiting on others"; }
   function homeStats(s, act, hasSteps) {
     if (!hasSteps) return "";
     var cnt = { done: 0, wait: 0, finish: 0, start: 0 };
@@ -3436,7 +3460,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       return val ? '<a href="' + sectHref(s.id, "k=" + kind) + '" data-nav>' + label + "<b>" + val + "</b></a>" : '<span class="zero">' + label + "<b>0</b></span>";
     };
     return '<div class="hprog"><div class="hpbar" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' +
-      '<div class="hpline">' + (left ? '<span class="hleft"><a href="' + sectHref(s.id, "k=g_left") + '" data-nav>' + left + ' left to do</a><span class="hpop">' + row("g_wait", waitWords(s), cnt.wait) + row("g_ours", "For you to do", ours) + "</span></span>" : "<span>All done ✓</span>") +
+      '<div class="hpline">' + (left ? '<span class="hleft"><a href="' + sectHref(s.id, "k=g_left") + '" data-nav>' + left + ' left to do</a><span class="hpop">' + row("g_wait", "Waiting", cnt.wait) + row("g_ours", "For you to do", ours) + "</span></span>" : "<span>All done ✓</span>") +
       '<span class="hint">' + pct + "% done</span></div></div>";
   }
   // ---------- Home: "Needs a look" - checks that run by themselves and only list what needs a person

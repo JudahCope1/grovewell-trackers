@@ -760,7 +760,10 @@
   function bandOf(r) { var b = C.progressBand(cur, r, visStepIds()); return b === 4 && C.isExpired(cur, r) && !C.isNA(cur, r) ? 5 : b; }
   function isComplete(r) { return C.isNA(cur, r) || (bandOf(r) === 4 && !(r.meta && r.meta.due_again)); }   // "Due again" isn't finished
   function dueAgain(r) { return !C.isNA(cur, r) && (bandOf(r) === 5 || (bandOf(r) === 4 && !!(r.meta && r.meta.due_again))); }
-  function allComplete(rows) { return rows.length > 0 && rows.every(isComplete); }
+  // "Done at bottom": an N/A row keeps its normal place, unless you chose to send it down with the finished ones.
+  function naLow(r) { return !!(r.meta && r.meta.na && r.meta.na.bottom); }
+  function goesLast(r) { return C.isNA(cur, r) ? naLow(r) : isComplete(r); }
+  function allComplete(rows) { return rows.length > 0 && rows.every(goesLast); }
   function groupColId() { return ""; }   // no grouping: sort by any column instead
   if ($("foldAll")) $("foldAll").addEventListener("click", function () {
     prefs.folded = {};
@@ -874,7 +877,7 @@
       if (prefs.newTop && a.is_new !== b.is_new) return a.is_new ? -1 : 1;
       if (dl) {
         // "Completed last" always holds - whatever you sort by, finished rows stay at the bottom.
-        var ca = isComplete(a), cb = isComplete(b); if (ca !== cb) return ca ? 1 : -1;
+        var ca = goesLast(a), cb = goesLast(b); if (ca !== cb) return ca ? 1 : -1;
         // In the normal order, finished-but-due-again rows also go to the top.
         if (!(prefs.sort && prefs.sort.col)) { var ea = dueAgain(a), eb = dueAgain(b); if (ea !== eb) return ea ? -1 : 1; }
       }
@@ -1037,7 +1040,7 @@
     if (C.isIgnored(r, rules)) return { cls: "none", text: "N/A", title: "Ignored - nothing to do. Its ticks are kept and come back if you stop ignoring it.", tag: "" };
     var tag = r.is_new ? '<span class="stag2 new" title="Came in with the latest import">NEW</span>' : "";
     // Two separate things: Stage says where the work is, EXPIRED says the date has passed - at any stage.
-    if (st.state === "na") return { cls: "none", text: "N/A", title: naText(r), tag: r.meta && r.meta.na && r.meta.na.why ? '<span class="endwhy">' + esc(r.meta.na.why) + "</span>" : tag };
+    if (st.state === "na") return { cls: "none", text: "N/A", title: naText(r), tag: tag };
     if (C.isExpired(cur, r) && !expiryShown()) tag += '<span class="stag2 exp" title="The expiry date has passed">EXPIRED</span>';
     // Finished but needing doing again - whether the expiry date has passed or 10ninety lists it as due - is one label: Due again.
     if (st.state === "expired" || (st.state === "done" && r.meta && r.meta.due_again)) return { cls: "bad", text: "Due again", tag: tag,
@@ -1119,7 +1122,7 @@
     if (idle) {
       text = esc(si.title) + (/[.]$/.test(si.title) ? "" : ".");
       if (C.isEnded(rec)) btns.push(["back", "Bring back"]);
-      else if (!C.isIgnored(rec, rules)) { text += " It gets no reminders, even if an expiry date passes."; btns.push(["unna", "Put back on the to-do list"]); }
+      else if (!C.isIgnored(rec, rules)) { text += " It gets no reminders, even if an expiry date passes."; btns.push(["unna", "Put back on the to-do list"], naLow(rec) ? ["naup", "Back to its normal place"] : ["nalow", "Move to the bottom with Done"]); }
     }
     else if (again) {
       text = "This was finished, but " + (st.state === "expired" ? "its expiry date has passed" : "10ninety lists it as due again") + ". Start the renewal to go through the steps again. The old ticks are kept in its change history.";
@@ -1155,6 +1158,7 @@
       else if (x === "back") bringBack([rec]);
       else if (x === "rowna") naRows([rec]);
       else if (x === "unna") undoNA([rec]);
+      else if (x === "nalow" || x === "naup") placeNA([rec], x === "nalow");
     });
   }
 
@@ -1188,7 +1192,7 @@
     ["Change a date, a note or a name", "Click it in the table, change it, and press Enter. Esc closes the box without saving."],
     ["Undo a mistake", "Press <b>Undo</b> at the bottom right of the table, or Ctrl+Z. It can go back several steps."],
     ["Say a step isn't needed", "Click the step's tick until it says N/A. For a green icon in Licensing, click it and choose N/A."],
-    ["Say nothing is needed for a whole row", "Click its <b>Stage</b>, then <b>Mark as N/A…</b>. It stays in the list as N/A, but it's off your to-do list and gets no reminders. If you already have the document, tick it as done and put in the expiry date instead, so you're reminded when it runs out. To undo it later, click <b>N/A</b>, then <b>Put back on the to-do list</b>."],
+    ["Say nothing is needed for a whole row", "Click its <b>Stage</b>, then <b>Mark as N/A…</b>. It keeps its place in the list, but it's off your to-do list and gets no reminders. The reason goes into the row's notes. To send it down with the finished rows, tick <b>Move it to the bottom</b>, or click <b>N/A</b> later. If you already have the document, tick it as done and put in the expiry date instead, so you're reminded when it runs out. To undo it later, click <b>N/A</b>, then <b>Put back on the to-do list</b>."],
     ["Renew something that has expired", "Click the red <b>Due again</b>, then <b>Start renewal</b>. The steps start again and the old ticks are kept in the row's change history."],
     ["Add one by hand", "Open the tracker and click <b>+ Add</b> at the top right."],
     ["Bring in the latest from 10ninety", "Go to Home and click <b>Sync now</b>. A red dot on a tracker in the side menu means it's due. You see every change before anything is saved."],
@@ -2970,11 +2974,11 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
   }
   function oneNoun(n) { return n === 1 ? noun().replace(/ies$/, "y").replace(/s$/, "") : noun(); }
   // Saves a different patch to each row, with one Undo for the lot.
-  async function patchEach(list, make, label) {
+  async function patchEach(list, make, label, place) {   // place: the change moves rows, so undoing it moves them back
     var before = {};
     var errs = await pool(list.map(function (r) {
       return async function () {
-        var p = make(r), old = { ignored: r.ignored, meta: r.meta }; if (p.steps) old.steps = r.steps;
+        var p = make(r), old = { ignored: r.ignored, meta: r.meta }; if (p.steps) old.steps = r.steps; if (p.fields) old.fields = r.fields;
         var x = await sb.from("records").update(p).eq("id", r.id);
         if (x.error) throw x.error;
         before[r.id] = old; Object.assign(r, p);
@@ -2982,7 +2986,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     }), 6);
     var n = Object.keys(before).length;
     if (n) pushUndo(label + " (" + n + ")", function () {
-      return pool(Object.keys(before).map(function (id) { return async function () { var x = await sb.from("records").update(before[id]).eq("id", id); if (x.error) throw x.error; if (byId[id]) Object.assign(byId[id], before[id]); }; }), 6).then(function (e) { if (e.length) fail(e[0]); render(); });
+      return pool(Object.keys(before).map(function (id) { return async function () { var x = await sb.from("records").update(before[id]).eq("id", id); if (x.error) throw x.error; if (byId[id]) Object.assign(byId[id], before[id]); }; }), 6).then(function (e) { if (e.length) fail(e[0]); if (place) tidyList(); else render(); });
     });
     list.forEach(function (r) { delete selected[r.id]; delete stickyIds[r.id]; });
     if (errs.length) fail(errs[0]); else savedNow();
@@ -3068,17 +3072,34 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     var who = list.length === 1 ? recLabel(cur, list[0]) : list.length + " " + noun(), last = colById(cur.confirmed_col), exp = C.expiryCols(cur).length > 0;
     var m = modal("Mark " + who + " as N/A", '<p class="note">Use this when <b>nothing is needed</b>. ' + (list.length === 1 ? "The row stays" : "The rows stay") + " in the list as N/A, off your to-do list, with no reminders even if an expiry date passes. Ticks, dates and notes are kept, and you can put " + (list.length === 1 ? "it" : "them") + " back at any time.</p>" +
       (last ? '<p class="note"><b>Already have what you need?</b> Don\'t use N/A. Tick <b>' + esc(shortLabel(last)) + "</b>" + (exp ? " and put in the expiry date, so you're reminded when it runs out" : "") + ".</p>" : "") +
-      '<div class="formgrid"><label>Reason (you can leave this blank)<input type="text" id="naWhy" list="naList" maxlength="80" autocomplete="off" placeholder="Pick one or type your own"></label></div><datalist id="naList">' + naReasons().map(function (x) { return '<option value="' + esc(x) + '">'; }).join("") + "</datalist>",
+      '<div class="formgrid"><label>Reason (' + (notesCol() ? "added to the row's notes, or leave it blank" : "you can leave this blank") + ')<input type="text" id="naWhy" list="naList" maxlength="80" autocomplete="off" placeholder="Pick one or type your own"></label></div><label class="chk" style="margin-top:12px"><input type="checkbox" id="naLow"> Move ' + (list.length === 1 ? "it" : "them") + ' to the bottom with the Done rows</label><datalist id="naList">' + naReasons().map(function (x) { return '<option value="' + esc(x) + '">'; }).join("") + "</datalist>",
       '<button class="btn" id="naNo">Cancel</button><button class="btn primary" id="naGo">Mark as N/A</button>');
     m.q("#naNo").onclick = function () { m.remove(); };
     m.q("#naWhy").addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); m.q("#naGo").click(); } });
     m.q("#naGo").onclick = async function () {
       this.disabled = true;
-      var why = m.q("#naWhy").value.trim(), at = C.todayISO();
-      var n = await patchEach(list, function (r) { return { ignored: false, meta: Object.assign({}, r.meta, { na: { why: why, by: me.email, at: at } }) }; }, "mark as N/A");
-      m.remove();
+      var why = m.q("#naWhy").value.trim(), at = C.todayISO(), low = m.q("#naLow").checked, nc = notesCol();
+      var n = await patchEach(list, function (r) {
+        var na = { by: me.email, at: at }, p = { ignored: false }; if (low) na.bottom = true;
+        if (why && !nc) na.why = why;
+        if (why && nc) {   // added under what's already there
+          var old = String((r.fields || {})[nc.id] || "").trim();
+          if (C.norm(old).indexOf(C.norm(why)) < 0) { p.fields = Object.assign({}, r.fields); p.fields[nc.id] = (old ? old + "\n" : "") + "N/A: " + why; }
+        }
+        p.meta = Object.assign({}, r.meta, { na: na }); return p;
+      }, "mark as N/A", low);
+      m.remove(); if (low) tidyList();
       if (n) toastUndo(n === 1 ? "Marked as N/A" : n + " " + noun() + " marked as N/A", doUndo);
     };
+  }
+  function notesCol() { return colById("notes") || cols().filter(function (c) { return c.kind === "longtext"; })[0] || null; }
+  async function placeNA(list, low) {
+    var n = await patchEach(list, function (r) {
+      var na = Object.assign({ by: me.email, at: C.todayISO() }, r.meta && r.meta.na); if (low) na.bottom = true; else delete na.bottom;
+      return { ignored: r.ignored, meta: Object.assign({}, r.meta, { na: na }) };
+    }, "move", true);
+    if (!n) return;
+    tidyList(); toastUndo(low ? "Moved to the bottom with Done" + (doneLast() ? "" : ". Tick Done at bottom to see it there") : "Back in its normal place", doUndo);
   }
   async function undoNA(list) {
     list = list.filter(function (r) { return !C.isEnded(r) && C.isNA(cur, r); });

@@ -4,6 +4,7 @@ What changed in Grovewell Trackers with each upload, newest first. The code afte
 
 ## 29 December 2026
 
+- **19:03, build 29m**: The reason for marking a row N/A goes into its notes, not under the stage. N/A rows keep their normal place in the list, unless you choose to send them to the bottom with the finished rows.
 - **18:55, build 29l**: Any row in any section can be marked N/A when nothing is needed, from its Stage, its menu, or for several rows at once. It stays in the list, off the to-do list and with no reminders, and can be put back.
 - **18:29, build 29k**: When the 10ninety sync finishes, its box stays on screen with a button that takes you to the results. Later expiry dates now come through for suppliers too. A Licensing import no longer offers a note the row already has when only the spacing differs. Includes 29j.
 - **17:43, build 29i** (acb135b): Fixed the 10ninety sync so later expiry dates for insurance, licences and suppliers are asked for correctly.

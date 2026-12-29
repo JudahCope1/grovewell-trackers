@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-29f">
+<meta name="gw-build" content="2026-12-29h">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -545,11 +545,24 @@ body:has(.mailbar) #toast{bottom:84px}
 #secMenu select{width:150px;flex:none}
 #secView #summary{border:1px solid var(--line);border-radius:14px;margin-top:10px}
 /* The table is its own rounded card, as wide and as tall as its rows, so you can see where it ends */
+/* Slim scroll bars that start under the headings and stay clear of the card's round corners */
+#gridwrap::-webkit-scrollbar{width:12px;height:12px}
+#gridwrap::-webkit-scrollbar-button{display:none}
+#gridwrap::-webkit-scrollbar-track{background:transparent}
+#gridwrap::-webkit-scrollbar-track:vertical{margin:58px 0 10px}
+#gridwrap::-webkit-scrollbar-track:horizontal{margin:0 12px}
+#gridwrap::-webkit-scrollbar-thumb{background:#c3cbd7;border:3px solid #fff;border-radius:8px}
+#gridwrap::-webkit-scrollbar-thumb:vertical{min-height:44px}
+#gridwrap::-webkit-scrollbar-thumb:hover{background:#8d99aa}
+#gridwrap::-webkit-scrollbar-corner{background:transparent}
 #secView #gridwrap{flex:0 1 auto;align-self:flex-start;max-width:100%;margin-top:10px;border:1px solid var(--line);border-radius:14px;background:#fff;box-sizing:border-box}
 .grid td.menu,.grid th.menu{position:sticky;left:0!important}
 .grid td.menu{z-index:2}.grid th.menu{z-index:6}
 .grid tbody tr:last-child td{border-bottom:0}
 .grid th:last-child .rz{right:0}
+#pager,#pageNav{display:inline-flex;align-items:center;gap:8px}#pager.hidden,#pageNav.hidden{display:none}#pager label{display:inline-flex;align-items:center;gap:6px}
+#pager select{font-size:12px;padding:2px 4px;border:1px solid var(--line);border-radius:6px;background:#fff;color:inherit}
+.pgbtn{width:26px;height:24px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);font-size:15px;line-height:1;padding:0;cursor:pointer}.pgbtn:hover:not(:disabled){background:#e6eaf1}.pgbtn:disabled{opacity:.4;cursor:default}
 #secView #status{background:none;border:0;padding:8px 6px}
 
 /* ---------- made for a first visit: whose turn it is, what to do next ---------- */
@@ -671,7 +684,7 @@ body:has(.mailbar) #toast{bottom:84px}
     </div>
     <div id="summary" class="hidden"></div>
     <div id="gridwrap"><table class="grid" id="grid"></table></div>
-    <div id="status"><span id="shown"></span><span style="display:flex;gap:10px;align-items:center"><button class="fitbtn" id="fitBtn" title="Put every column back to the width that fits what's in it">↔ Snap columns to fit</button><button class="btn small hidden" id="undoBtn" title="Ctrl+Z">Undo</button><span id="saved"></span></span></div>
+    <div id="status"><span id="shown"></span><span style="display:flex;gap:10px;align-items:center"><span id="pager" class="hidden"><label>Rows per page <select id="perPage"><option value="50">50</option><option value="100">100</option><option value="250">250</option><option value="0">All</option></select></label><span id="pageNav"><button type="button" class="pgbtn" id="pagePrev" aria-label="Previous page" title="Previous page">‹</button><span id="pageNo" aria-live="polite"></span><button type="button" class="pgbtn" id="pageNext" aria-label="Next page" title="Next page">›</button></span></span><button class="fitbtn" id="fitBtn" title="Put every column back to the width that fits what's in it">↔ Snap columns to fit</button><button class="btn small hidden" id="undoBtn" title="Ctrl+Z">Undo</button><span id="saved"></span></span></div>
    </div>
    <div id="pageView" class="view hidden"><div id="page"></div></div>
   </main>
@@ -680,10 +693,10 @@ body:has(.mailbar) #toast{bottom:84px}
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-29f"></script>
+<script src="core.js?v=2026-12-29h"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-29f"></script>
+<script src="app.js?v=2026-12-29h"></script>
 </body>
 </html>

@@ -752,7 +752,7 @@
     $("fSearchIn").value = want;
   }
   $("fSearchIn").addEventListener("change", function () { prefs.searchIn = this.value; savePrefs(); render(); });
-  $("fNewTop").addEventListener("change", function () { prefs.newTop = this.checked; savePrefs(); render(); });
+  $("fNewTop").addEventListener("change", function () { prefs.newTop = this.checked; savePrefs(); $("gridwrap").scrollTop = 0; render(); });
   $("fDoneLast").addEventListener("change", function () { prefs.doneLast = this.checked; savePrefs(); render(); });
   function doneLast() { return prefs.doneLast !== false && C.stepIds(cur).length > 0; }
   function visStepIds() { return cols().filter(function (c) { return c.kind === "step" && isShown(c); }).map(function (c) { return c.id; }); }
@@ -1300,6 +1300,36 @@
     var fixed = c.kind === "contact" || c.kind === "steps";
     return '<span class="lab' + (sortCol === c.id ? "" : " off") + '"' + (fixed ? "" : ' data-act="sort" data-sort="' + esc(c.id) + '"') + ' title="' + esc(c.label) + (fixed ? "" : " - click to sort (click again to reverse, a third time for the normal order)") + '">' + esc(shortLabel(c)) + "</span>";
   }
+  // Rows per page: your own choice, the same in every section. Searching, filtering, sorting and the counts always cover every row;
+  // only the drawing is split up. Lists grouped by a column fold instead, so they aren't paged.
+  var PAGE_SIZES = [50, 100, 250, 0], pageAt = 0, pageSig = "", pagePick = "", pageAll = [];
+  function perPage() { var v = null; try { v = localStorage.getItem("gw:perpage:" + me.email); } catch (e) { /* blocked */ } return v !== null && PAGE_SIZES.indexOf(+v) >= 0 ? +v : 100; }
+  function pageOf(list) {
+    var per = perPage(), sig = orderSig(), pick = Object.keys(picked).sort().join(",");
+    if (sig !== pageSig) { pageSig = sig; pageAt = 0; pagePick = ""; }
+    pageAll = list;
+    if (!per || groupColId() || list.length <= per) { pageAt = 0; return list; }
+    if (pick && pick !== pagePick) { var at = list.findIndex(function (r) { return picked[r.id]; }); if (at >= 0) pageAt = Math.floor(at / per); }   // go to the row you came to see
+    pagePick = pick;
+    pageAt = Math.min(pageAt, Math.ceil(list.length / per) - 1);
+    return list.slice(pageAt * per, (pageAt + 1) * per);
+  }
+  function renderPager() {
+    var box = $("pager"), n = pageAll.length, per = perPage(), pages = per ? Math.ceil(n / per) : 1;
+    var has = !groupColId() && n > PAGE_SIZES[0]; box.classList.toggle("hidden", !has); if (!has) return;
+    $("perPage").value = String(per);
+    $("pageNav").classList.toggle("hidden", pages < 2);
+    $("pageNo").textContent = "Page " + (pageAt + 1) + " of " + pages;
+    $("pagePrev").disabled = pageAt <= 0; $("pageNext").disabled = pageAt >= pages - 1;
+  }
+  function goPage(n) { pageAt = Math.max(0, n); $("gridwrap").scrollTop = 0; render(); }
+  $("pagePrev").addEventListener("click", function () { goPage(pageAt - 1); });
+  $("pageNext").addEventListener("click", function () { goPage(pageAt + 1); });
+  $("perPage").addEventListener("change", function () {
+    var first = pageAt * perPage();   // stay near the rows you were looking at
+    try { localStorage.setItem("gw:perpage:" + me.email, this.value); } catch (e) { /* blocked */ }
+    goPage(+this.value ? Math.floor(first / +this.value) : 0);
+  });
   var renderToken = 0, FIRST_ROWS = 60;
   function render() {
     if (!cur) return;
@@ -1332,10 +1362,11 @@
     if ($("tidyBtn")) $("tidyBtn").onclick = tidyList;
     if ($("ignBtn")) $("ignBtn").onclick = function () { F.view = "ignored"; $("fView").value = "ignored"; F.prog = "all"; $("gridwrap").scrollTop = 0; render(); };
     renderPills(); renderSummary();
+    list = pageOf(list); renderPager();   // from here on, just the rows on this page
     var sortCol = prefs.sort && prefs.sort.col;
     var firstShownText = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "steps" && c.kind !== "contact" && c.kind !== "stage"; })[0];
     var head = '<colgroup><col style="width:' + MENU_W + 'px">' + shown.map(function (c) { return '<col data-col="' + esc(c.id) + '" style="width:' + widthOf(c) + 'px">'; }).join("") + "</colgroup>" +
-      '<thead><tr>' + '<th class="menu"><input type="checkbox" class="selbox" data-act="selall" title="Select all shown"' + (list.length && list.every(function (r) { return selected[r.id]; }) ? " checked" : "") + "></th>" + shown.map(function (c) {
+      '<thead><tr>' + '<th class="menu"><input type="checkbox" class="selbox" data-act="selall" title="' + (pageAll.length > list.length ? "Select this page" : "Select all shown") + '"' + (list.length && list.every(function (r) { return selected[r.id]; }) ? " checked" : "") + "></th>" + shown.map(function (c) {
         var first = c === firstShownText;
         return '<th data-col="' + esc(c.id) + '" class="' + (sortCol === c.id || (c.sub && sortCol === c.sub.id) ? "sorted" + (prefs.sort.desc ? " desc" : "") : "") + (first ? " sticky" : "") + (c.kind === "step" ? " stepcol" : "") + " k-" + c.kind + '" style="' + (first ? "left:" + MENU_W + "px" : "") + '">' +
           (c.sub ? '<span class="labs">' + headLab(c, sortCol) + '<i>/</i>' + headLab(c.sub, sortCol) + "</span>" : headLab(c, sortCol)) + '<span class="rz" data-act="resize" title="Drag to resize"></span></th>';
@@ -1386,22 +1417,32 @@
     }
     var wrap = $("gridwrap"), top = wrap.scrollTop, left = wrap.scrollLeft;
     $("grid").innerHTML = head + "<tbody>" + body + "</tbody>";
+    // Hold the space of the rows still to come, so the scroll bar keeps its size while a colleague's changes redraw the table.
+    var tb0 = $("grid").tBodies[0], rowH = rest.length && tb0.rows.length ? tb0.getBoundingClientRect().height / tb0.rows.length : 0, gap = null;
+    if (rowH) { gap = tb0.insertRow(-1); gap.className = "gap"; gap.setAttribute("aria-hidden", "true"); gap.style.height = rest.length * rowH + "px"; }
     if (rest.length) (function more() {
       requestAnimationFrame(function () {
         if (token !== renderToken || !rest.length) return;
         var chunk = rest.splice(0, 150), tb = $("grid").tBodies[0];
-        if (tb) tb.insertAdjacentHTML("beforeend", chunk.map(function (r) { return rowHTML(r, shown); }).join(""));
+        var html = chunk.map(function (r) { return rowHTML(r, shown); }).join("");
+        if (gap) { if (rest.length) gap.style.height = rest.length * rowH + "px"; gap.insertAdjacentHTML("beforebegin", html); if (!rest.length) gap.remove(); }
+        else if (tb) tb.insertAdjacentHTML("beforeend", html);
         if (rest.length) more();
       });
     })();
     $("grid").classList.toggle("only", !!F.only);   // only those rows on screen: no need to outline them
     $("grid").classList.toggle("tight", shown.some(function (c) { return c.kind === "step" && widthOf(c) < 104; }));
     $("grid").style.width = shown.reduce(function (s, c) { return s + widthOf(c); }, MENU_W) + "px";
-    if (fills) { wrap.style.width = "100%"; $("grid").style.width = "100%"; }   // every table ends in line with the bar above it
+    wrap.style.width = "100%";   // every table ends in line with the bar above it, scroll bar included
+    if (fills) $("grid").style.width = "100%";
     else {
-      var tw = shown.reduce(function (s, c) { return s + widthOf(c); }, MENU_W) + 2;
-      wrap.style.width = tw + "px";
-      var bar = wrap.offsetWidth - wrap.clientWidth - 2; if (bar > 0) wrap.style.width = tw + bar + "px";   // room for the scroll bar, only when there is one
+      // Squeezed or dragged columns can leave a gap at the end: Notes (or the last column) takes it.
+      var tw = shown.reduce(function (s, c) { return s + widthOf(c); }, MENU_W), spare = wrap.clientWidth - tw;
+      var last = shown.filter(function (c) { return c.kind === "longtext"; })[0] || shown[shown.length - 1];
+      if (spare > 0 && last) {
+        $("grid").querySelector('col[data-col="' + CSS.escape(last.id) + '"]').style.width = widthOf(last) + spare + "px";
+        $("grid").style.width = "100%";
+      }
     }
     wrap.classList.toggle("more", wrap.scrollWidth > wrap.clientWidth + 1);
     lastList = list;
@@ -2270,7 +2311,7 @@
       if (records.some(function (r) { return r.match_key === mk; })) { toast("There's already a row with those details.", true); return; }
       var r = await sb.from("records").insert({ section_id: cur.id, match_key: mk, fields: fields }).select().single();
       if (r.error) return fail(r.error);
-      records.push(r.data); byId[r.data.id] = r.data;
+      records.push(r.data); byId[r.data.id] = r.data; pageAt = 0;
       m.remove(); render(); savedNow();
     };
   });
@@ -3007,7 +3048,9 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     var steps = cols().filter(function (c) { return c.kind === "step"; });
     var allowNo = cur.settings && cur.settings.allow_no;
     bar.classList.remove("hidden");
-    bar.innerHTML = "<b>" + sel.length + " selected</b>" +
+    // With pages, the box in the heading ticks this page only; the rest of the list is one more click, never a surprise.
+    var more = pageAll.length > lastList.length && lastList.every(function (r) { return selected[r.id]; }) && pageAll.some(function (r) { return !selected[r.id]; });
+    bar.innerHTML = "<b>" + sel.length + " selected</b>" + (more ? '<button type="button" class="linkbtn" id="bkAll">Select all ' + pageAll.length + "</button>" : "") +
       (steps.length ? '<span>Set</span><select id="bkStep">' + steps.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.label) + "</option>"; }).join("") + "</select>" +
         '<select id="bkState"><option value="done">Done (today)</option>' + (allowNo ? '<option value="no">No / issue</option>' : "") + (cur.allow_na ? '<option value="na">N/A</option>' : "") +
         '<option value="clear">Clear</option></select><button class="btn small primary" id="bkApply">Apply</button>' : "") +
@@ -3015,6 +3058,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       (C.emailPlan(cur).enabled ? '<button class="btn small" id="bkMail" title="Write the emails one after another - rows for the same landlord go in one email">✉ Email</button>' : "") +
       (F.view === "ended" ? '<button class="btn small" id="bkBack">Bring back</button>' : '<button class="btn small" id="bkEnd">End…</button><button class="btn small" id="bkIgn">Ignore</button><button class="btn small" id="bkUnign">Stop ignoring</button>') +
       '<button class="btn small danger" id="bkDel">Delete…</button><button class="btn small" id="bkClear">Clear selection</button>';
+    if ($("bkAll")) $("bkAll").onclick = function () { pageAll.forEach(function (r) { selected[r.id] = true; }); render(); };
     var ap = $("bkApply");
     if (ap) ap.onclick = function () { bulkStep($("bkStep").value, $("bkState").value); };
     if ($("bkBack")) $("bkBack").onclick = function () { bringBack(selectedRecs()); };

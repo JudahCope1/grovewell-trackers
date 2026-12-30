@@ -97,16 +97,28 @@
     return d;
   }
   function isFinished(section, rec) { return progressBand(section, rec) === 4; }
-  // Due again = finished, and either its expiry has passed or it was finished more than 90 days ago.
+  // Needs renewing = finished, and its expiry date has passed (or it has no expiry date and 10ninety lists it as due).
+  // In date is in date, even when 10ninety already lists it: Home counts those as running out soon instead.
+  function goodExpiry(section, rec) { return expiryCols(section).map(function (c) { return (rec.fields || {})[c.id]; }).filter(function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(v || ""); }); }
+  function needsRenewal(section, rec, today) {
+    if (!isFinished(section, rec) || isNA(section, rec)) return false;
+    return isExpired(section, rec, today) || !!(rec.meta && rec.meta.due_again && !goodExpiry(section, rec).length);
+  }
+  // Finished and still in date, but runs out within this many days (60 is when 10ninety starts listing them).
+  function runsOutSoon(section, rec, days, today) {
+    if (!isFinished(section, rec) || isNA(section, rec) || isExpired(section, rec, today)) return false;
+    var t = new Date((today || todayISO()) + "T00:00:00");
+    return goodExpiry(section, rec).some(function (v) { return Math.round((new Date(v + "T00:00:00") - t) / 86400000) <= days; });
+  }
+  // For an import: finished, and its expiry has passed, or it has no expiry date and was finished more than 90 days ago.
   function dueAgain(section, rec, today) {
     if (!isFinished(section, rec) || isNA(section, rec)) return false;
     today = today || todayISO();
     if (isExpired(section, rec, today)) return true;
-    // Still well in date (same 60 days as the automatic tidy), however long ago it was ticked: not due.
-    var f = rec.fields || {}, exps = expiryCols(section).map(function (c) { return f[c.id]; }).filter(function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(v || ""); });
-    if (exps.length && exps.every(function (v) { return (new Date(v + "T00:00:00") - new Date(today + "T00:00:00")) / 86400000 > 60; })) return false;
+    var f = rec.fields || {};
+    if (goodExpiry(section, rec).length) return false;   // still in date
     // Right to Rent checked, with no expiry date: nothing to renew.
-    if (!exps.length && norm(f.has_right) === "yes" && f.date_checked) return false;
+    if (norm(f.has_right) === "yes" && f.date_checked) return false;
     var last = lastStepDate(rec);
     if (!last) return true;
     return (new Date(today + "T00:00:00") - new Date(last + "T00:00:00")) / 86400000 > 90;
@@ -192,7 +204,7 @@
     var st = stageOf(section, rec); if (!st) return null;
     if (st.state === "na") return "done";
     if (st.noTenant) return "wait";
-    if (st.state === "expired" || st.state === "none" || (st.state === "done" && rec.meta && rec.meta.due_again)) return "start";
+    if (st.state === "expired" || st.state === "none" || needsRenewal(section, rec)) return "start";
     if (st.state === "done") return "done";
     return st.state === "wait" && (isReceipt(st.step) || st.step.soft) ? "wait" : "finish";
   }
@@ -1176,7 +1188,7 @@
   var Core = {
     norm: norm, cellText: cellText, parseDate: parseDate, showDate: showDate, todayISO: todayISO,
     columnsOf: columnsOf, stepIds: stepIds, makeKey: makeKey, slugId: slugId,
-    stepValue: stepValue, nextStepState: nextStepState, todoCol: todoCol, todoItems: todoItems, todoLeft: todoLeft, todoState: todoState, todoText: todoText, skipped: skipped, isDone: isDone, stepSummary: stepSummary, PROGRESS_COLORS: PROGRESS_COLORS, EXPIRED_COLOR: EXPIRED_COLOR, isExpired: isExpired, laterDate: laterDate, dueAgain: dueAgain, renewalPatch: renewalPatch, lastStepDate: lastStepDate, progressBand: progressBand, progressIds: progressIds,
+    stepValue: stepValue, nextStepState: nextStepState, todoCol: todoCol, todoItems: todoItems, todoLeft: todoLeft, todoState: todoState, todoText: todoText, skipped: skipped, isDone: isDone, stepSummary: stepSummary, PROGRESS_COLORS: PROGRESS_COLORS, EXPIRED_COLOR: EXPIRED_COLOR, isExpired: isExpired, laterDate: laterDate, dueAgain: dueAgain, needsRenewal: needsRenewal, runsOutSoon: runsOutSoon, renewalPatch: renewalPatch, lastStepDate: lastStepDate, progressBand: progressBand, progressIds: progressIds,
     ruleMatches: ruleMatches, matchingRules: matchingRules, isIgnored: isIgnored, isEnded: isEnded,
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,

@@ -37,9 +37,9 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.className = "hidden"; }, isErr ? 7000 : 3000);
   }
-  function toastUndo(msg, fn) {
+  function toastUndo(msg, fn, label) {
     toast(msg); clearTimeout(toastTimer);
-    var t = $("toast"), b = document.createElement("button"); b.type = "button"; b.className = "toastbtn"; b.textContent = "Undo";
+    var t = $("toast"), b = document.createElement("button"); b.type = "button"; b.className = "toastbtn"; b.textContent = label || "Undo";
     b.onclick = function () { t.className = "hidden"; fn(); };
     t.appendChild(b); toastTimer = setTimeout(function () { t.className = "hidden"; }, 8000);
   }
@@ -549,6 +549,8 @@
     for (var i = 0; i < HEADINGS.length; i++) if (HEADINGS[i][0].test(l)) return HEADINGS[i][1];
     return l.replace(/\s+(sent|emailed)$/i, "");
   }
+  // "On 10ninety" shows as Done, with no date (user's choice). The date is still saved, for change history and imports.
+  function dateless(c) { return /^(right to rent confirmed|((done|added) (on|to) |on )10ninety)$/i.test(String(c.label || "").trim()); }
   // The "requested" step: No there just means it wasn't asked for, never an issue.
   function isAsk(c) { return C.askIds(cur).indexOf(c.id) >= 0; }
   // Steps where No isn't a problem: "Not requested", "Not received" (still waiting).
@@ -785,8 +787,8 @@
   function visStepIds() { return cols().filter(function (c) { return c.kind === "step" && isShown(c); }).map(function (c) { return c.id; }); }
   // 5 = was complete, but the expiry date has passed (needs renewing) - shown in red and moved up.
   function bandOf(r) { var b = C.progressBand(cur, r, visStepIds()); return b === 4 && C.isExpired(cur, r) && !C.isNA(cur, r) ? 5 : b; }
-  function isComplete(r) { return C.isNA(cur, r) || (bandOf(r) === 4 && !(r.meta && r.meta.due_again)); }   // "Due again" isn't finished
-  function dueAgain(r) { return !C.isNA(cur, r) && (bandOf(r) === 5 || (bandOf(r) === 4 && !!(r.meta && r.meta.due_again))); }
+  function isComplete(r) { return C.isNA(cur, r) || (bandOf(r) === 4 && !C.needsRenewal(cur, r)); }   // "Due again" isn't finished
+  function dueAgain(r) { return !C.isNA(cur, r) && (bandOf(r) === 5 || (bandOf(r) === 4 && C.needsRenewal(cur, r))); }
   // "Done at bottom": an N/A row keeps its normal place, unless you chose to send it down with the finished ones.
   function naLow(r) { return !!(r.meta && r.meta.na && r.meta.na.bottom); }
   function goesLast(r) { return C.isNA(cur, r) ? naLow(r) : isComplete(r); }
@@ -872,7 +874,7 @@
     if (c.kind === "stage") {
       var st = C.stageOf(cur, r); if (!st) return "";
       var pos = st.step ? C.progressIds(cur).indexOf(st.left ? cur.confirmed_col : st.step.id) : 0;
-      var state = st.state === "done" && r.meta && r.meta.due_again ? "expired" : st.state;   // both kinds of Due again sort together
+      var state = st.state === "done" && C.needsRenewal(cur, r) ? "expired" : st.state;   // both kinds of Due again sort together
       return STAGE_ORDER[state] + (pos < 10 ? "0" : "") + pos;
     }
     if (c.kind === "step") {
@@ -1014,14 +1016,15 @@
     var plain = v === "no" && plainNo(c), idle = !v && (C.isIgnored(r, rules) || C.isNA(cur, r));   // ignored rows need nothing doing: blanks read N/A (nothing saved is changed)
     var cls = v === true ? " on" : v === "no" && !plain ? " no" : v || idle ? " na" : "";
     var mark = v === true ? "✓" : v === "na" ? "N/A" : v === "no" ? "No" : !idle && nextCls(c, v) === " nxy" ? "To do" : "–";   // only the step that's yours now stands out (user's choice)
-    var last = v === true ? lastContact(r, c) : "", later = !!last && last !== (s.d || "") && !!chaseCol();   // later: the chip shows a chase, not the first request
+    var last = v === true && !dateless(c) ? lastContact(r, c) : "", later = !!last && last !== (s.d || "") && !!chaseCol();   // later: the chip shows a chase, not the first request
     var date = last ? C.showDate(last) : "";
-    var title = idle ? "Not needed - this row is " + (C.isEnded(r) ? "ended" : C.isIgnored(r, rules) ? "ignored" : "N/A") :
+    var locked = C.isNA(cur, r) && !C.isIgnored(r, rules);
+    var title = locked ? (v === true ? "Done" + (date ? " on " + date : "") + ". " : "") + "This row is N/A, so its steps are locked. Click N/A in the Stage column to take it off" : idle ? "Not needed - this row is " + (C.isEnded(r) ? "ended" : C.isIgnored(r, rules) ? "ignored" : "N/A") :
       v === true ? (later ? (s.d ? "First on " + C.showDate(s.d) + ", l" : "L") + "ast contacted on " + date : "Done" + (date ? " on " + date : "")) + ". Click to untick" :
       v === "no" ? (plain ? "Not yet - this isn't counted as an issue" : "Marked No - an issue to sort out") + ". Click to clear" :
       v === "na" ? "Not applicable. Click to clear" : (nextCls(c, v) === " nxy" ? "This is the next step. " : nextCls(c, v) === " nxw" ? "Waiting for this to come in. " : C.skipped(cur, r, c.id) ? "Skipped, because a later step is ticked. " : "A later step. ") + "Click to tick when it's done (today's date is filled in)";
     return '<td data-col="' + esc(c.id) + '" class="stepc"><div class="tk' + cls + nextCls(c, v) + '"><button class="tkb" data-act="step" title="' + esc(name + ": " + title) + '" aria-label="' + esc(name + ": " + (v === true ? "done" : v ? mark : "not done")) + '">' + mark + "</button>" +
-      (v === true ? '<button class="tkd' + (date ? "" : " empty") + '" data-act="' + (later ? "multi" : "sdate") + '"' + (later && chaseCol() ? ' data-mc="' + esc(chaseCol().id) + '"' : "") + ' title="' + (later ? "Last contacted " + date + ". Click to see every date" : date ? "Change the date" : "Add the date") + '">' + (date ? yy(last) : "Done") + "</button>" : "") + "</div>" + followNote(r, c) + "</td>";
+      (v === true && dateless(c) ? '<button class="tkd" data-act="step" tabindex="-1" title="' + esc(name + ": " + title) + '">Done</button>' : v === true ? '<button class="tkd' + (date ? "" : " empty") + '" data-act="' + (locked ? "step" : later ? "multi" : "sdate") + '"' + (later && chaseCol() ? ' data-mc="' + esc(chaseCol().id) + '"' : "") + ' title="' + (locked ? esc(title) : later ? "Last contacted " + date + ". Click to see every date" : date ? "Change the date" : "Add the date") + '">' + (date ? yy(last) : "Done") + "</button>" : "") + "</div>" + followNote(r, c) + "</td>";
   }
   // Outstanding: the next thing to sort out with its own tick, then "+3 more". Every row stays the same height.
   function todoCell(r, c) {
@@ -1142,7 +1145,7 @@
     if (st.noTenant) return { cls: "wait", text: "Waiting for a tenant", title: "No tenant yet. Click to add their name", tag: tag };
     if (C.isExpired(cur, r) && !expiryShown()) tag += '<span class="stag2 exp" title="The expiry date has passed">EXPIRED</span>';
     // Finished but needing doing again - whether the expiry date has passed or 10ninety lists it as due - is one label: Due again.
-    if (st.state === "expired" || (st.state === "done" && r.meta && r.meta.due_again)) return { cls: "bad", text: "Renew", again: true, tag: tag,
+    if (st.state === "expired" || (st.state === "done" && C.needsRenewal(cur, r))) return { cls: "bad", text: "Renew", again: true, tag: tag,
       title: (st.state === "expired" ? "Finished, but the expiry date has passed." : "Finished, but 10ninety lists it as due again (" + C.showDate(r.meta.due_again.on) + ").") + " Click to renew it" };
     if (st.state === "done") return { cls: "done", text: "Done", title: "Every step is done", tag: tag };
     if (st.state === "issue") return { cls: "bad", text: "Issue: " + nm(st.step), title: nm(st.step) + " is marked No / issue", tag: tag };
@@ -1225,7 +1228,7 @@
     if (idle) {
       text = esc(si.title) + (/[.]$/.test(si.title) ? "" : ".");
       if (C.isEnded(rec)) btns.push(["back", "Bring back"]);
-      else if (!C.isIgnored(rec, rules)) { text += " It gets no reminders, even if an expiry date passes."; btns.push(["unna", "Put back on the to-do list"], naLow(rec) ? ["naup", "Back to its normal place"] : ["nalow", "Move to the bottom with Done"]); }
+      else if (!C.isIgnored(rec, rules)) { text += " It gets no reminders, even if an expiry date passes, and its steps are locked."; btns.push(["unna", "Take N/A off"], naLow(rec) ? ["naup", "Back to its normal place"] : ["nalow", "Move to the bottom with Done"]); }
     }
     else if (again) {
       text = "This was done, but " + (st.state === "expired" ? "its expiry date has passed" : "10ninety lists it as due again") + ". Start the renewal to go through the steps again. The old ticks are kept in its change history.";
@@ -1295,7 +1298,7 @@
     ["Tick or untick a step", "Click it once to mark it done with today's date. Click it again to clear it. Click the date to change it."],
     ["Note a fee or document a licence still needs", "In Licensing, click <b>+ Add</b> under <b>Outstanding</b> and pick it, or type your own. The property goes on your to-do list. Tick each thing when it's sorted. <b>+3 more</b> opens the full list."],
     ["Skip a step that isn't needed", "Leave it blank and tick a later one. The row carries on from there."],
-    ["Say nothing is needed for a whole row", "Click its <b>Stage</b>, then <b>Mark as N/A…</b>. It keeps its place in the list, but it's off your to-do list and gets no reminders. The reason goes into the row's notes. To send it down with the finished rows, tick <b>Move it to the bottom</b>, or click <b>N/A</b> later. If you already have the document, tick it as done and put in the expiry date instead, so you're reminded when it runs out. To undo it later, click <b>N/A</b>, then <b>Put back on the to-do list</b>."],
+    ["Say nothing is needed for a whole row", "Click its <b>Stage</b>, then <b>Mark as N/A…</b>. It keeps its place in the list, but it's off your to-do list and gets no reminders. The reason goes into the row's notes. To send it down with the finished rows, tick <b>Move it to the bottom</b>, or click <b>N/A</b> later. Its steps are locked while it's N/A: to use it again, click <b>N/A</b>, then <b>Take N/A off</b>. If you already have the document, tick it as done and put in the expiry date instead, so you're reminded when it runs out. To undo it later, click <b>N/A</b>, then <b>Take N/A off</b>."],
     ["Renew something that has expired", "Click the red <b>Renew</b>, then <b>Start renewal</b>. The steps start again and the old ticks are kept in the row's change history."],
     ["Add one by hand", "Open the tracker and click <b>+ Add</b> at the top right."],
     ["Bring in the latest from 10ninety", "Go to Home and click <b>Sync now</b>. A red dot on a tracker in the side menu means it's due. You see every change before anything is saved."],
@@ -1335,7 +1338,7 @@
       // One label for every row whose expiry date has passed, whatever its history.
       if (C.isExpired(cur, r) && !expiryShown()) badge += '<span class="badge exp" title="The expiry date has passed - needs renewing">EXPIRED</span>';
       else if (r.meta && r.meta.renewal && !Object.keys(r.steps || {}).length) badge += '<span class="badge renew" title="Started again for renewal - previous rounds are in Change history">RENEWAL' + (r.meta.renewal > 2 ? " " + r.meta.renewal : "") + "</span>";
-      else if (r.meta && r.meta.due_again && C.isFinished(cur, r)) badge += '<span class="badge due" title="Finished, but 10ninety lists it as due again (' + esc(C.showDate(r.meta.due_again.on)) + '). Start the renewal from the ⋯ menu when you\'re ready.">DUE AGAIN</span>';
+      else if (C.needsRenewal(cur, r)) badge += '<span class="badge due" title="Finished, but 10ninety lists it as due again (' + esc(C.showDate(r.meta.due_again.on)) + '). Start the renewal from the ⋯ menu when you\'re ready.">DUE AGAIN</span>';
       else if (r.is_new) badge += '<span class="badge">NEW</span>';
       if (F.view !== "active" && F.view !== "ended" && C.isIgnored(r, rules)) badge += '<span class="badge ign">' + (C.isEnded(r) ? "ENDED" : "IGNORED") + "</span>";
     }
@@ -1668,6 +1671,7 @@
       var nt = tr.querySelector('td[data-col="name"]');
       if (nt) { textPop(nt, rec, colById("name")); return; }
     }
+    if (/^(step|sdate|multi|todo|todotick|icon)$/.test(act) && naLocked(rec)) return;
     if (act === "todo") { todoPop(actEl, rec, col); return; }
     if (act === "todotick") { todoTick(rec, col, C.todoItems(rec, col.id).map(function (x) { return !x.d; }).indexOf(true)); return; }
     if (act === "stage" && !C.isIgnored(rec, rules) && (C.stageOf(cur, rec) || {}).left) { todoPop(actEl, rec, C.todoCol(cur)); return; }
@@ -1755,15 +1759,21 @@
       if ((rec.fields[c.id] || "") !== nv) saveField(rec, c, nv, true);
     });
   }
+  // An N/A row's steps are locked (user's choice): put the row back on the to-do list first.
+  function naLocked(rec) {
+    if (!C.isNA(cur, rec) || C.isIgnored(rec, rules)) return false;
+    toastUndo("This row is N/A, so its steps can't be changed.", function () { if (byId[rec.id]) undoNA([byId[rec.id]]); }, "Take N/A off");
+    return true;
+  }
   async function saveStep(rec, col, state, noUndo) {
+    if (!noUndo && (col.multi || col.todo || C.progressIds(cur).indexOf(col.id) >= 0) && naLocked(rec)) return;
     keep(rec);
     var before = rec.steps;
-    var filled = {}, naWas = rec.meta && rec.meta.na, oldS = before[col.id] || null, wasOn = !!oldS && oldS.v === true, isOn = !!state && state.v === true, entry = null;
+    var filled = {}, oldS = before[col.id] || null, wasOn = !!oldS && oldS.v === true, isOn = !!state && state.v === true, entry = null;
     if (!noUndo) {
       pushUndo(shortLabel(col), async function () {
         var x = byId[rec.id]; if (!x) return;
         await saveStep(x, col, oldS, true);
-        if (naWas && !(x.meta && x.meta.na)) await updateRecord(x, { meta: Object.assign({}, x.meta, { na: naWas }) }, true);
         for (var k in filled) if (x.fields[k] === filled[k]) await saveField(x, colById(k), "", true);   // what the tick filled in goes too
       });
       entry = undoStack[undoStack.length - 1];
@@ -1778,7 +1788,6 @@
     if (r.data && r.data.id) Object.assign(rec, r.data);
     savedNow();
     if (noUndo || !cur || !byId[rec.id]) return;
-    if (naWas && isOn && !wasOn) { if (await updateRecord(rec, withoutNA(rec), true)) toast("Ticked, so it isn't N/A any more"); }   // ticking a step means the row is in use again
     if (wasOn && !isOn && !col.multi && !col.todo) {
       toastUndo(state ? "Tick changed to " + (state.v === "na" ? "N/A" : "No") + "." : "Tick removed.", function () {
         var i = undoStack.indexOf(entry); if (i < 0) return;   // already undone
@@ -2120,7 +2129,7 @@
       });
     }
     byRules.forEach(function (r) { g3.push(["info", "Hidden by rule: " + (r.label || r.field + " " + r.mode + " '" + r.value + "'")]); });
-    groups.push(["", C.isEnded(rec) ? [["info", endedText(rec)], ["unend", "Bring back from Ended"]] : [!C.progressIds(cur).length ? null : C.isNA(cur, rec) && !rec.ignored ? ["unna", "Put back on the to-do list"] : ["rowna", "Mark as N/A…"], ["end", "End…"], ["sub", rec.ignored ? "Ignored" : "Ignore", g3]].filter(Boolean)]);
+    groups.push(["", C.isEnded(rec) ? [["info", endedText(rec)], ["unend", "Bring back from Ended"]] : [!C.progressIds(cur).length ? null : C.isNA(cur, rec) && !rec.ignored ? ["unna", "Take N/A off"] : ["rowna", "Mark as N/A…"], ["end", "End…"], ["sub", rec.ignored ? "Ignored" : "Ignore", g3]].filter(Boolean)]);
     groups.push(["", g2]);
     groups.push(["", [["delete", "Delete this row…"]]]);
     var items = [];
@@ -3244,7 +3253,6 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     }, "put back");
     if (n) toastUndo(n === 1 ? "Back on the to-do list" : n + " " + noun() + " back on the to-do list", doUndo);
   }
-  function withoutNA(r) { var x = Object.assign({}, r.meta); delete x.na; return { meta: x }; }
   function renderBulkBar() {
     var bar = $("bulkBar"), sel = selectedRecs();
     if (!sel.length) { bar.classList.add("hidden"); bar.innerHTML = ""; return; }
@@ -3258,7 +3266,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
         '<option value="clear">Clear</option></select><button class="btn small primary" id="bkApply">Apply</button>' : "") +
       (steps.length ? '<button class="btn small" id="bkRenew" title="Restart the steps on finished rows - the old round is kept in history">Start renewal</button>' : "") +
       (C.emailPlan(cur).enabled ? '<button class="btn small" id="bkMail" title="Write the emails one after another - rows for the same landlord go in one email">✉ Email</button>' : "") +
-      (F.view === "ended" ? '<button class="btn small" id="bkBack">Bring back</button>' : (steps.length ? (sel.every(function (r) { return !r.ignored && C.isNA(cur, r); }) ? '<button class="btn small" id="bkUnna">Put back on the to-do list</button>' : '<button class="btn small" id="bkNA">Mark as N/A…</button>') : "") + '<button class="btn small" id="bkEnd">End…</button><button class="btn small" id="bkIgn">Ignore</button><button class="btn small" id="bkUnign">Stop ignoring</button>') +
+      (F.view === "ended" ? '<button class="btn small" id="bkBack">Bring back</button>' : (steps.length ? (sel.every(function (r) { return !r.ignored && C.isNA(cur, r); }) ? '<button class="btn small" id="bkUnna">Take N/A off</button>' : '<button class="btn small" id="bkNA">Mark as N/A…</button>') : "") + '<button class="btn small" id="bkEnd">End…</button><button class="btn small" id="bkIgn">Ignore</button><button class="btn small" id="bkUnign">Stop ignoring</button>') +
       '<button class="btn small danger" id="bkDel">Delete…</button><button class="btn small" id="bkClear">Clear selection</button>';
     if ($("bkAll")) $("bkAll").onclick = function () { pageAll.forEach(function (r) { selected[r.id] = true; }); render(); };
     var ap = $("bkApply");
@@ -3305,7 +3313,8 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       });
   }
   async function bulkStep(colId, state) {
-    var col = colById(colId), sel = selectedRecs(), before = {}, naB = {};
+    var col = colById(colId), all = selectedRecs(), sel = all.filter(function (r) { return !C.isNA(cur, r); }), before = {}, nNA = all.length - sel.length;
+    if (!sel.length) { toast(nNA === 1 ? "This row is N/A, so its steps can't be changed." : "These rows are N/A, so their steps can't be changed."); return; }
     sel.forEach(keep);
     var st = state === "done" ? { v: true, d: C.todayISO() } : null;
     $("saved").textContent = "Saving " + sel.length + "…";
@@ -3320,10 +3329,6 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
         var res = await sb.rpc("set_record_step", { p_id: r.id, p_key: colId, p_state: keepDate ? r.steps[colId] : st });
         if (res.error) throw res.error;
         if (res.data && res.data.id) Object.assign(r, res.data);
-        if (st && st.v === true && r.meta && r.meta.na) {
-          var na0 = r.meta.na, cl = withoutNA(r), rn = await sb.from("records").update(cl).eq("id", r.id); if (rn.error) throw rn.error;
-          Object.assign(r, cl); naB[r.id] = na0;
-        }
       };
     }), 6);
     pushUndo(col.label + " on " + sel.length, function () {
@@ -3332,11 +3337,10 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
           var res = await sb.rpc("set_record_step", { p_id: id, p_key: colId, p_state: before[id] });
           if (res.error) throw res.error;
           if (byId[id] && res.data) Object.assign(byId[id], res.data);
-          if (naB[id] && byId[id]) { var bk = { meta: Object.assign({}, byId[id].meta, { na: naB[id] }) }, rb = await sb.from("records").update(bk).eq("id", id); if (rb.error) throw rb.error; Object.assign(byId[id], bk); }
         };
       }), 6).then(function () { render(); });
     });
-    if (errs.length) fail(errs[0]); else savedNow();
+    if (errs.length) fail(errs[0]); else { savedNow(); if (nNA) toast(nNA + (nNA === 1 ? " N/A row was" : " N/A rows were") + " left as " + (nNA === 1 ? "it is" : "they are") + "."); }
     render();
   }
   async function bulkPatch(patch, label) {
@@ -3603,7 +3607,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       var r = byId[recs[i].id] || recs[i];
       var before = { steps: r.steps, meta: r.meta, is_new: r.is_new };
       // An expired, finished row: just note the email - its ticks stay as they are until you choose "Start renewal".
-      var st0 = C.chaseState(sec, r, plan), expiredRow = st0.state === "expired" || !!st0.renewal;
+      var st0 = C.chaseState(sec, r, plan), expiredRow = st0.state === "expired" || !!st0.renewal || C.isNA(sec, r);   // an N/A row's steps are locked too
       stepId = expiredRow ? null : baseStep;
       var isMulti = stepId && (plan.multi || []).indexOf(stepId) >= 0;
       if (stepId && (isMulti || !C.stepOn(r, stepId))) {
@@ -3922,7 +3926,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     // One row per section: how far along it is, and what its numbers mean. Short labels, no sentences (user's choice).
     page.innerHTML = '<div class="page homepage"><h1>Home</h1>' +
       '<section class="hjobs" id="hJobs"><p class="hint">Loading…</p></section><div class="hsync" id="hSync"></div>' +
-      foldHTML("look", "Worth checking", '<p class="note">Possible mistakes, found automatically.</p><div class="panel scrollbox" data-box="look"><table class="plain" id="hLook"><tbody></tbody></table></div>') + '</div>';
+      foldHTML("look", "Worth checking", '<p class="note">Found automatically.</p><div class="panel scrollbox" data-box="look"><table class="plain" id="hLook"><tbody></tbody></table></div>') + '</div>';
     $("hSync").classList.add("hidden"); page.querySelector('[data-fold=look]').classList.add("hidden");
     var all;
     try { all = await loadAll(); } catch (e) { fail(e); return; }
@@ -3995,10 +3999,12 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     }
     var iss = act.filter(function (r) { var st = C.stageOf(s, r); return st && st.state === "issue"; });
     if (iss.length) out.push({ what: iss.length + " marked No / issue", why: "A step was marked as a problem. Sort it out, then tick or clear it.", ids: ids(iss) });
-    var due = act.filter(function (r) { return r.meta && r.meta.due_again && C.isFinished(s, r); });
+    var due = act.filter(function (r) { return C.needsRenewal(s, r); });
+    var soon = act.filter(function (r) { return C.runsOutSoon(s, r, 60); });
     var insp = act.filter(function (r) { return specialMatchIn(s, r, "insp"); });
     if (insp.length) out.push({ what: insp.length + " inspection" + (insp.length === 1 ? "" : "s") + " due or overdue", why: "Due within 2 weeks, or the date has passed.", ids: ids(insp) });
-    if (due.length) out.push({ what: due.length + " finished but due again", why: "10ninety lists them as due. When you're ready, ⋯ → Start renewal (the ticks are kept in history).", ids: ids(due) });
+    if (due.length) out.push({ what: due.length + " expired, need" + (due.length === 1 ? "s" : "") + " renewing", why: "Finished before, but now run out. Click Renew on the row to start again (the old ticks are kept in history).", ids: ids(due) });
+    if (soon.length) out.push({ what: soon.length + " run" + (soon.length === 1 ? "s" : "") + " out in the next 60 days", why: "Still in date. Nothing to do yet, unless you want to start early: ⋯ → Start renewal.", ids: ids(soon) });
     return out;
   }
   function drawLook(info) {

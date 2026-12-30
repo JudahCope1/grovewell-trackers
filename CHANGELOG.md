@@ -4,6 +4,7 @@ What changed in Grovewell Trackers with each upload, newest first. The code afte
 
 ## 30 December 2026
 
+- **build 30j**: Home only says a finished row needs renewing once its expiry date has passed, and lists the ones that run out in the next 60 days separately. On 10ninety shows Done with no date. The steps on an N/A row are locked until N/A is taken off.
 - **build 30i**: The × on the Outstanding box now closes it. Taking something off the list is a separate Remove, with Undo. The last step is called On 10ninety in Right to Rent, Landlord Insurance and Supplier Insurance.
 - **build 30h**: Licensing steps are now Landlord emailed, Consent given, Started, Submitted and Licence received, plus an Outstanding list for a fee, documents or anything else still needed. Old document and fee ticks are kept in the change history.
 - **build 30g**: Clicking a step now only switches it between done and blank. A step left blank is skipped once a later one is ticked. A whole row can still be marked N/A.

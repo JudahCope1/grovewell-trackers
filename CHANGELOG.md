@@ -4,6 +4,7 @@ What changed in Grovewell Trackers with each upload, newest first. The code afte
 
 ## 30 December 2026
 
+- **build 30h**: Licensing steps are now Landlord emailed, Consent given, Started, Submitted and Licence received, plus an Outstanding list for a fee, documents or anything else still needed. Old document and fee ticks are kept in the change history.
 - **build 30g**: Clicking a step now only switches it between done and blank. A step left blank is skipped once a later one is ticked. A whole row can still be marked N/A.
 - **build 30f**: Finished steps and a finished Stage are green again, and a finished step with no date just says Done. Expiry dates are green while in date and red once passed.
 - **build 30e**: The last sync date on Home is written like every other date.

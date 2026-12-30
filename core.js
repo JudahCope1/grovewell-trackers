@@ -60,7 +60,7 @@
   // ------------------------------------------------------------------ sections and rows
   function columnsOf(section) { return Array.isArray(section.columns) ? section.columns : []; }
   function stepIds(section) {
-    return columnsOf(section).filter(function (c) { return c.kind === "step"; }).map(function (c) { return c.id; });
+    return columnsOf(section).filter(function (c) { return c.kind === "step" && !c.todo; }).map(function (c) { return c.id; });
   }
   function makeKey(section, fields) {
     var keys = section.key_cols && section.key_cols.length ? section.key_cols
@@ -165,6 +165,17 @@
   //   wait     otherwise: waiting on the first unticked progress step, in column order
   // Chasers (Followed up etc.) never count - they're how you get there, not a stage.
   //   na       nothing needed: see isNA
+  // A "todo" column (Licensing's Outstanding) isn't a step: it's a short list of things still to sort out, kept as
+  // {v: "open" | true, d, items: [{t, d}]} where an item with a date is sorted. While anything is left, the row is ours to do.
+  function todoCol(section) { return columnsOf(section).filter(function (c) { return c.kind === "step" && c.todo; })[0] || null; }
+  function todoItems(rec, id) { var s = (rec.steps || {})[id]; return s && Array.isArray(s.items) ? s.items : []; }
+  function todoLeft(rec, id) { return todoItems(rec, id).filter(function (x) { return !x.d; }); }
+  function todoState(items) {
+    if (!items.length) return null;
+    if (items.some(function (x) { return !x.d; })) return { v: "open", items: items };
+    return { v: true, d: items.map(function (x) { return x.d; }).sort().pop(), items: items };
+  }
+  function todoText(s) { return ((s && s.items) || []).map(function (x) { return x.t + (x.d ? " (sorted " + showDate(x.d) + ")" : ""); }).join(", "); }
   // Asking (the "requested" email) only matters until something later is ticked: if the documents came in
   // without being asked for, a blank or "Not requested" there is neither an issue nor a step to go back to.
   var askCache = new WeakMap();
@@ -201,6 +212,8 @@
     if (progressBand(section, rec) === 4) return { state: isExpired(section, rec) ? "expired" : "done" };
     var issue = cols.filter(function (c) { return val(c) === "no" && ask.indexOf(c.id) < 0 && !isReceipt(c); })[0];
     if (issue) return { state: "issue", step: issue };
+    var tc = todoCol(section), left = tc ? todoLeft(rec, tc.id) : [];
+    if (left.length) return { state: "wait", step: tc, left: left };
     var notIn = cols.filter(function (c) { return val(c) === "no" && isReceipt(c); })[0];
     if (notIn) return { state: "wait", step: notIn };
     var next = cols.filter(function (c, i) {
@@ -632,7 +645,7 @@
       var fields = {}, steps = {};
       Object.keys(raw).forEach(function (h) {
         var c = byLabel[norm(h)];
-        if (!c) return;
+        if (!c || c.todo) return;
         var v = raw[h];
         if (c.kind === "step") {
           var iso = parseDate(v), t = norm(v);
@@ -805,7 +818,7 @@
   // For the summary panel: per step, how many are done, have an issue, or are waiting.
   // "Waiting" = not done yet, but the step before it is done (so it's ready to do).
   function stepSummary(section, recs) {
-    var steps = columnsOf(section).filter(function (c) { return c.kind === "step"; });
+    var steps = columnsOf(section).filter(function (c) { return c.kind === "step" && !c.todo; });
     return steps.map(function (c, i) {
       var prev = i > 0 ? steps[i - 1].id : null;
       var out = { id: c.id, label: c.label, done: 0, no: 0, waiting: 0, notStarted: 0 };
@@ -989,7 +1002,7 @@
   var NOT_SEND_RE = /(received|confirm|done|saved|copied|entered|escalat|checked|added|reply|replied|need|missing|no email)/i;
   function emailPlan(section) {
     var cols = columnsOf(section), set = (section.settings && section.settings.email) || {};
-    var steps = cols.filter(function (c) { return c.kind === "step"; });
+    var steps = cols.filter(function (c) { return c.kind === "step" && !c.todo; });
     var has = function (id) { return steps.some(function (c) { return c.id === id; }); };
     var send = Array.isArray(set.send_steps) && set.send_steps.length ? set.send_steps.filter(has)
       : steps.filter(function (c) { return SEND_RE.test(c.label) && !NOT_SEND_RE.test(c.label); }).map(function (c) { return c.id; });
@@ -1163,7 +1176,7 @@
   var Core = {
     norm: norm, cellText: cellText, parseDate: parseDate, showDate: showDate, todayISO: todayISO,
     columnsOf: columnsOf, stepIds: stepIds, makeKey: makeKey, slugId: slugId,
-    stepValue: stepValue, nextStepState: nextStepState, skipped: skipped, isDone: isDone, stepSummary: stepSummary, PROGRESS_COLORS: PROGRESS_COLORS, EXPIRED_COLOR: EXPIRED_COLOR, isExpired: isExpired, laterDate: laterDate, dueAgain: dueAgain, renewalPatch: renewalPatch, lastStepDate: lastStepDate, progressBand: progressBand, progressIds: progressIds,
+    stepValue: stepValue, nextStepState: nextStepState, todoCol: todoCol, todoItems: todoItems, todoLeft: todoLeft, todoState: todoState, todoText: todoText, skipped: skipped, isDone: isDone, stepSummary: stepSummary, PROGRESS_COLORS: PROGRESS_COLORS, EXPIRED_COLOR: EXPIRED_COLOR, isExpired: isExpired, laterDate: laterDate, dueAgain: dueAgain, renewalPatch: renewalPatch, lastStepDate: lastStepDate, progressBand: progressBand, progressIds: progressIds,
     ruleMatches: ruleMatches, matchingRules: matchingRules, isIgnored: isIgnored, isEnded: isEnded,
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,

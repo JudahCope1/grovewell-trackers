@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-30a">
+<meta name="gw-build" content="2026-12-30b">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -579,21 +579,24 @@ body:has(.mailbar) #toast{bottom:84px}
 .ic.nxw .icb{border-color:#dfa344}.ic.nxw,.ic.nxw .icl{color:#8a4b00}
 .spop{width:min(330px,82vw);padding:4px}.spop .sp-t{font-weight:700;font-size:15px}.spop p{margin:6px 0 0;line-height:1.45}.spop .sp-b{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .hint a,.hintro a{color:var(--accent)}
-.hintro{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin:0 0 16px}
-.hi-h{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:16px}
-.hintro .hint{margin:12px 0 0}
+.hintro{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#e5eefd;border-radius:10px;padding:8px 8px 8px 14px;margin:0 0 14px}
+.hintro button{border:0;background:none;width:28px;height:28px;border-radius:7px;font-size:18px;line-height:1;color:var(--muted)}.hintro button:hover{background:rgba(20,40,70,.08)}
 .hstart{list-style:none;counter-reset:n;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
 .hstart li{counter-increment:n;display:flex;gap:10px;line-height:1.45}.hstart li>div>div{color:var(--muted)}.hstart li>div>div b{color:var(--ink)}
 .hstart li::before{content:counter(n);flex:none;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px}
 @media (max-width:900px){.hstart{grid-template-columns:minmax(0,1fr);gap:12px}}
-.hcard .top{padding-right:68px}.hcard .top b{font-size:16px;white-space:normal;line-height:1.25}
-.hjobs{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px 16px 8px;margin-top:16px}
-.page .hjobs h2{margin:0 0 6px;font-size:16px}
-.jrow{display:grid;grid-template-columns:190px minmax(0,1fr);gap:14px;align-items:center;padding:9px 0;border-top:1px solid var(--line2)}
-.jsec{display:flex;align-items:center;gap:10px;font-weight:600}.jobs{display:flex;flex-wrap:wrap;gap:8px}
+.homepage{max-width:1080px}
+.hjobs{background:#fff;border:1px solid var(--line);border-radius:14px;padding:4px 20px}
+.jrow{display:grid;grid-template-columns:190px minmax(0,1fr) auto;gap:16px;align-items:center;padding:16px 0}.jrow+.jrow{border-top:1px solid var(--line2)}
+.jsec{display:flex;align-items:center;gap:12px;font-weight:600;font-size:15px;color:var(--ink);text-decoration:none}.jsec:hover span:last-child{text-decoration:underline}
+.jobs{display:flex;flex-wrap:wrap;gap:8px}
+.jwait{font-size:13px;color:var(--muted);text-decoration:none;white-space:nowrap}.jwait:hover,.jwait:focus-visible{color:var(--ink);text-decoration:underline}
+.menu-list button small{display:block;font-size:12px;color:var(--muted);margin-top:1px;white-space:nowrap}
+.tk:not(.on):not(.na):not(.no):not(.nxy):not(.nxw){border-color:transparent;background:none;color:#a2acba}.grid tr:hover .tk:not(.on):not(.na):not(.no):not(.nxy):not(.nxw){border-color:#c3cad5}
+.hkey .tk.hk{width:64px;font-weight:600}
 .job{display:inline-flex;gap:8px;align-items:center;background:#e5eefd;color:#1d4fae;border-radius:8px;padding:5px 11px;text-decoration:none;font-size:13.5px}
 .job.bad{background:#fdecec;color:#a12a1d}.job:hover,.job:focus-visible{box-shadow:inset 0 0 0 1px currentColor}
-@media (max-width:700px){.jrow{grid-template-columns:minmax(0,1fr);gap:6px}}
+@media (max-width:1000px){.jrow{grid-template-columns:minmax(0,1fr);gap:8px}}
 .helppage{max-width:960px}.helppage .hstart{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px}
 .hbox{background:#fff;border:1px solid var(--line);border-radius:14px;padding:6px 18px}
 .hkey{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:0 20px;line-height:1.45}.hkey>div{padding:9px 0;border-bottom:1px solid var(--line2)}.hkey>div:nth-last-child(-n+2){border-bottom:0}.hkey .xd{color:#b42318;padding-left:8px}
@@ -642,7 +645,7 @@ body:has(.mailbar) #toast{bottom:84px}
     <div id="sectList"></div>
     <div class="navgap" role="separator"></div>
     <button class="sect hidden" id="newSectBtn"><span class="tile" style="border-color:#5d6b80;color:#cfd8e6">+</span><span>New section</span></button>
-    <a class="sect" id="navAudit" href="#audit" data-nav><span class="tile navico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span>Audit trail</span></a>
+    <a class="sect" id="navAudit" href="#audit" data-nav><span class="tile navico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span>Change history</span></a>
     <a class="sect" id="navTemplates" href="#templates" data-nav><span class="tile navico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg></span><span>Email templates</span></a>
     <a class="sect" id="navHelp" href="#help" data-nav><span class="tile navico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.300-1 .8-1 1.700"/><path d="M12 17v.01"/></svg></span><span>How it works</span></a>
     <a class="sect hidden" id="navSettings" href="#settings" data-nav><span class="tile navico"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span><span>Settings</span></a>
@@ -669,7 +672,7 @@ body:has(.mailbar) #toast{bottom:84px}
           <div class="mhead">Rows</div>
           <button id="sumBtn">Summary</button>
           <button class="hidden" id="dupBtn">Possible duplicates</button>
-          <button class="adminonly" id="rulesBtn">Ignore rules</button>
+          <button class="adminonly" id="rulesBtn">Ignore rules (hide rows)</button>
           <label><span>Show</span><select id="fView"><option value="active">Active</option><option value="ignored">Ignored</option><option value="ended">Ended</option><option value="all">All, with ignored and ended</option></select></label>
           <label><span>Imported on</span><select id="fBatch"></select></label>
         </div>
@@ -685,7 +688,7 @@ body:has(.mailbar) #toast{bottom:84px}
     </div>
     <div id="summary" class="hidden"></div>
     <div id="gridwrap"><table class="grid" id="grid"></table></div>
-    <div id="status"><span id="shown"></span><span style="display:flex;gap:10px;align-items:center"><span id="pager" class="hidden"><label>Rows per page <select id="perPage"><option value="50">50</option><option value="100">100</option><option value="250">250</option><option value="0">All</option></select></label><span id="pageNav"><button type="button" class="pgbtn" id="pagePrev" aria-label="Previous page" title="Previous page">‹</button><span id="pageNo" aria-live="polite"></span><button type="button" class="pgbtn" id="pageNext" aria-label="Next page" title="Next page">›</button></span></span><button class="fitbtn" id="fitBtn" title="Put every column back to the width that fits what's in it">↔ Snap columns to fit</button><button class="btn small hidden" id="undoBtn" title="Ctrl+Z">Undo</button><span id="saved"></span></span></div>
+    <div id="status"><span id="shown"></span><span style="display:flex;gap:10px;align-items:center"><span id="pager" class="hidden"><label>Rows per page <select id="perPage"><option value="10">10</option><option value="20">20</option><option value="50">50</option><option value="100">100</option><option value="250">250</option><option value="0">All</option></select></label><span id="pageNav"><button type="button" class="pgbtn" id="pagePrev" aria-label="Previous page" title="Previous page">‹</button><span id="pageNo" aria-live="polite"></span><button type="button" class="pgbtn" id="pageNext" aria-label="Next page" title="Next page">›</button></span></span><button class="fitbtn" id="fitBtn" title="Put every column back to the width that fits what's in it">↔ Snap columns to fit</button><button class="btn small hidden" id="undoBtn" title="Ctrl+Z">Undo</button><span id="saved"></span></span></div>
    </div>
    <div id="pageView" class="view hidden"><div id="page"></div></div>
   </main>
@@ -694,10 +697,10 @@ body:has(.mailbar) #toast{bottom:84px}
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-30a"></script>
+<script src="core.js?v=2026-12-30b"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-30a"></script>
+<script src="app.js?v=2026-12-30b"></script>
 </body>
 </html>

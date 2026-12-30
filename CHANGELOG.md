@@ -4,6 +4,7 @@ What changed in Grovewell Trackers with each upload, newest first. The code afte
 
 ## 30 December 2026
 
+- **build 30q**: Anything you can click highlights the same pale blue in every section. A small bar under each emailed step shows how close the next chaser is: green, orange, then red when it is due. Chases can be noted in Licensing too.
 - **build 30p**: The Help icon has the dot under its question mark again.
 - **build 30o**: Right to Rent has a Document line under the expiry date (UK passport, share code and so on). Picking UK passport fills in 31/12/2036, and asks before replacing a different date.
 - **build 30n**: Right to Rent shows the tenant and the property in one column, with the tenant on top. Each can still be searched, sorted and edited on its own.

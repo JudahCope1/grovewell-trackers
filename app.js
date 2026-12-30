@@ -153,7 +153,8 @@
     sections = r.data || [];
     if (me.is_admin) { try { await upgradeLicensing(); } catch (e) { console.error("Licensing set-up not updated", e); }
       try { await upgradeLicensing2(); } catch (e) { console.error("Licensing steps not updated", e); }
-      try { await upgradeDocument(); } catch (e) { console.error("Document column not added", e); } }
+      try { await upgradeDocument(); } catch (e) { console.error("Document column not added", e); }
+      try { await upgradeLicensingChase(); } catch (e) { console.error("Licensing chases not added", e); } }
     renderSidebar();
     refreshImportStatus();
   }
@@ -221,6 +222,19 @@
     var u = await sb.from("sections").update({ columns: out }).eq("id", s.id).select().single();
     if (u.error) throw u.error;
     Object.assign(s, u.data || { columns: out });
+  }
+  // One-off (30 Dec 2026): Licensing had nowhere to note a chase, which restarts the chaser bar. It gets the same "Followed up" as the
+  // other sections, shown under Landlord emailed. Runs once, for an admin, after a backup. No row is changed.
+  async function upgradeLicensingChase() {
+    var s = sections.filter(function (x) { var c = C.columnsOf(x), k = {}; c.concat(removedCols(x)).forEach(function (y) { k[y.id] = 1; }); return x.name === "Licensing" && k.emailed && k.outstanding && !k.followed_up && !c.some(function (y) { return y.multi && y.chaser; }); })[0];
+    if (!s) return;
+    var bk = await sb.rpc("backup_now"); if (bk.error) throw bk.error;
+    var out = [], put = { columns: out }, em = s.settings && s.settings.email;
+    s.columns.forEach(function (c) { out.push(c); if (c.id === "emailed") out.push({ id: "followed_up", label: "Followed up", kind: "step", visible: true, multi: true, chaser: true }); });
+    if (em && Array.isArray(em.send_steps) && em.send_steps.length) put.settings = Object.assign({}, s.settings, { email: Object.assign({}, em, { send_steps: em.send_steps.concat(["followed_up"]) }) });
+    var u = await sb.from("sections").update(put).eq("id", s.id).select().single();
+    if (u.error) throw u.error;
+    Object.assign(s, u.data || put);
   }
   // A column's name, also for one that has since been taken out.
   function removedCols(sec) { return (sec && sec.settings && sec.settings.removed_columns) || []; }
@@ -1010,6 +1024,19 @@
     if (!n && !C.stepOn(r, c.id)) return "";
     return '<button class="chased' + (n ? "" : " empty") + '" data-act="multi" data-mc="' + esc(f.id) + '" title="' + (n ? "Followed up " + n + " time" + (n > 1 ? "s" : "") + (s && s.d ? ", last on " + C.showDate(s.d) : "") + ". Click to see them or add one" : "Add a follow-up") + '">' + (n ? "chased " + (!C.stepOn(r, c.id) && s && s.d ? yy(s.d) + (n > 1 ? " <i>×" + n + "</i>" : "") : n > 1 ? "×" + n : "once") : "+ chase") + "</button>";
   }
+  // Chaser bar (user's design): fills up over the section's chase period from the last email or chase. Green, orange from 75%,
+  // red once a chaser is due. Gone once they've replied, and on rows that need nothing.
+  function chaserBar(r, c) {
+    if (!isAsk(c) || C.isIgnored(r, rules)) return "";
+    var plan = C.emailPlan(cur); if (!plan.enabled) return "";
+    var st = C.chaseState(cur, r, plan);
+    if (st.renewal || !/^(waiting|due|escalate)$/.test(st.state) || st.since == null || !C.stepOn(r, c.id)) return "";
+    var ids = C.askIds(cur).filter(function (id) { return C.stepOn(r, id); }); if (ids[ids.length - 1] !== c.id) return "";   // one bar a row
+    var n = Math.max(0, st.since), p = Math.min(1, n / plan.every), days = function (x) { return x + " day" + (x === 1 ? "" : "s"); };
+    var ago = "Last contacted " + (n === 0 ? "today" : days(n) + " ago") + ". ";
+    var tip = ago + (p >= 1 ? "A chaser is due (you chase every " + days(plan.every) + ")." : "Chaser due in " + days(plan.every - n) + ".");
+    return '<span class="cbar' + (p >= 1 ? " r" : p >= 0.75 ? " o" : "") + '" role="img" aria-label="' + esc(tip) + '" title="' + esc(tip) + '"><i style="width:' + Math.round(p * 100) + '%"></i></span>';
+  }
   function multiCell(r, c) {
     var n = C.followCount(r, c.id), s = (r.steps && r.steps[c.id]) || null;
     return '<td data-col="' + esc(c.id) + '" class="stepc"><div class="tk' + (n ? " on" : "") + '"><button class="tkb" data-act="multi" title="' + (n ? n + " follow-up" + (n > 1 ? "s" : "") : "No follow-ups yet") + '. Click to see them or add one">' + (n ? "✓" : "–") + "</button>" +
@@ -1040,7 +1067,7 @@
       v === "no" ? (plain ? "Not yet - this isn't counted as an issue" : "Marked No - an issue to sort out") + ". Click to clear" :
       v === "na" ? "Not applicable. Click to clear" : (nextCls(c, v) === " nxy" ? "This is the next step. " : nextCls(c, v) === " nxw" ? "Waiting for this to come in. " : C.skipped(cur, r, c.id) ? "Skipped, because a later step is ticked. " : "A later step. ") + "Click to tick when it's done (today's date is filled in)";
     return '<td data-col="' + esc(c.id) + '" class="stepc"><div class="tk' + cls + nextCls(c, v) + (v === true && dateless(c) ? " nod" : "") + '"><button class="tkb" data-act="step" title="' + esc(name + ": " + title) + '" aria-label="' + esc(name + ": " + (v === true ? "done" : v ? mark : "not done")) + '">' + mark + "</button>" +
-      (v === true && !dateless(c) && (date || !locked) ? '<button class="tkd' + (date ? "" : " empty") + '" data-act="' + (locked ? "step" : later ? "multi" : "sdate") + '"' + (later && chaseCol() ? ' data-mc="' + esc(chaseCol().id) + '"' : "") + ' title="' + (locked ? esc(title) : later ? "Last contacted " + date + ". Click to see every date" : date ? "Change the date" : "Add the date") + '">' + (date ? yy(last) : "Add date") + "</button>" : "") + "</div>" + followNote(r, c) + "</td>";
+      (v === true && !dateless(c) && (date || !locked) ? '<button class="tkd' + (date ? "" : " empty") + '" data-act="' + (locked ? "step" : later ? "multi" : "sdate") + '"' + (later && chaseCol() ? ' data-mc="' + esc(chaseCol().id) + '"' : "") + ' title="' + (locked ? esc(title) : later ? "Last contacted " + date + ". Click to see every date" : date ? "Change the date" : "Add the date") + '">' + (date ? yy(last) : "Add date") + "</button>" : "") + "</div>" + chaserBar(r, c) + followNote(r, c) + "</td>";
   }
   // Outstanding: the next thing to sort out with its own tick, then "+3 more". Every row stays the same height.
   function todoCell(r, c) {
@@ -1291,6 +1318,7 @@
   var KEY_MORE = [['<span class="tk on nod hk"><span class="tkb">✓</span></span>', "A tick with no date", "It's done. Either no date is needed, or none was put in. Point at it: if it needs one, it says Add date."],
     ['<span class="stag2 new">NEW</span>', "New", "It came in with the latest import."],
     ['<span class="hint">chased ×2</span>', "Chased", "How many times you've chased them. Click it to see the dates."],
+    ['<span class="cbar o" style="margin:0"><i style="width:80%"></i></span>', "Chaser bar", "Time since you last emailed or chased. Green, then orange when it's nearly time, then red when a chaser is due."],
     ['<span class="hint">+3 more</span>', "More outstanding", "Other things this licence still needs. Click it to see them all."]];
   function keyHTML(more) {
     return '<div class="hkey">' + SAMPLES.map(function (x) { return '<div><span class="stg ' + x[0] + '">' + x[1] + "</span></div><div><b>" + x[2] + "</b><br>" + x[3] + "</div>"; }).join("") +
@@ -1325,6 +1353,7 @@
       ["Say which document a tenant gave", "In Right to Rent, point at the row's <b>Expiry date</b> and click <b>+ document</b> under it. Pick UK passport, Share code or another, or type your own. <b>UK passport</b> fills in 31/12/2036 for you, the latest date 10ninety allows. If the row already has a different date, it asks before changing it. For anything else, put in the date it runs out.", "passport share code birth certificate visa evidence type 2036"],
       ["Skip a step that isn't needed", "Leave it blank and tick a later one. The row carries on from there.", "miss blank"],
       ["Change an expiry date, a note or a name", "Click it in the table, change it, and press Enter. In notes, press Ctrl+Enter. Esc closes the box without saving.", "edit correct typo"],
+      ["How do I know what I can click?", "Point at it. Anything you can click turns pale blue. If it doesn't, there's nothing to click.", "hover highlight mouse"],
       ["Undo a mistake", "Press <b>Undo</b> at the bottom right of the table, or Ctrl+Z. It can go back several steps, until you close or reload GWt. For anything older, look in <b>Change history</b> to see what it was before.", "wrong reverse back accident"],
       ["What does On 10ninety mean?", "That you've entered it on 10ninety as well. It's the last step, so ticking it makes the row Done. In Right to Rent it also fills in who checked and the date, if those are blank.", "last step confirmed finished"],
       ["Note a fee or document a licence still needs", "In Licensing, click <b>+ Add</b> under <b>Outstanding</b> and pick it, or type your own. The property goes on your to-do list. Tick each thing when it's sorted. <b>+3 more</b> opens the full list.", "pay fee send documents council"]
@@ -1332,6 +1361,8 @@
     ["Emails and chasing", [
       ["Email someone", "Click the row's <b>Stage</b>, then <b>Write the email</b>, or click the envelope under <b>Contact</b>. Pick a template and Outlook opens with the email written. Send it from there, then answer <b>Yes</b> at the bottom of the tracker so the date is recorded.", "outlook template send write"],
       ["Chase someone who hasn't replied", "Click <b>Waiting</b> above the table, then click a row's <b>Stage</b>. It shows when they were last contacted. Click <b>Chase by email</b>, or <b>I've chased them</b> if you phoned. The row then shows how many times you've chased.", "reminder follow up phone call"],
+      ["What is the bar under an emailed step?", "It shows how long you've been waiting for a reply. It starts <b>green</b> on the day you email, turns <b>orange</b> three quarters of the way to your next chaser, and <b>red</b> when a chaser is due. Chasing them starts it again, and it goes once they've replied. Point at it to see the days.", "progress colour green orange red chaser due waiting"],
+      ["Change how long before a chaser is due", "Click <b>Email templates</b> in the side menu and scroll to <b>Chasing settings</b>. Change <b>Chase every</b> for that tracker and click <b>Save</b>.", "period days setting bar often"],
       ["Email a landlord about several properties at once", "Click <b>⋯</b> on one of their rows, then <b>One email for all of this landlord's properties</b>. Or tick the rows you want and click <b>Email</b> in the bar that appears.", "bulk many group"],
       ["Outlook didn't open, or the email is empty", "A long email is copied instead of filled in: press Ctrl+V in Outlook. If Outlook doesn't open at all, check that Outlook is your computer's default email app.", "not working blank paste mailto"],
       ["Add or change an email address or phone number", "Click the envelope or the phone under <b>Contact</b>. A line through it means there isn't one saved yet.", "contact missing crossed"],
@@ -1439,7 +1470,7 @@
       if (exp) v = '<span style="color:' + exp.color + ';font-weight:600" title="' + exp.title + '">' + esc(v) + "</span>";
       else v = esc(v);
     } else v = highlight(esc(v), c.id);
-    return '<td class="' + cls + (first ? " sticky" : "") + '" style="' + (first ? "left:" + MENU_W + "px;" : "") + '" data-col="' + esc(c.id) + '" title="' + esc(c.kind === "date" ? C.showDate(raw) : raw) + '">' + badge + (c.sub ? "<div class=\"mainl\">" + (v || none + vac || "&nbsp;") + "</div>" + subLine(r, c.sub) + (v ? none + vac : "") : v + none + vac) + "</td>";
+    return '<td class="' + cls + (first ? " sticky" : "") + '" style="' + (first ? "left:" + MENU_W + "px;" : "") + '" data-col="' + esc(c.id) + '" title="' + esc(c.kind === "date" ? C.showDate(raw) : raw) + '">' + (c.sub ? badge : "") + "<div class=\"mainl\">" + (c.sub ? "" : badge) + (v || none + vac || "&nbsp;") + "</div>" + (c.sub ? subLine(r, c.sub) : "") + (v ? none + vac : "") + "</td>";
   }
   // Expiry: green while in date, red once passed (user's choice: no amber for expiring soon). Inspections: red or plain
   function dateWarn(c, iso) {

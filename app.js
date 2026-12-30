@@ -3941,7 +3941,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     var state = waiting ? "Not finished" : due.length ? "Due now" : "";
     var warn = waiting || due.length;
     host.className = "hsync" + (warn ? " due" : "");
-    host.innerHTML = "<b>10ninety sync</b><span>" + (last ? "Last sync " + esc(C.showDate(String(last).slice(0, 10))) : "No sync yet") + "</span>" + (state ? "<b>" + state + "</b>" : "") + '<a class="btn small' + (warn ? " primary" : "") + '" href="#sync10" data-nav>' + (waiting ? "Finish checking" : "Sync now") + "</a>";
+    host.innerHTML = "<b>10ninety sync</b><span>" + (last ? "Last sync " + esc(yy(String(last).slice(0, 10))) : "No sync yet") + "</span>" + (state ? "<b>" + state + "</b>" : "") + '<a class="btn small' + (warn ? " primary" : "") + '" href="#sync10" data-nav>' + (waiting ? "Finish checking" : "Sync now") + "</a>";
   }
   function drawImports() {
     var rows = sections.map(function (s) {

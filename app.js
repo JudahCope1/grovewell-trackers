@@ -1181,7 +1181,7 @@
     return '<td class="stagec" data-col="__stage">' + (si ? '<button type="button" class="stg ' + si.cls + '" data-act="stage" aria-haspopup="true" title="' + esc(si.title) + '">' + esc(si.text) + "</button>" + (si.tag ? '<div class="stags">' + si.tag + "</div>" : "") : "") + "</td>";
   }
 
-  // ================================================================= what each step asks of you, in plain words (Stage pop-up, How it works)
+  // ================================================================= what each step asks of you, in plain words (Stage pop-up, Help)
   function kindOfSec(sec) {
     if (sec.import_preset === "rtr_10ninety" || /right to rent/i.test(sec.name)) return "rtr";
     if (/supplier/i.test(sec.name)) return "sup";
@@ -1266,23 +1266,27 @@
     });
   }
 
-  // ================================================================= How it works
+  // ================================================================= Help
   var SAMPLES = [["you", "Request documents", "Blue dot: your turn", "The next step is yours. Click it to see what to do."],
     ["wait", "Waiting for documents", "Amber dot: waiting", "You've done your part and someone else needs to reply. Chase if it's been a while."],
     ["done", "Done", "Green dot: finished", "Every step is ticked. Nothing to do until it expires."],
     ["bad", "Renew", "Red dot: needs sorting", "It was finished but has run out. Start the renewal when you're ready."],
     ["none", "N/A", "Grey row: not needed", "Nothing to do on this row."]];
-  function keyHTML() {
+  var KEY_MORE = [['<span class="tk on nod hk"><span class="tkb">✓</span></span>', "A tick with no date", "It's done. Either no date is needed, or none was put in. Point at it: if it needs one, it says Add date."],
+    ['<span class="stag2 new">NEW</span>', "New", "It came in with the latest import."],
+    ['<span class="hint">chased ×2</span>', "Chased", "How many times you've chased them. Click it to see the dates."],
+    ['<span class="hint">+3 more</span>', "More outstanding", "Other things this licence still needs. Click it to see them all."]];
+  function keyHTML(more) {
     return '<div class="hkey">' + SAMPLES.map(function (x) { return '<div><span class="stg ' + x[0] + '">' + x[1] + "</span></div><div><b>" + x[2] + "</b><br>" + x[3] + "</div>"; }).join("") +
-      '<div><b class="xd">09/12/26</b><br><b style="color:#1f7a45">09/12/27</b></div><div><b>Expiry dates</b><br>Green is still in date. Red has passed.</div><div><span class="tk nxy hk">To do</span></div><div><b>The steps along the row</b><br><b>To do</b> is the step to do now. A green tick means done, with the date if there is one. A dash means not yet, waiting for someone to reply, or skipped.</div></div>';
+      '<div><b class="xd">09/12/26</b><br><b style="color:#1f7a45">09/12/27</b></div><div><b>Expiry dates</b><br>Green is still in date. Red has passed.</div><div><span class="tk nxy hk">To do</span></div><div><b>The steps along the row</b><br><b>To do</b> is the step to do now. A green tick means done, with the date if there is one. A dash means not yet, waiting for someone to reply, or skipped.</div>' + (more ? KEY_MORE.map(function (x) { return "<div>" + x[0] + "</div><div><b>" + x[1] + "</b><br>" + x[2] + "</div>"; }).join("") : "") + "</div>";
   }
   function flowHTML(sec) {
     var st = C.columnsOf(sec).filter(function (c) { return c.kind === "step" && (!c.chaser || c.todo) && !isNoEmailStep(c); });
     return '<ol class="hflow">' + st.map(function (c) { var w = stepIsWait(c); return '<li class="' + (w ? "wait" : "you") + '"><b>' + esc(stagePhrase(c)) + "</b>" + (c.optional || c.todo ? ' <span class="hint">(only if asked)</span>' : "") + "<div>" + stepHelp(sec, c) + "</div></li>"; }).join("") + "</ol>";
   }
   function showSecHelp() {
-    var m = modal("How " + cur.name + " works", "<p>" + esc(aboutSec(cur)) + " Each " + esc(oneNoun(1)) + " has its own row" + (C.stepIds(cur).length ? ", and these are the steps it goes through:</p>" + flowHTML(cur) : ".</p>") +
-      "<h4>What the colours mean</h4>" + keyHTML(), '<a class="btn" href="#help" data-nav id="shFull">See the full guide</a><button class="btn primary" id="shOk">Close</button>');
+    var m = modal("Help: " + cur.name, "<p>" + esc(aboutSec(cur)) + " Each " + esc(oneNoun(1)) + " has its own row" + (C.stepIds(cur).length ? ", and these are the steps it goes through:</p>" + flowHTML(cur) : ".</p>") +
+      "<h4>What the colours mean</h4>" + keyHTML(), '<a class="btn" href="#help" data-nav id="shFull">All help</a><button class="btn primary" id="shOk">Close</button>');
     m.q("#shOk").onclick = function () { m.remove(); };
     m.q("#shFull").addEventListener("click", function () { m.remove(); });
   }
@@ -1290,31 +1294,100 @@
     ["Click the row's Stage", "It tells you what to do, and can write the email for you."],
     ["Tick it when it's done", "The row moves on to its next step by itself. Ticked by mistake? Click it again."]];
   function starterHTML() { return '<ol class="hstart">' + STARTER.map(function (x) { return "<li><div><b>" + x[0] + "</b><div>" + x[1] + "</div></div></li>"; }).join("") + "</ol>"; }
-  var HOWTO = [
-    ["Email someone", "Click the row's <b>Stage</b>, or the envelope under <b>Contact</b>. Pick a template and Outlook opens with the email written. Send it from there, then answer <b>Yes</b> at the bottom of the tracker so the date is recorded."],
-    ["Chase someone who hasn't replied", "Click <b>Waiting</b> above the table, then click a row's <b>Stage</b>. It shows when they were last contacted, and lets you email them again or log a phone call as a chase."],
-    ["Change a date, a note or a name", "Click it in the table, change it, and press Enter. Esc closes the box without saving."],
-    ["Undo a mistake", "Press <b>Undo</b> at the bottom right of the table, or Ctrl+Z. It can go back several steps."],
-    ["Tick or untick a step", "Click it once to mark it done with today's date. Click it again to clear it. Click the date to change it. If a tick has no date, point at it and click <b>Add date</b>."],
-    ["Note a fee or document a licence still needs", "In Licensing, click <b>+ Add</b> under <b>Outstanding</b> and pick it, or type your own. The property goes on your to-do list. Tick each thing when it's sorted. <b>+3 more</b> opens the full list."],
-    ["Skip a step that isn't needed", "Leave it blank and tick a later one. The row carries on from there."],
-    ["Say nothing is needed for a whole row", "Click its <b>Stage</b>, then <b>Mark as N/A…</b>. It keeps its place in the list, but it's off your to-do list and gets no reminders. The reason goes into the row's notes. To send it down with the finished rows, tick <b>Move it to the bottom</b>, or click <b>N/A</b> later. Its steps are locked while it's N/A: to use it again, click <b>N/A</b>, then <b>Take N/A off</b>. If you already have the document, tick it as done and put in the expiry date instead, so you're reminded when it runs out. To undo it later, click <b>N/A</b>, then <b>Take N/A off</b>."],
-    ["Renew something that has expired", "Click the red <b>Renew</b>, then <b>Start renewal</b>. The steps start again and the old ticks are kept in the row's change history."],
-    ["Add one by hand", "Open the tracker and click <b>+ Add</b> at the top right."],
-    ["Bring in the latest from 10ninety", "Go to Home and click <b>Sync now</b>. A red dot on a tracker in the side menu means it's due. You see every change before anything is saved."],
-    ["Take out a tenant or property that has left", "Click <b>⋯</b> at the start of the row, then <b>End…</b> to move it out of the list. It's kept under <b>Ended</b> and can be brought back."],
-    ["Update several rows at once", "Tick the boxes at the start of the rows. A bar appears with everything you can do to them together."],
-    ["See who changed something", "Click <b>⋯</b> then <b>Change history</b> for one row, or <b>Change history</b> in the side menu for everything."],
-    ["Add a property that has no tenant yet", "In Right to Rent, click <b>+ Add tenant</b> and leave <b>Tenant</b> blank. It reads <b>No tenant yet</b> and isn't on your to-do list. Click those words to add the name later. If nobody is coming, click <b>⋯</b>, then <b>Mark as untenanted</b>."],
-    ["See more or fewer rows on a page", "Change <b>Rows per page</b> at the bottom of a tracker. That lasts until you open a tracker again. To keep it, click <b>Make this my default</b> beside it."]];
+  // Every question is a fold: [question, answer, extra words the search should find it by].
+  var HELP = [
+    ["Every day", [
+      ["Where do I start each day?", "On <b>Home</b>. Click a number under <b>To do</b> to see the rows that need you. Click a row's <b>Stage</b> and it tells you what to do. Then look at <b>Needs attention</b> at the bottom of Home.", "morning begin daily"],
+      ["Find a tenant, property, landlord or supplier", "Type in the search bar at the top of <b>Home</b>. It looks in every tracker and shows which one each result is in. Click a result to open that row. Each tracker also has its own search, at the top right.", "search look up where"],
+      ["What do the numbers on Home mean?", "<b>To do</b> is your turn. <b>Waiting</b> is for someone else to reply. <b>Done</b> has nothing left to do. Each row is in one of those three. <b>Progress</b> is how much of the tracker is Done.<br><b>Expired</b> is separate. It counts every row whose expiry date has passed, finished or not, so those rows are also in To do or Waiting.", "count percent progress bar columns"],
+      ["What is Needs attention?", "Things GWt found that may need you: rows that have expired, rows that run out in the next 60 days, possible duplicates, email addresses that look wrong, and ticks with a missing date. <b>Show</b> opens exactly those rows. It hides itself when there's nothing to say.", "worth checking warning problem"],
+      ["See only the rows that need me", "Open a tracker and click <b>To do</b> above the table. <b>All</b> brings every row back.", "filter pills buttons"]
+    ]],
+    ["Steps and dates", [
+      ["Tick or untick a step", "Click it once to mark it done with today's date. Click it again to clear it.", "complete mark finish"],
+      ["Change the date on a tick", "Click the date and type or pick another. If a tick has no date, point at it and click <b>Add date</b>. <b>On 10ninety</b> never needs a date, so it only shows a tick.", "wrong date missing no date"],
+      ["Skip a step that isn't needed", "Leave it blank and tick a later one. The row carries on from there.", "miss blank"],
+      ["Change an expiry date, a note or a name", "Click it in the table, change it, and press Enter. In notes, press Ctrl+Enter. Esc closes the box without saving.", "edit correct typo"],
+      ["Undo a mistake", "Press <b>Undo</b> at the bottom right of the table, or Ctrl+Z. It can go back several steps, until you close or reload GWt. For anything older, look in <b>Change history</b> to see what it was before.", "wrong reverse back accident"],
+      ["What does On 10ninety mean?", "That you've entered it on 10ninety as well. It's the last step, so ticking it makes the row Done. In Right to Rent it also fills in who checked and the date, if those are blank.", "last step confirmed finished"],
+      ["Note a fee or document a licence still needs", "In Licensing, click <b>+ Add</b> under <b>Outstanding</b> and pick it, or type your own. The property goes on your to-do list. Tick each thing when it's sorted. <b>+3 more</b> opens the full list.", "pay fee send documents council"]
+    ]],
+    ["Emails and chasing", [
+      ["Email someone", "Click the row's <b>Stage</b>, then <b>Write the email</b>, or click the envelope under <b>Contact</b>. Pick a template and Outlook opens with the email written. Send it from there, then answer <b>Yes</b> at the bottom of the tracker so the date is recorded.", "outlook template send write"],
+      ["Chase someone who hasn't replied", "Click <b>Waiting</b> above the table, then click a row's <b>Stage</b>. It shows when they were last contacted. Click <b>Chase by email</b>, or <b>I've chased them</b> if you phoned. The row then shows how many times you've chased.", "reminder follow up phone call"],
+      ["Email a landlord about several properties at once", "Click <b>⋯</b> on one of their rows, then <b>One email for all of this landlord's properties</b>. Or tick the rows you want and click <b>Email</b> in the bar that appears.", "bulk many group"],
+      ["Outlook didn't open, or the email is empty", "A long email is copied instead of filled in: press Ctrl+V in Outlook. If Outlook doesn't open at all, check that Outlook is your computer's default email app.", "not working blank paste mailto"],
+      ["Add or change an email address or phone number", "Click the envelope or the phone under <b>Contact</b>. A line through it means there isn't one saved yet.", "contact missing crossed"],
+      ["Change the wording of an email", "Click <b>Email templates</b> in the side menu. Pick the tracker and the template, change it and save. The name, property and dates fill themselves in.", "template edit text"]
+    ]],
+    ["Renewals and expiry dates", [
+      ["When does a row say Renew?", "When it was finished and its expiry date has passed. Up to and including that date it stays <b>Done</b>, and the date stays green.", "due again expired red rule"],
+      ["What about ones that run out soon?", "Home lists the finished ones under <b>Needs attention</b>, as <b>run out in the next 60 days</b>. They stay Done until the date passes. To start early, click <b>⋯</b> on the row, then <b>Start renewal</b>.", "expiring 60 days early"],
+      ["Renew something that has expired", "Click the red <b>Renew</b>, then <b>Start renewal</b>. The steps start again. The old ticks are kept in the row's change history. Put in the new expiry date when you have it.", "again restart"],
+      ["Why is Expired higher than the number to renew?", "Expired counts every row past its date. Some of those are already being worked on, so they show their next step instead of Renew.", "count different mismatch numbers"]
+    ]],
+    ["Adding, ending and N/A", [
+      ["Add one by hand", "Open the tracker and click <b>+ Add</b> at the top right.", "new create property tenant supplier"],
+      ["Add a property that has no tenant yet", "In Right to Rent, click <b>+ Add tenant</b> and leave <b>Tenant</b> blank. It reads <b>No tenant yet</b> and isn't on your to-do list. Click those words to add the name later. If nobody is coming, click <b>⋯</b>, then <b>Mark as untenanted</b>.", "empty vacant untenanted"],
+      ["Say nothing is needed for a whole row", "Click its <b>Stage</b>, then <b>Mark as N/A…</b>. The row goes grey and gets no reminders, even if an expiry date passes. The reason goes into its notes. If you already have the document, don't use N/A: tick it as done and put in the expiry date.", "not applicable not needed grey"],
+      ["Why can't I tick a step on a grey row?", "The row is N/A, so its steps are locked. Click <b>N/A</b> under Stage, then <b>Take N/A off</b>.", "locked remove n/a undo"],
+      ["Take out a tenant or property that has left", "Click <b>⋯</b> at the start of the row, then <b>End…</b>. Its ticks and notes are kept. If you choose <b>Property no longer managed</b>, it also offers that property's rows in the other trackers.", "moved out leave remove"],
+      ["Get back something I ended", "Click <b>Ended</b> above the table. Click <b>⋯</b> on the row, then <b>Bring back from Ended</b>.", "restore return"],
+      ["What's the difference between N/A, End, Ignore and Delete?", "<b>N/A</b>: still here, but nothing is needed. It stays in the list.<br><b>End</b>: finished with, such as a tenant who left. It's kept under Ended.<br><b>Ignore</b>: hides a row that shouldn't be tracked, even if 10ninety sends it again.<br><b>Delete</b>: only for a row added by mistake.", "remove hide which"]
+    ]],
+    ["10ninety sync and imports", [
+      ["Bring in the latest from 10ninety", "Go to Home and click <b>Sync now</b>. The page shows the steps. After the first time it's only: open 10ninety, click <b>Sync to GWt</b> on your bookmarks bar, and wait about a minute. Then click <b>Review and import</b> for each tracker.", "update refresh bookmark"],
+      ["Set up the sync on a new computer", "Click <b>Sync now</b> on Home. Press Ctrl+Shift+B to show your bookmarks bar, then drag the blue <b>Sync to GWt</b> button onto it. You do this once on each computer.", "bookmark first time install"],
+      ["Is it safe? What can a sync change?", "Nothing is saved until you click <b>Import</b>. You see every change first, each with its own tick box. 10ninety itself is never changed.", "overwrite lose data"],
+      ["What do I tick in the review?", "New rows, blanks being filled in and later expiry dates start ticked. Anything that would replace something you already have, or bring in an earlier date, starts unticked, so tick it only if 10ninety is right. If you're not sure, leave it unticked and it stays as it is.", "import preview choose"],
+      ["It says a row might already be here", "10ninety's name or address is close to one you have, but not the same. Choose <b>Same as…</b> if it's the same one, or <b>Add as a new</b> if it isn't. <b>Skip for now</b> adds nothing.", "duplicate match"],
+      ["What does the red dot on a tracker mean?", "It's due a fresh sync from 10ninety. The dot goes once you've imported.", "side menu due"],
+      ["Import a file instead of syncing", "Open the tracker, click <b>Settings</b> at the top right, then <b>Import a file…</b>. It shows how to export the file from 10ninety, and you review it in the same way.", "excel csv upload xls"]
+    ]],
+    ["Lists, columns and pages", [
+      ["Sort the list", "Click a column heading. Click it again to reverse the order, and a third time to go back to normal.", "order a-z"],
+      ["See more or fewer rows on a page", "Change <b>Rows per page</b> at the bottom of a tracker. That lasts until you open a tracker again. To keep it, click <b>Make this my default</b> beside it.", "20 50 100 all"],
+      ["A row or a column is missing", "Click <b>All</b> above the table, clear the search box, and click <b>Show all</b> if you see it. The row may also be on another page, or under <b>Ended</b> or ignored (bottom left). For columns, click <b>Settings</b>, then <b>Show or hide columns</b>.", "can't find disappeared gone hidden"],
+      ["Update several rows at once", "Tick the boxes at the start of the rows. A bar appears with everything you can do to them together.", "bulk many select"],
+      ["Two rows look like the same one", "Click <b>Settings</b> at the top right of the tracker, then <b>Possible duplicates</b>. It shows each pair side by side so you can choose what to keep.", "duplicate merge double"],
+      ["Get a copy in Excel", "Open the tracker, click <b>Settings</b>, then <b>Export to Excel</b>.", "download spreadsheet print"]
+    ]],
+    ["History, people and problems", [
+      ["See who changed something", "Click <b>⋯</b> then <b>Change history</b> for one row, or <b>Change history</b> in the side menu for everything.", "who when log audit"],
+      ["Leave a message for the team on a row", "Click <b>⋯</b>, then <b>Comments</b>.", "note comment colleague"],
+      ["Who can see the trackers?", "Only people an admin has added. Admins add people in <b>Settings</b> in the side menu, and they get an email to set a password.", "staff user invite access login"],
+      ["I've forgotten my password", "On the sign-in page, click <b>Forgotten your password?</b>", "login reset sign in"],
+      ["Something looks wrong or won't load", "Press Ctrl+F5 to reload the page. If it says it couldn't reach the server, check your internet connection. Your changes are safe once it says <b>Saved</b> at the bottom right.", "error broken stuck slow blank"],
+      ["Are there backups?", "Yes, a full copy is taken every night and the last 30 are kept. Admins can also download one from <b>Settings</b> in the side menu.", "lost restore copy"]
+    ]]
+  ];
+  function helpItem(x) { return '<details class="hfold hq" data-w="' + esc(x[2] || "") + '"><summary><span class="ft">' + esc(x[0]) + '</span></summary><div class="fbody">' + x[1] + "</div></details>"; }
   function showHelp() {
     showView("help");
-    $("page").innerHTML = '<div class="page helppage"><h1>How it works</h1><p class="sub">Each tracker is a list. Every row goes through a few steps, and the tracker shows whose turn it is.</p>' +
-      starterHTML() + '<h2>What the colours mean</h2><div class="hbox">' + keyHTML() + "</div>" +
-      '<h2>What each tracker is for</h2><div class="hsecs">' + sections.map(function (s) {
-        return '<details class="hfold"><summary><span class="ft">' + tileHTML(s) + "<span>" + esc(s.name) + '<small>' + esc(aboutSec(s)) + '</small></span></span></summary><div class="fbody">' + flowHTML(s) + '<a class="btn small" href="' + sectHref(s.id) + '" data-nav>Open ' + esc(s.name) + "</a></div></details>";
-      }).join("") + '</div><h2>How do I…</h2><div class="hsecs">' + HOWTO.map(function (x) { return '<details class="hfold"><summary><span class="ft">' + x[0] + '</span></summary><div class="fbody">' + x[1] + "</div></details>"; }).join("") + "</div></div>";
+    $("page").innerHTML = '<div class="page helppage"><h1>Help</h1><div class="bigsearch"><input type="search" id="hpQ" placeholder="Search help, such as “renew” or “chase”" aria-label="Search help" autocomplete="off"></div>' +
+      '<p class="hint hidden" id="hpNone">No answer for that. Try one shorter word, such as “date” or “email”.</p>' +
+      '<div class="hgrp" data-plain><h2>How GWt works</h2><p class="sub">Each tracker is a list. Every row goes through a few steps, and the tracker shows whose turn it is.</p>' + starterHTML() + "</div>" +
+      '<div class="hgrp ref"><h2>What the colours and words mean</h2><div class="hbox">' + keyHTML(true) + "</div></div>" +
+      '<div class="hgrp ref"><h2>The trackers, step by step</h2><div class="hsecs">' + sections.map(function (s) {
+        return '<details class="hfold hq"><summary><span class="ft">' + tileHTML(s) + "<span>" + esc(s.name) + '<small>' + esc(aboutSec(s)) + '</small></span></span></summary><div class="fbody">' + flowHTML(s) + '<a class="btn small" href="' + sectHref(s.id) + '" data-nav>Open ' + esc(s.name) + "</a></div></details>";
+      }).join("") + "</div></div>" + HELP.map(function (g) { return '<div class="hgrp"><h2>' + esc(g[0]) + '</h2><div class="hsecs">' + g[1].map(helpItem).join("") + "</div></div>"; }).join("") + "</div>";
     $("pageView").scrollTop = 0;
+    $("hpQ").addEventListener("input", function () { filterHelp(this.value); });
+  }
+  // Only the answers with every word you typed. Little words are left out, so a whole question works too.
+  var SMALL = /^(a|an|the|i|my|me|is|it|its|do|does|did|to|of|on|in|for|and|or|how|what|whats|why|when|where|can|cant|mean|means|this|that|if|with)$/;
+  function findWords(q) { return C.norm(q).replace(/[^a-z0-9\/ ]+/g, "").split(/\s+/).filter(Boolean); }
+  function filterHelp(q) {
+    var w = findWords(q), page = $("page"), n = 0; w = w.filter(function (x) { return !SMALL.test(x); });
+    var has = function (t) { t = findWords(t).join(" "); return w.every(function (x) { return t.indexOf(x) >= 0; }); };
+    page.querySelectorAll(".hq").forEach(function (d) { var on = !w.length || has(d.hasAttribute("data-w") ? d.textContent + " " + d.getAttribute("data-w") : d.querySelector("summary").textContent); d.classList.toggle("hidden", !on); if (on) n++; });
+    var key = page.querySelector(".hkey").children;
+    for (var i = 0; i + 1 < key.length; i += 2) { var on = !w.length || has(key[i].textContent + " " + key[i + 1].textContent); key[i].classList.toggle("hidden", !on); key[i + 1].classList.toggle("hidden", !on); if (on) n++; }
+    page.querySelectorAll(".hgrp").forEach(function (g) { g.classList.toggle("hidden", !!w.length && (g.hasAttribute("data-plain") || !g.querySelector(".hq:not(.hidden),.hkey>div:not(.hidden)"))); });
+    var asked = [].filter.call(page.querySelectorAll(".hq[data-w]:not(.hidden)"), function (d) { return has(d.querySelector("summary").textContent); });   // the question itself has the words
+    page.querySelectorAll(".hq").forEach(function (d) { d.open = !!w.length && !d.classList.contains("hidden") && (n <= 3 || (!!asked.length && asked.length <= 3 && asked.indexOf(d) >= 0)); });
+    page.querySelector(".helppage").classList.toggle("finding", !!w.length);   // answers first, then the colours and trackers
+    $("hpNone").classList.toggle("hidden", !w.length || n > 0);
   }
   function subLine(r, c) {
     var v = String((r.fields || {})[c.id] || "");
@@ -2703,7 +2776,7 @@
     items.forEach(function (i) {
       if (i.target && (i.status === "matched" || i.status === "update" || i.status === "differs" || i.status === "same") && !i.wellInDate && C.dueAgain(cur, i.target)) {
         i.renew = true; nRenew++;
-        i.reason = "Finished, and due again - it will be labelled DUE AGAIN (the ticks stay; start the renewal from the row's ⋯ menu when you're ready). " + (i.reason || "");
+        i.reason = "Finished, but it has run out - it will say Renew (the ticks stay until you start the renewal). " + (i.reason || "");
       }
     });
     var keyLabel = function (i) {
@@ -2769,7 +2842,7 @@
           return rowHTML(keyLabel(i), "", '<label class="ichg"><input type="checkbox" data-pick="' + idx + '|add" checked><span>Add' + (ex ? ', expiry date <b>' + esc(say(expId, ex)) + "</b>" : "") + (i.finish ? " and tick " + esc(doneName) : "") + (i.possible ? ' <span class="hint">' + esc(i.reason || "") + "</span>" : "") + "</span></label>");
         }).join("") + "</div>" : "") +
       (!ask.length && !change.length && !fresh2.length && !back.length ? '<p class="inone">Everything already matches. Nothing needs changing.</p>' : "") +
-      (nRenew ? '<p class="note" style="margin-top:12px">' + nRenew + (nRenew === 1 ? " finished row is" : " finished rows are") + " due again and will be labelled that. No ticks are cleared.</p>" : "") +
+      (nRenew ? '<p class="note" style="margin-top:12px">' + nRenew + (nRenew === 1 ? " finished row has run out and will say Renew." : " finished rows have run out and will say Renew.") + " No ticks are cleared.</p>" : "") +
       fold(kept, "kept as they are, because 10ninety's date is earlier", false) + fold(same, "already up to date", false) + fold(left, "left out", true);
     var go = m.q("#impGo"), picks = function () { return [].slice.call(out.querySelectorAll("[data-pick]")); };
     function count() {
@@ -2921,7 +2994,7 @@
     refreshImportStatus();
     if (stats.brought_back) msg += ", " + stats.brought_back + " brought back from Ended";
     if (stats.finished) msg += ", " + stats.finished + " ticked Done";
-    if (stats.due_again) msg += ", " + stats.due_again + " labelled DUE AGAIN";
+    if (stats.due_again) msg += ", " + stats.due_again + " to renew";
     toast("Import done: " + msg + (stats["new"] && view === "section" ? ". Showing just the new ones; press Show all to see everyone." : "."));
     sb.rpc("run_auto_tidy").then(function () { /* routine tidying after every import */ }, function () { /* the nightly run will catch it */ });
     if (window.__syncKind && /^10ninety|Insurance|HMO|Tenants|Suppliers/.test(fileName)) {
@@ -3924,13 +3997,19 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     showView("home");
     var page = $("page");
     // One row per section: how far along it is, and what its numbers mean. Short labels, no sentences (user's choice).
-    page.innerHTML = '<div class="page homepage"><h1>Home</h1>' +
+    page.innerHTML = '<div class="page homepage"><h1>Home</h1><div class="bigsearch"><input type="search" id="hQ" placeholder="Search every tracker: address, tenant, landlord or supplier" aria-label="Search every tracker" autocomplete="off"></div><div id="hFound" class="hidden"></div>' +
       '<section class="hjobs" id="hJobs"><p class="hint">Loading…</p></section><div class="hsync" id="hSync"></div>' +
-      foldHTML("look", "Worth checking", '<p class="note">Found automatically.</p><div class="panel scrollbox" data-box="look"><table class="plain" id="hLook"><tbody></tbody></table></div>') + '</div>';
+      foldHTML("look", "Needs attention", '<p class="note">Things to check, found automatically.</p><div class="panel scrollbox" data-box="look"><table class="plain" id="hLook"><tbody></tbody></table></div>') + '</div>';
     $("hSync").classList.add("hidden"); page.querySelector('[data-fold=look]').classList.add("hidden");
     var all;
+    $("hQ").addEventListener("input", function () { drawFound(this.value, all); });
+    $("hQ").addEventListener("keydown", function (e) {
+      if (e.key === "Escape") { this.value = ""; drawFound("", all); }
+      else if (e.key === "Enter") { var f = $("hFound").querySelector("a[data-nav]"); if (f) f.click(); }
+    });
     try { all = await loadAll(); } catch (e) { fail(e); return; }
     if (view !== "home") return;
+    if ($("hQ").value) drawFound($("hQ").value, all);   // typed before the rows had arrived
     initScrollBoxes(page);
     var info = [], aiBySec = {};
     await Promise.all(sections.map(function (s) { return loadAiPairs(s).then(function (p) { aiBySec[s.id] = p; }); }));
@@ -3949,6 +4028,41 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     if (view === "home") drawSyncLine();
   }
 
+  // ---------- Home: one search across every section. Every word typed has to be in the row's names, address or contact details.
+  function drawFound(q, all) {
+    var host = $("hFound"), w = findWords(q), flat = function (t) { return C.norm(t).replace(/[^a-z0-9]/g, ""); }, whole = flat(q);
+    host.classList.toggle("hidden", !w.length); $("page").querySelector(".homepage").classList.toggle("finding", !!w.length);
+    if (!w.length) { host.innerHTML = ""; return; }
+    if (!all) { host.innerHTML = '<p class="hint">Loading…</p>'; return; }
+    var hits = [];
+    sections.forEach(function (s) {
+      var cs = C.columnsOf(s).filter(function (c) { return c.kind === "key" || c.kind === "text"; }), keys = cs.filter(function (c) { return c.kind === "key"; });
+      var val = function (r, l) { return l.map(function (c) { return String((r.fields || {})[c.id] || ""); }); };
+      var rl = all.rules.filter(function (r) { return r.section_id === s.id; });
+      all.records.forEach(function (r) {
+        if (r.section_id !== s.id) return;
+        var has = function (t) { var x = " " + findWords(t.join(" ")).join(" "); return w.every(function (y) { return x.indexOf(y) >= 0; }) || (whole.length > 3 && t.some(function (v) { return flat(v).indexOf(whole) >= 0; })); };
+        var k = has(val(r, keys)); if (!k && !has(val(r, cs))) return;
+        var off = C.isIgnored(r, rl), other = k ? "" : val(r, cs.filter(function (c) { return c.kind === "text"; })).filter(function (v) { return v && w.some(function (y) { return findWords(v).join(" ").indexOf(y) >= 0; }); })[0] || "";
+        hits.push({ s: s, r: r, sub: other, off: off, o: (off ? 2 : 0) + (k ? 0 : 1) });
+      });
+    });
+    hits.sort(function (x, y) { return x.o - y.o; });
+    var show = hits.slice(0, 30);
+    host.innerHTML = '<p class="hint">' + (hits.length ? hits.length + " found" + (hits.length > show.length ? ". Showing the first " + show.length + ", so type more to narrow it down" : "") : "Nothing found. Check the spelling, or try part of the name or address.") + "</p>" +
+      (show.length ? '<div class="panel">' + show.map(function (x) {
+        return '<a class="found' + (x.off ? " off" : "") + '" href="' + sectHref(x.s.id, "r=" + encodeURIComponent(x.r.id)) + '" data-nav><span class="fn"><b>' + esc(recLabel(x.s, x.r) || "(no name)") + "</b>" + (x.sub ? "<small>" + esc(x.sub) + "</small>" : "") + "</span>" + secTag(x.s) + '<span class="fs">' + esc(foundStage(x.s, x.r, x.off)) + "</span></a>";
+      }).join("") + "</div>" : "");
+  }
+  // The same words the row's Stage shows in its tracker.
+  function foundStage(s, r, off) {
+    if (C.isEnded(r)) return "Ended"; if (off) return "Ignored";
+    var st = C.stageOf(s, r); if (!st) return "";
+    if (st.state === "na") return "N/A"; if (st.noTenant) return "Waiting for a tenant";
+    if (st.state === "expired" || C.needsRenewal(s, r)) return "Renew"; if (st.state === "done") return "Done";
+    if (st.state === "issue") return "Issue: " + shortLabel(st.step);
+    return st.left ? (st.left.length > 1 ? st.left.length + " things outstanding" : st.left[0].t) : (st.state === "none" && r.meta && r.meta.renewal ? "Renewal: " : "") + stagePhrase(st.step);
+  }
   // ---------- Home: one row per section. The same names and counts as the buttons above each tracker.
   var HOME_COLS = [["g_ours", "To do", "Your turn to act"], ["g_wait", "Waiting", "Someone else to reply"], ["g_done", "Done", "Nothing left to do"], ["expired", "Expired", "Expiry date passed"]];
   function drawJobs(info) {
@@ -3966,7 +4080,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
           }).join("") + "</tr>";
       }).join("") + "</tbody></table>" : '<p class="hint">No sections yet.</p>';
   }
-  // ---------- Home: "Worth checking" - checks that run by themselves and only list what needs a person
+  // ---------- Home: "Needs attention" - checks that run by themselves and only list what needs a person
   var EMAIL_OK = /^[^@\s;,]+@[^@\s;,]+\.[a-z]{2,}$/i;
   function lookChecks(s, act, dups) {
     var out = [], cols = C.columnsOf(s), plan = C.emailPlan(s);
@@ -4486,7 +4600,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       '<div style="margin-top:10px"><button class="btn" id="scNew">+ New section</button></div>' +
       '<h2>10ninety exports</h2><p class="note">When each section last had a fresh export imported, and how often one is due.</p>' +
       '<div class="panel"><table class="plain" id="hImports"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
-      '<h2>Automatic tidy</h2><p class="note">Runs by itself every night at 03:10 (after the backup) and straight after every import or sync. It only makes safe, mechanical fixes; anything needing a decision goes to <b>Worth checking</b> on Home. Its changes show in the change history as "Automatic".</p>' +
+      '<h2>Automatic tidy</h2><p class="note">Runs by itself every night at 03:10 (after the backup) and straight after every import or sync. It only makes safe, mechanical fixes; anything needing a decision goes to <b>Needs attention</b> on Home. Its changes show in the change history as "Automatic".</p>' +
       '<div class="panel"><table class="plain"><thead><tr><th>Ran</th><th>What it did</th></tr></thead><tbody id="tdBody"><tr><td colspan="2" class="hint">Loading…</td></tr></tbody></table></div>' +
       '<div style="margin-top:10px"><button class="btn" id="tdNow">Run it now</button></div>' +
       '<h2>Backups</h2><p class="note">A full copy of everything is taken automatically every night (the last 30 are kept). You can also take one now and download it. Keep downloaded backups somewhere safe, such as OneDrive.</p>' +

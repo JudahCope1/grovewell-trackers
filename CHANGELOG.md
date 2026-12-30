@@ -4,6 +4,7 @@ What changed in Grovewell Trackers with each upload, newest first. The code afte
 
 ## 30 December 2026
 
+- **build 30m**: Home has a search bar that looks in every tracker. Worth checking is now Needs attention. How it works is now Help, with its own search and answers for the everyday jobs.
 - **build 30l**: Finished steps are a rounded green outline with a tick, and the date if there is one. A tick with no date offers Add date when you point at it. Every Stage is now a coloured dot and plain text, Done included.
 - **build 30k**: On 10ninety no longer highlights when you hover over it, because there is no date to change.
 - **build 30j**: Home only says a finished row needs renewing once its expiry date has passed, and lists the ones that run out in the next 60 days separately. On 10ninety shows Done with no date. The steps on an N/A row are locked until N/A is taken off.

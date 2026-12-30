@@ -78,13 +78,12 @@
     var s = rec.steps && rec.steps[id];
     return s ? s.v : false; // true | "na" | false
   }
-  // Click on a step box: empty -> ticked (today) -> No / issue (if allowed) -> N/A (if allowed) -> empty
-  function nextStepState(current, allowNA, allowNo) {
-    var v = current ? current.v : false;
-    if (!v) return { v: true, d: (current && current.d) || todayISO() };
-    if (v === true && allowNo) return { v: "no", d: current.d };
-    if ((v === true || v === "no") && allowNA) return { v: "na" };
-    return null;
+  // Click on a step box: blank -> ticked (today) -> blank. An older No or N/A mark also goes back to blank (user's choice: clicking never sets those).
+  function nextStepState(current) { return current && current.v ? null : { v: true, d: (current && current.d) || todayISO() }; }
+  // A blank step is passed over once a later one is ticked (user's choice, every step in every section).
+  function skipped(section, rec, id) {
+    var ids = progressIds(section), i = ids.indexOf(id);
+    return i >= 0 && !stepValue(rec, id) && ids.slice(i + 1).some(function (l) { return stepValue(rec, l) === true; });
   }
   function isDone(v) { return v === true || v === "na"; }
 
@@ -149,6 +148,8 @@
     var ids = progressIds(section, onlyIds);
     if (!ids.length) return -1;
     if (section.confirmed_col && ids.indexOf(section.confirmed_col) >= 0 && stepValue(rec, section.confirmed_col) === true) return 4;
+    var all = progressIds(section);
+    if (stepValue(rec, all[all.length - 1]) === true) return 4;   // the last step is ticked: any blanks before it were skipped
     var done = ids.filter(function (id) { return isDone(stepValue(rec, id)); }).length;
     if (done === 0) return 0;
     if (done === ids.length) return 4;
@@ -184,8 +185,8 @@
     if (st.state === "done") return "done";
     return st.state === "wait" && (isReceipt(st.step) || st.step.soft) ? "wait" : "finish";
   }
-  // "optional" on a step: passed over once a later one is ticked (e.g. documents the council didn't ask for).
-  // A column with "soft" on is a go-ahead we wait for (e.g. the landlord's): left blank, it's passed over once a later step is ticked.
+  // "optional" on a step: the council might not ask for it. "soft": a go-ahead we wait for (e.g. the landlord's).
+  // Any step left blank is passed over once a later one is ticked.
   function isReceipt(c) { return /received$/i.test(String(c.label || "").trim()); }   // something that comes in: documents, licence
   // A section where each row is a person at a property (Right to Rent) can hold a property that has no tenant yet.
   function tenantOptional(section) { var ks = keyColsOf(section); return ks.indexOf("name") >= 0 && ks.indexOf("property") >= 0; }
@@ -204,7 +205,7 @@
     if (notIn) return { state: "wait", step: notIn };
     var next = cols.filter(function (c, i) {
       if (isDone(val(c))) return false;
-      return !((c.soft || c.optional || ask.indexOf(c.id) >= 0) && cols.slice(i + 1).some(function (l) { return val(l) === true; }));
+      return !cols.slice(i + 1).some(function (l) { return val(l) === true; });
     })[0];
     if (!next) return { state: isExpired(section, rec) ? "expired" : "done" };
     var anyDone = cols.some(function (c) { return isDone(val(c)); });
@@ -812,7 +813,7 @@
         var v = stepValue(r, c.id);
         if (isDone(v)) out.done++;
         else if (v === "no") out.no++;
-        else if (!prev || isDone(stepValue(r, prev))) out.waiting++;
+        else if (!skipped(section, r, c.id) && (!prev || isDone(stepValue(r, prev)) || skipped(section, r, prev))) out.waiting++;
         else out.notStarted++;
       });
       return out;
@@ -822,7 +823,7 @@
     var steps = stepIds(section), i = steps.indexOf(colId), v = stepValue(r, colId);
     if (kind === "done") return isDone(v);
     if (kind === "no") return v === "no";
-    if (kind === "waiting") return !isDone(v) && v !== "no" && (i <= 0 || isDone(stepValue(r, steps[i - 1])));
+    if (kind === "waiting") return !isDone(v) && v !== "no" && !skipped(section, r, colId) && (i <= 0 || isDone(stepValue(r, steps[i - 1])) || skipped(section, r, steps[i - 1]));
     return false;
   }
 
@@ -1033,6 +1034,7 @@
       }
       return { state: "replied" };
     }
+    if (plan.send[0] && skipped(section, rec, plan.send[0])) return { state: "replied" };   // asking was skipped and the row has moved on
     var round = (rec.meta && rec.meta.renewal) || 1;
     var mails = ((rec.meta && rec.meta.emails) || []).filter(function (e) { return (e.round || 1) === round; });
     var sent = plan.send.filter(function (id) { return stepOn(rec, id); });
@@ -1161,7 +1163,7 @@
   var Core = {
     norm: norm, cellText: cellText, parseDate: parseDate, showDate: showDate, todayISO: todayISO,
     columnsOf: columnsOf, stepIds: stepIds, makeKey: makeKey, slugId: slugId,
-    stepValue: stepValue, nextStepState: nextStepState, isDone: isDone, stepSummary: stepSummary, PROGRESS_COLORS: PROGRESS_COLORS, EXPIRED_COLOR: EXPIRED_COLOR, isExpired: isExpired, laterDate: laterDate, dueAgain: dueAgain, renewalPatch: renewalPatch, lastStepDate: lastStepDate, progressBand: progressBand, progressIds: progressIds,
+    stepValue: stepValue, nextStepState: nextStepState, skipped: skipped, isDone: isDone, stepSummary: stepSummary, PROGRESS_COLORS: PROGRESS_COLORS, EXPIRED_COLOR: EXPIRED_COLOR, isExpired: isExpired, laterDate: laterDate, dueAgain: dueAgain, renewalPatch: renewalPatch, lastStepDate: lastStepDate, progressBand: progressBand, progressIds: progressIds,
     ruleMatches: ruleMatches, matchingRules: matchingRules, isIgnored: isIgnored, isEnded: isEnded,
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,

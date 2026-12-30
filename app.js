@@ -983,16 +983,15 @@
     if (c.multi) return multiCell(r, c);
     var s = (r.steps && r.steps[c.id]) || null;
     var v = s ? s.v : false, name = shortLabel(c);
-    var allowNo = !!(cur.settings && cur.settings.allow_no);
     var plain = v === "no" && plainNo(c), idle = !v && (C.isIgnored(r, rules) || C.isNA(cur, r));   // ignored rows need nothing doing: blanks read N/A (nothing saved is changed)
     var cls = v === true ? " on" : v === "no" && !plain ? " no" : v || idle ? " na" : "";
     var mark = v === true ? "✓" : v === "na" ? "N/A" : v === "no" ? "No" : !idle && nextCls(c, v) === " nxy" ? "To do" : "–";   // only the step that's yours now stands out (user's choice)
     var last = v === true ? lastContact(r, c) : "", later = !!last && last !== (s.d || "") && !!chaseCol();   // later: the chip shows a chase, not the first request
     var date = last ? C.showDate(last) : "";
     var title = idle ? "Not needed - this row is " + (C.isEnded(r) ? "ended" : C.isIgnored(r, rules) ? "ignored" : "N/A") :
-      v === true ? (later ? (s.d ? "First on " + C.showDate(s.d) + ", l" : "L") + "ast contacted on " + date : "Done" + (date ? " on " + date : "")) + ". Click for " + (allowNo ? "No" : cur.allow_na ? "N/A" : "untick") :
-      v === "no" ? (plain ? "Not yet - this isn't counted as an issue" : "Marked No - an issue to sort out") + ". Click for " + (cur.allow_na ? "N/A" : "blank") :
-      v === "na" ? "Not applicable. Click to clear" : (nextCls(c, v) === " nxy" ? "This is the next step. " : nextCls(c, v) === " nxw" ? "Waiting for this to come in. " : "A later step. ") + "Click to tick when it's done (today's date is filled in)";
+      v === true ? (later ? (s.d ? "First on " + C.showDate(s.d) + ", l" : "L") + "ast contacted on " + date : "Done" + (date ? " on " + date : "")) + ". Click to untick" :
+      v === "no" ? (plain ? "Not yet - this isn't counted as an issue" : "Marked No - an issue to sort out") + ". Click to clear" :
+      v === "na" ? "Not applicable. Click to clear" : (nextCls(c, v) === " nxy" ? "This is the next step. " : nextCls(c, v) === " nxw" ? "Waiting for this to come in. " : C.skipped(cur, r, c.id) ? "Skipped, because a later step is ticked. " : "A later step. ") + "Click to tick when it's done (today's date is filled in)";
     return '<td data-col="' + esc(c.id) + '" class="stepc"><div class="tk' + cls + nextCls(c, v) + '"><button class="tkb" data-act="step" title="' + esc(name + ": " + title) + '" aria-label="' + esc(name + ": " + (v === true ? "done" : v ? mark : "not done")) + '">' + mark + "</button>" +
       (v === true ? '<button class="tkd' + (date ? "" : " empty") + '" data-act="' + (later ? "multi" : "sdate") + '"' + (later && chaseCol() ? ' data-mc="' + esc(chaseCol().id) + '"' : "") + ' title="' + (later ? "Last contacted " + date + ". Click to see every date" : date ? "Change the date" : "Add the date") + '">' + (date ? yy(last) : "Done") + "</button>" : "") + "</div>" + followNote(r, c) + "</td>";
   }
@@ -1008,7 +1007,7 @@
     return '<td class="stepsc" data-col="' + esc(g.id) + '"><div class="ics">' + g.parts.map(function (c) {
       var s = (r.steps && r.steps[c.id]) || null, v = s ? s.v : false, name = shortLabel(c), off = !v && idle;
       var cls = v === true ? " on" : v === "no" ? " no" : v || off ? " na" : "";
-      var tip = name + ": " + (v === true ? "done" + (s.d ? " on " + C.showDate(s.d) : "") + ". Click to change the date or untick it" : v === "na" || off ? "not needed" + (off ? "" : ". Click to change it") : v === "no" ? "marked No. Click to change it" : "not yet. Click to tick it");
+      var tip = name + ": " + (v === true ? "done" + (s.d ? " on " + C.showDate(s.d) : "") + ". Click to change the date or untick it" : v === "na" || off ? "not needed" + (off ? "" : ". Click to clear it") : v === "no" ? "marked No. Click to clear it" : (C.skipped(cur, r, c.id) ? "skipped" : "not yet") + ". Click to tick it");
       return '<button class="ic' + cls + nextCls(c, v) + '" data-act="icon" data-ic="' + esc(c.id) + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '"><span class="icb">' +
         (v === "na" ? "N/A" : v === "no" ? "No" : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (STEP_ICONS[c.icon] || STEP_ICONS.start) + "</svg>") +
         '</span><span class="icl">' + esc(name.replace(/^Documents sent$/, "Documents")) + "</span></button>";
@@ -1141,7 +1140,6 @@
         else { more = (more ? more + " " : "") + "There's no email address on this row."; btns.push(["addr", "Add an email address"]); }
       }
       if (wait && !licence && chase) btns.push(["chase", "I've chased them"]);
-      if (c.optional && cur.allow_na) btns.push(["na", "Not needed"]);
       btns.push(["tick", "✓ Tick " + shortLabel(c), 1]);
     }
     if (!idle && st.state !== "done" || again) btns.push(["rowna", "Mark as N/A…"]);
@@ -1151,7 +1149,6 @@
       var b = e.target.closest("[data-sp]"); if (!b) return;
       var x = b.getAttribute("data-sp"); closePop();
       if (x === "tick") saveStep(rec, c, { v: true, d: C.todayISO() });
-      else if (x === "na") saveStep(rec, c, { v: "na" });
       else if (x === "mail") mailMenu(anchor, cur, [rec]);
       else if (x === "addr") contactPop(anchor, rec, colById(plan.to));
       else if (x === "chase") multiPop(anchor, rec, chase);
@@ -1167,11 +1164,11 @@
   var SAMPLES = [["you", "Request documents", "Blue dot: your turn", "The next step is yours. Click it to see what to do."],
     ["wait", "Waiting for documents", "Amber dot: waiting", "You've done your part and someone else needs to reply. Chase if it's been a while."],
     ["done", "Done", "Green: finished", "Every step is ticked. Nothing to do until it expires."],
-    ["bad", "Renew", "Red dot: needs sorting", "It was finished but has run out, or a step is marked No because there's a problem."],
+    ["bad", "Renew", "Red dot: needs sorting", "It was finished but has run out. Start the renewal when you're ready."],
     ["none", "N/A", "Grey row: not needed", "Nothing to do on this row."]];
   function keyHTML() {
     return '<div class="hkey">' + SAMPLES.map(function (x) { return '<div><span class="stg ' + x[0] + '">' + x[1] + "</span></div><div><b>" + x[2] + "</b><br>" + x[3] + "</div>"; }).join("") +
-      '<div><b class="xd">09/12/26</b><br><b style="color:#1f7a45">09/12/27</b></div><div><b>Expiry dates</b><br>Green is still in date. Red has passed.</div><div><span class="tk nxy hk">To do</span></div><div><b>The steps along the row</b><br><b>To do</b> is the step to do now. Green with a tick means done, with the date if there is one. A dash means not yet: a later step, or waiting for someone to reply.</div></div>';
+      '<div><b class="xd">09/12/26</b><br><b style="color:#1f7a45">09/12/27</b></div><div><b>Expiry dates</b><br>Green is still in date. Red has passed.</div><div><span class="tk nxy hk">To do</span></div><div><b>The steps along the row</b><br><b>To do</b> is the step to do now. Green with a tick means done, with the date if there is one. A dash means not yet, waiting for someone to reply, or skipped.</div></div>';
   }
   function flowHTML(sec) {
     var st = C.columnsOf(sec).filter(function (c) { return c.kind === "step" && !c.chaser && !isNoEmailStep(c); });
@@ -1185,14 +1182,15 @@
   }
   var STARTER = [["Click a number on Home", "<b>To do</b> is your turn. <b>Waiting</b> is for someone else to reply. <b>Done</b> has nothing left to do. Click a number to see just those rows."],
     ["Click the row's Stage", "It tells you what to do, and can write the email for you."],
-    ["Tick it when it's done", "The row moves on to its next step by itself. Ticked by mistake? Press <b>Undo</b>."]];
+    ["Tick it when it's done", "The row moves on to its next step by itself. Ticked by mistake? Click it again."]];
   function starterHTML() { return '<ol class="hstart">' + STARTER.map(function (x) { return "<li><div><b>" + x[0] + "</b><div>" + x[1] + "</div></div></li>"; }).join("") + "</ol>"; }
   var HOWTO = [
     ["Email someone", "Click the row's <b>Stage</b>, or the envelope under <b>Contact</b>. Pick a template and Outlook opens with the email written. Send it from there, then answer <b>Yes</b> at the bottom of the tracker so the date is recorded."],
     ["Chase someone who hasn't replied", "Click <b>Waiting</b> above the table, then click a row's <b>Stage</b>. It shows when they were last contacted, and lets you email them again or log a phone call as a chase."],
     ["Change a date, a note or a name", "Click it in the table, change it, and press Enter. Esc closes the box without saving."],
     ["Undo a mistake", "Press <b>Undo</b> at the bottom right of the table, or Ctrl+Z. It can go back several steps."],
-    ["Say a step isn't needed", "Click the step's tick until it says N/A. For a ticked icon in Licensing, click it and choose N/A."],
+    ["Tick or untick a step", "Click it once to mark it done with today's date. Click it again to clear it. In Licensing, click a finished icon to change its date or untick it."],
+    ["Skip a step that isn't needed", "Leave it blank and tick a later one. The row carries on from there."],
     ["Say nothing is needed for a whole row", "Click its <b>Stage</b>, then <b>Mark as N/A…</b>. It keeps its place in the list, but it's off your to-do list and gets no reminders. The reason goes into the row's notes. To send it down with the finished rows, tick <b>Move it to the bottom</b>, or click <b>N/A</b> later. If you already have the document, tick it as done and put in the expiry date instead, so you're reminded when it runs out. To undo it later, click <b>N/A</b>, then <b>Put back on the to-do list</b>."],
     ["Renew something that has expired", "Click the red <b>Renew</b>, then <b>Start renewal</b>. The steps start again and the old ticks are kept in the row's change history."],
     ["Add one by hand", "Open the tracker and click <b>+ Add</b> at the top right."],
@@ -1575,7 +1573,7 @@
     if (act === "step") { toggleStep(rec, col); return; }
     if (act === "icon") {
       var ic = colById(actEl.getAttribute("data-ic")), sv = rec.steps && rec.steps[ic.id];
-      if (sv && sv.v) datePop(actEl, rec, ic, true, true); else saveStep(rec, ic, { v: true, d: C.todayISO() });
+      if (sv && sv.v === true) datePop(actEl, rec, ic, true, true); else toggleStep(rec, ic);
       return;
     }
     if (act === "sdate") { datePop(actEl, rec, col, true); return; }
@@ -1706,7 +1704,7 @@
     return true;
   }
   function toggleStep(rec, col) {
-    saveStep(rec, col, C.nextStepState(rec.steps && rec.steps[col.id], !!cur.allow_na, !!(cur.settings && cur.settings.allow_no)));
+    saveStep(rec, col, C.nextStepState(rec.steps && rec.steps[col.id]));
   }
 
   // ================================================================= pop-ups
@@ -1948,8 +1946,7 @@
       '<input type="text" id="popDate" data-date placeholder="--/--/----" value="' + esc(C.showDate(cur0)) + '" style="width:100%">' +
       '<div id="popCal">' + calHTML(cy, cm, cur0) + "</div>" +
       (ask ? '<div class="row"><button class="btn small primary" id="pSaveNew">Save</button><button class="btn small" id="pSkip">Skip</button></div>' : "") + '<div class="row' + (ask ? " hidden" : "") + '"><button class="btn small" id="pToday">Today</button><button class="btn small" id="pClear">' + (icon ? "Untick" : "Clear") + "</button>" +
-      (cur.allow_na || !isStep ? '<button class="btn small" id="pNA">N/A</button>' : "") +
-      (isStep && cur.settings && cur.settings.allow_no ? '<button class="btn small" id="pNo">' + (plainNo(col) ? "No" : "No / issue") + "</button>" : "") + "</div>" +
+      (!isStep ? '<button class="btn small" id="pNA">N/A</button>' : "") + "</div>" +
       '<div class="hint" style="margin-top:6px">' + (isStep ? "Picking a date ticks the step too. " : "") + "Press Enter after typing.</div>");
     var t = p.querySelector("#popDate");
     dateMask(t); t.__masked = true;
@@ -1964,7 +1961,6 @@
     function commit(iso, na) {
       closePop();
       if (isStep) {
-        if (na) return saveStep(rec, col, { v: "na" });
         var s = rec.steps[col.id];
         if (iso) return saveStep(rec, col, { v: true, d: iso });
         if (s && s.v === true) return saveStep(rec, col, { v: true });
@@ -1975,7 +1971,7 @@
     function save() {
       var txt = t.value.trim();
       if (!txt) { if (ask) return closePop(); return commit(""); }   // nothing typed when asked: the old date stays
-      if (/^n\/?a$/i.test(txt) && (cur.allow_na || !isStep)) return commit("", true);
+      if (/^n\/?a$/i.test(txt) && !isStep) return commit("", true);
       var iso = C.parseDate(txt);
       if (!iso) { t.style.borderColor = "#c23a3a"; p.querySelector(".hint").textContent = "That isn't a date. Use DD/MM/YYYY, e.g. 14/12/2026."; return; }
       commit(iso);
@@ -1983,7 +1979,6 @@
     p.querySelector("#pToday").onclick = function () { commit(C.todayISO()); };
     p.querySelector("#pClear").onclick = function () { if (icon) { closePop(); saveStep(rec, col, null); } else commit(""); };
     var na = p.querySelector("#pNA"); if (na) na.onclick = function () { commit("", true); };
-    var no = p.querySelector("#pNo"); if (no) no.onclick = function () { closePop(); var s = rec.steps[col.id]; saveStep(rec, col, { v: "no", d: s && s.d }); };
     t.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); save(); } });
     // typing a valid date moves the calendar to it
     t.addEventListener("input", function () { var iso = C.parseDate(t.value.trim()); if (iso) { var d = new Date(iso + "T00:00:00"); cy = d.getFullYear(); cm = d.getMonth(); p.querySelector("#popCal").innerHTML = calHTML(cy, cm, iso); } });
@@ -2168,9 +2163,7 @@
       '<label>Counts as Done when this is ticked<select id="msConf">' + stepOpts() + "</select></label>" +
 
       '<label>Words for the rows (e.g. tenants)<input type="text" id="msNoun" value="' + esc(noun()) + '"></label>' +
-      '<label class="chk"><input type="checkbox" id="msNA"' + (cur.allow_na ? " checked" : "") + "> Steps can be marked N/A</label>" +
 
-      '<label class="chk"><input type="checkbox" id="msNo"' + (cur.settings && cur.settings.allow_no ? " checked" : "") + "> Steps can be marked No / issue</label>" +
       "</div>" +
       '<h4 style="color:#c23a3a">Delete this section</h4><p class="note">Removes the section and everything in it for everyone.</p><button class="btn danger" id="msDel">Delete section…</button>',
       '<button class="btn" id="mcCancel">Cancel</button><button class="btn primary" id="mcSave">Save changes</button>', true);
@@ -2244,13 +2237,12 @@
     };
     m.q("#mcCancel").onclick = function () { m.remove(); };
     m.q("#mcSave").onclick = async function () {
-      var settings = Object.assign({}, cur.settings || {}, { noun: m.q("#msNoun").value.trim() || undefined,
-        allow_no: m.q("#msNo").checked });
+      var settings = Object.assign({}, cur.settings || {}, { noun: m.q("#msNoun").value.trim() || undefined });
       var patch = {
         columns: work.map(function (c) { c.label = (c.label || "").trim() || c.id; return c; }),
         name: m.q("#msName").value.trim() || cur.name, short_code: m.q("#msShort").value.trim(),
         color: m.q("#msColor").value, confirmed_col: m.q("#msConf").value || null, group_col: null,
-        allow_na: m.q("#msNA").checked, settings: settings
+        settings: settings
       };
       var r = await sb.from("sections").update(patch).eq("id", cur.id).select().single();
       if (r.error) return fail(r.error);
@@ -2301,7 +2293,7 @@
       '<div class="collist" id="nsList"></div><div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><input type="text" id="nsNew" placeholder="Column name" style="flex:1 1 200px">' +
       '<select id="nsKind"><option value="text">Text</option><option value="longtext">Long text (notes)</option><option value="step">Checkbox + date</option><option value="date">Date</option></select>' +
       '<button class="btn" id="nsAdd">Add column</button></div>' +
-      '<div class="formgrid" style="margin-top:12px"><label class="chk"><input type="checkbox" id="nsNA"> Steps can be marked N/A</label></div>',
+      "",
       '<button class="btn" id="nsCancel">Cancel</button><button class="btn primary" id="nsCreate">Create section</button>', true);
     function draw() {
       m.q("#nsList").innerHTML = work.map(function (c, i) {
@@ -2324,7 +2316,7 @@
       var steps = columns.filter(function (c) { return c.kind === "step"; });
       var row = { name: name, short_code: m.q("#nsShort").value.trim() || name.slice(0, 2), color: m.q("#nsColor").value,
                   position: sections.reduce(function (a, s) { return Math.max(a, s.position || 0); }, 0) + 1,
-                  key_cols: ["name"], confirmed_col: steps.length ? steps[steps.length - 1].id : null, allow_na: m.q("#nsNA").checked,
+                  key_cols: ["name"], confirmed_col: steps.length ? steps[steps.length - 1].id : null, allow_na: false,
                   import_preset: "generic", show_counts: false, columns: columns, settings: { noun: m.q("#nsNoun").value.trim() || undefined } };
       var r = await sb.from("sections").insert(row).select().single();
       if (r.error) return fail(r.error);
@@ -3148,13 +3140,12 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     var bar = $("bulkBar"), sel = selectedRecs();
     if (!sel.length) { bar.classList.add("hidden"); bar.innerHTML = ""; return; }
     var steps = cols().filter(function (c) { return c.kind === "step"; });
-    var allowNo = cur.settings && cur.settings.allow_no;
     bar.classList.remove("hidden");
     // With pages, the box in the heading ticks this page only; the rest of the list is one more click, never a surprise.
     var more = pageAll.length > lastList.length && lastList.every(function (r) { return selected[r.id]; }) && pageAll.some(function (r) { return !selected[r.id]; });
     bar.innerHTML = "<b>" + sel.length + " selected</b>" + (more ? '<button type="button" class="linkbtn" id="bkAll">Select all ' + pageAll.length + "</button>" : "") +
       (steps.length ? '<span>Set</span><select id="bkStep">' + steps.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.label) + "</option>"; }).join("") + "</select>" +
-        '<select id="bkState"><option value="done">Done (today)</option>' + (allowNo ? '<option value="no">No / issue</option>' : "") + (cur.allow_na ? '<option value="na">N/A</option>' : "") +
+        '<select id="bkState"><option value="done">Done (today)</option>' + 
         '<option value="clear">Clear</option></select><button class="btn small primary" id="bkApply">Apply</button>' : "") +
       (steps.length ? '<button class="btn small" id="bkRenew" title="Restart the steps on finished rows - the old round is kept in history">Start renewal</button>' : "") +
       (C.emailPlan(cur).enabled ? '<button class="btn small" id="bkMail" title="Write the emails one after another - rows for the same landlord go in one email">✉ Email</button>' : "") +
@@ -3207,7 +3198,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
   async function bulkStep(colId, state) {
     var col = colById(colId), sel = selectedRecs(), before = {}, naB = {};
     sel.forEach(keep);
-    var st = state === "done" ? { v: true, d: C.todayISO() } : state === "no" ? { v: "no" } : state === "na" ? { v: "na" } : null;
+    var st = state === "done" ? { v: true, d: C.todayISO() } : null;
     $("saved").textContent = "Saving " + sel.length + "…";
     var errs = await pool(sel.map(function (r) {
       return async function () {

@@ -179,6 +179,7 @@
   function progressGroup(section, rec) {
     var st = stageOf(section, rec); if (!st) return null;
     if (st.state === "na") return "done";
+    if (st.noTenant) return "wait";
     if (st.state === "expired" || st.state === "none" || (st.state === "done" && rec.meta && rec.meta.due_again)) return "start";
     if (st.state === "done") return "done";
     return st.state === "wait" && (isReceipt(st.step) || st.step.soft) ? "wait" : "finish";
@@ -186,11 +187,15 @@
   // "optional" on a step: passed over once a later one is ticked (e.g. documents the council didn't ask for).
   // A column with "soft" on is a go-ahead we wait for (e.g. the landlord's): left blank, it's passed over once a later step is ticked.
   function isReceipt(c) { return /received$/i.test(String(c.label || "").trim()); }   // something that comes in: documents, licence
+  // A section where each row is a person at a property (Right to Rent) can hold a property that has no tenant yet.
+  function tenantOptional(section) { var ks = keyColsOf(section); return ks.indexOf("name") >= 0 && ks.indexOf("property") >= 0; }
+  function noTenant(section, rec) { return tenantOptional(section) && !norm((rec.fields || {}).name); }
   function stageOf(section, rec) {
     var cols = columnsOf(section).filter(function (c) { return c.kind === "step" && !c.chaser; });
     if (!cols.length) return null;
     var val = function (c) { return stepValue(rec, c.id); }, ask = askIds(section);
     if (isNA(section, rec)) return { state: "na" };
+    if (noTenant(section, rec) && !cols.some(function (c) { return val(c); })) return { state: "wait", step: null, noTenant: true };   // nobody to ask yet
     // Finished wins over any No earlier on; "Not received" is simply still waiting; any other No is an issue.
     if (progressBand(section, rec) === 4) return { state: isExpired(section, rec) ? "expired" : "done" };
     var issue = cols.filter(function (c) { return val(c) === "no" && ask.indexOf(c.id) < 0 && !isReceipt(c); })[0];
@@ -874,6 +879,7 @@
       var s = addrSim(addrInfo(fa.property), addrInfo(fb.property));
       if (s < 0.86) return null;
       if (hasName) {
+        if (!norm(fa.name) || !norm(fb.name)) return null;   // no tenant yet: never taken for a person at the same address
         var n = nameSim(fa.name, fb.name);
         if (n < 0.5) return null;
         return { score: Math.min(s, n), why: "Same property, similar name" };
@@ -912,6 +918,7 @@
   function aiGate(section, a, b, sim) {
     var keys = keyColsOf(section), fa = a.fields || {}, fb = b.fields || {};
     if (sim < 0.93) return null;
+    if (tenantOptional(section) && (!norm(fa.name) || !norm(fb.name))) return null;
     if (keys.indexOf("property") >= 0) {
       var x = addrInfo(fa.property), y = addrInfo(fb.property);
       if (!x.core || !y.core || x.nums !== y.nums) return null;
@@ -1012,6 +1019,7 @@
   // Where a row is in the chasing: replied / new (never emailed) / due / waiting / escalate / escalated
   function chaseState(section, rec, plan, today) {
     plan = plan || emailPlan(section); today = today || todayISO();
+    if (noTenant(section, rec)) return { state: "replied" };   // nobody to write to yet
     if (isNA(section, rec)) return { state: "replied" };   // nothing needed, so nobody to chase
     if (plan.stop.some(function (id) { return stepOn(rec, id); })) {
       // Finished before, but the expiry date has passed -> needs a renewal email
@@ -1158,7 +1166,7 @@
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,
     stepMatches: stepMatches, convertOldRtr: convertOldRtr, findDuplicates: findDuplicates, similarTo: similarTo, compareRows: compareRows, aiGate: aiGate, addrInfo: addrInfo, simplifyAddress: simplifyAddress, convertOldIns: convertOldIns,
-    emailPlan: emailPlan, addMonths: addMonths, isFinished: isFinished, stageOf: stageOf, askIds: askIds, expiryCols: expiryCols, markFinished: markFinished, isNA: isNA, progressGroup: progressGroup, isReceipt: isReceipt, chaseState: chaseState, followLog: followLog, followCount: followCount, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
+    emailPlan: emailPlan, addMonths: addMonths, isFinished: isFinished, stageOf: stageOf, tenantOptional: tenantOptional, noTenant: noTenant, askIds: askIds, expiryCols: expiryCols, markFinished: markFinished, isNA: isNA, progressGroup: progressGroup, isReceipt: isReceipt, chaseState: chaseState, followLog: followLog, followCount: followCount, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Core;
   else root.Core = Core;

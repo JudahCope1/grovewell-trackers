@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-30c">
+<meta name="gw-build" content="2026-12-30d">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -496,7 +496,8 @@ kbd{border:1px solid #c9d0db;border-bottom-width:2px;border-radius:5px;padding:0
 .scrollbox thead th{position:sticky;top:0;background:#f8fafc;z-index:1}
 tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:6px 10px}
 .badge.due{background:#fff1d6;color:#8a5300;border:1px solid #f0c674}
-.badge.vac{background:#ece7fb;color:#4b3a8f;border:1px solid #c9bdf0;font-family:inherit;cursor:pointer}
+#perDef{border:0;background:none;padding:0;font:inherit;color:var(--accent);cursor:pointer}#perDef:hover{text-decoration:underline}
+.vac{display:block;border:0;background:none;padding:0;font:inherit;font-size:12px;font-weight:400;line-height:1.35;color:#5d6b80;cursor:pointer}.vac:hover,.vac:focus-visible{color:var(--accent);text-decoration:underline}
 
 /* ---------- section page: a title on the page, then the table in one white card with room around it ---------- */
 #secView{background:var(--bg);padding:18px 22px 14px}
@@ -574,9 +575,8 @@ body:has(.mailbar) #toast{bottom:84px}
 .pd{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px}
 .pd.you{background:#3b78e0}.pd.wait{background:#e59a1c}.pd.done{background:#3aa166}
 #pills button[data-pill=exp]{margin-left:10px}
-.tk.nxy{border:1px solid #6f9deb;background:#f1f6ff;color:#1d4fae}.tk.nxw{border-color:#dfa344;color:#8a4b00}
+.tk.nxy{border:1px solid #6f9deb;background:#f1f6ff;color:#1d4fae}
 .ic.nxy .icb{border:1px solid #6f9deb;background:#f1f6ff}.ic.nxy,.ic.nxy .icl{color:#1d4fae}.ic.nxy .icl{font-weight:600}
-.ic.nxw .icb{border-color:#dfa344}.ic.nxw,.ic.nxw .icl{color:#8a4b00}
 .spop{width:min(330px,82vw);padding:4px}.spop .sp-t{font-weight:700;font-size:15px}.spop p{margin:6px 0 0;line-height:1.45}.spop .sp-b{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .hint a{color:var(--accent)}
 .hstart{list-style:none;counter-reset:n;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
@@ -594,7 +594,15 @@ body:has(.mailbar) #toast{bottom:84px}
 .jsec{display:flex;align-items:center;gap:12px;font-weight:600;font-size:15px;color:var(--ink);text-decoration:none}.jsec:hover span:last-child{text-decoration:underline}
 .jobs{display:flex;flex-wrap:wrap;gap:8px}
 .menu-list button small{display:block;font-size:12px;color:var(--muted);margin-top:1px;white-space:nowrap}
-.tk:not(.on):not(.na):not(.no):not(.nxy):not(.nxw){border-color:transparent;background:none;color:#a2acba}.grid tr:hover .tk:not(.on):not(.na):not(.no):not(.nxy):not(.nxw){border-color:#c3cad5}
+.tk:not(.on):not(.na):not(.no):not(.nxy){border-color:transparent;background:none;color:#a2acba}.grid tr:hover .tk:not(.on):not(.na):not(.no):not(.nxy){border-color:#c3cad5}
+/* calm rows: a dot says whose turn it is, and only "To do" and passed dates stand out */
+.stg.you,.stg.wait,.stg.done,.stg.bad,.stg.none{background:none;color:var(--ink);padding-left:0;border-radius:5px}
+.stg::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px;background:#a2acba}
+.stg.you::before{background:#3b78e0}.stg.wait::before{background:#e59a1c}.stg.done::before{background:#3aa166}.stg.bad::before{background:#c23a3a}
+button.stg:hover,button.stg:focus-visible{box-shadow:none;text-decoration:underline}
+.tk.on,.tk.na{background:none;border-color:transparent;color:#5b6675}.tk.on:hover,.tk.na:hover{border-color:#c3cad5}
+.ic .icb{border-color:transparent;background:none}.ic.on,.ic.on .icl{color:#3d4858}.ic.on .icb{background:#e6eaf0;border-color:transparent}.ic.na .icb{background:none;border-color:transparent}.ic:not(.on):not(.no):not(.nxy){color:#a2acba}.ic.nxy .icb{border-color:#6f9deb;background:#f1f6ff}.ic:hover .icb{border-color:#c3cad5}
+.grid tr.narow td{background:#f3f4f6;color:#8a93a1}.grid tr.narow td *{color:#8a93a1!important}.grid tr.narow .icb{background:none!important}.grid tr.narow .stg::before{background:#c3cad5}
 .hkey .tk.hk{width:64px;font-weight:600}
 .job{display:inline-flex;gap:8px;align-items:center;background:#e5eefd;color:#1d4fae;border-radius:8px;padding:5px 11px;text-decoration:none;font-size:13.5px}
 .job.bad{background:#fdecec;color:#a12a1d}.job:hover,.job:focus-visible{box-shadow:inset 0 0 0 1px currentColor}
@@ -689,7 +697,7 @@ body:has(.mailbar) #toast{bottom:84px}
     </div>
     <div id="summary" class="hidden"></div>
     <div id="gridwrap"><table class="grid" id="grid"></table></div>
-    <div id="status"><span id="shown"></span><span style="display:flex;gap:10px;align-items:center"><span id="pager" class="hidden"><label>Rows per page <select id="perPage"><option value="10">10</option><option value="20">20</option><option value="50">50</option><option value="100">100</option><option value="250">250</option><option value="0">All</option></select></label><span id="pageNav"><button type="button" class="pgbtn" id="pagePrev" aria-label="Previous page" title="Previous page">‹</button><span id="pageNo" aria-live="polite"></span><button type="button" class="pgbtn" id="pageNext" aria-label="Next page" title="Next page">›</button></span></span><button class="fitbtn" id="fitBtn" title="Put every column back to the width that fits what's in it">↔ Snap columns to fit</button><button class="btn small hidden" id="undoBtn" title="Ctrl+Z">Undo</button><span id="saved"></span></span></div>
+    <div id="status"><span id="shown"></span><span style="display:flex;gap:10px;align-items:center"><span id="pager" class="hidden"><label>Rows per page <select id="perPage"><option value="10">10</option><option value="20">20</option><option value="50">50</option><option value="100">100</option><option value="250">250</option><option value="0">All</option></select></label><button type="button" id="perDef" class="plainlink hidden" title="Open every tracker with this many rows, on this computer">Make this my default</button><span id="pageNav"><button type="button" class="pgbtn" id="pagePrev" aria-label="Previous page" title="Previous page">‹</button><span id="pageNo" aria-live="polite"></span><button type="button" class="pgbtn" id="pageNext" aria-label="Next page" title="Next page">›</button></span></span><button class="fitbtn" id="fitBtn" title="Put every column back to the width that fits what's in it">↔ Snap columns to fit</button><button class="btn small hidden" id="undoBtn" title="Ctrl+Z">Undo</button><span id="saved"></span></span></div>
    </div>
    <div id="pageView" class="view hidden"><div id="page"></div></div>
   </main>
@@ -698,10 +706,10 @@ body:has(.mailbar) #toast{bottom:84px}
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-30c"></script>
+<script src="core.js?v=2026-12-30d"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-30c"></script>
+<script src="app.js?v=2026-12-30d"></script>
 </body>
 </html>

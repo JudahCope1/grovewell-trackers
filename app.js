@@ -386,7 +386,7 @@
     loadPrefs();
     F.batch = ""; F.search = ""; F.step = null; $("fSearch").value = "";
     // Every visit starts fresh: top of the list, default filters, landlord groups folded up.
-    F.view = "active"; F.prog = "all"; $("fView").value = "active"; perNow = 20;
+    F.view = "active"; F.prog = "all"; $("fView").value = "active"; perNow = perDefault();
     prefs.summary = false;   // the Summary panel only opens when you click it, never by itself
     freshView = true; $("gridwrap").scrollTop = 0; $("gridwrap").scrollLeft = 0;
     fillSearchIn();
@@ -611,7 +611,7 @@
       if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
       measureCtx.font = (c.kind === "key" ? "600 " : "") + "14px \"Segoe UI\", system-ui, sans-serif";
       var max = measureCtx.measureText(shortLabel(c)).width + 8;
-      if (c.kind === "stage") { measureCtx.font = "12px \"Segoe UI\", system-ui, sans-serif"; (records || []).forEach(function (r) { var si = stageInfo(r); if (si) max = Math.max(max, measureCtx.measureText(si.text).width + 18); }); return Math.ceil(max) + 28; }   // labels like EXPIRED sit underneath
+      if (c.kind === "stage") { measureCtx.font = "12px " + getComputedStyle(document.body).fontFamily; (records || []).forEach(function (r) { var si = stageInfo(r); if (si) max = Math.max(max, measureCtx.measureText(si.text).width + 20); }); return Math.ceil(max) + 28; }   // labels like EXPIRED sit underneath
       var ws = []; (records || []).forEach(function (r) { var v = r.fields && r.fields[c.id]; if (v) ws.push(measureCtx.measureText(String(v)).width); });
       if (c.sub) { measureCtx.font = "12px \"Segoe UI\", system-ui, sans-serif"; (records || []).forEach(function (r) { var v = r.fields && r.fields[c.sub.id]; if (v) ws.push(measureCtx.measureText(String(v)).width); }); }
       ws.sort(function (a, b) { return a - b; });
@@ -710,7 +710,7 @@
     var list = [["all", "All"]].concat(steps ? [["ours", "To do"], ["wait", "Waiting"], ["4", "Done"]] : [], warnCols(cur).length ? [["exp", "Expired"]] : []);
     n.ended = records.filter(C.isEnded).length;
     if (n.ended || F.view === "ended") list.push(["ended", "Ended"]);
-    var PT = { all: aboutSec(cur), ours: "The next step on these is yours. Click a blue stage to see what to do.", wait: "You've done your part on these. Click an amber stage to see when they were last contacted, or to chase.",
+    var PT = { all: aboutSec(cur), ours: "The next step on these is yours. Click the stage to see what to do.", wait: "You've done your part on these. Click the stage to see when they were last contacted, or to chase.",
       "4": "Every step is ticked. Nothing to do.", exp: "The expiry date on these has passed, whatever stage they're at.", ended: "Finished with, and kept for the record." };
     var own = F.only || F.special || F.step;   // a list opened from somewhere else: none of the buttons is what you're seeing
     $("sectAbout").textContent = PT[own ? "all" : F.view === "ended" ? "ended" : F.view === "active" ? F.prog : "all"] || PT.all;   // one line on what you're looking at
@@ -817,7 +817,7 @@
     if (prefs && prefs.searchIn) return [prefs.searchIn];
     return cols().filter(function (c) { return c.kind !== "step"; }).map(function (c) { return c.id; });
   }
-  function searchVal(r, k) { var c = colById(k), v = (r.fields || {})[k] || ""; return c && c.kind === "date" ? v + " " + C.showDate(v) : k === "property" && isVacant(r) ? v + " untenanted" : v; }
+  function searchVal(r, k) { var c = colById(k), v = (r.fields || {})[k] || ""; return c && c.kind === "date" ? v + " " + C.showDate(v) : k === "property" && isVacant(r) ? v + " untenanted" : k === "property" && cur && C.noTenant(cur, r) ? v + " no tenant yet" : v; }
   // Which columns the current search words were found in (for the status line).
   function matchSummary(list) {
     if (!F.search || (prefs && prefs.searchIn)) return "";
@@ -986,7 +986,7 @@
     var allowNo = !!(cur.settings && cur.settings.allow_no);
     var plain = v === "no" && plainNo(c), idle = !v && (C.isIgnored(r, rules) || C.isNA(cur, r));   // ignored rows need nothing doing: blanks read N/A (nothing saved is changed)
     var cls = v === true ? " on" : v === "no" && !plain ? " no" : v || idle ? " na" : "";
-    var mark = v === true ? "✓" : v === "na" || idle ? "N/A" : v === "no" ? "No" : nextCls(c, v) === " nxy" ? "To do" : nextCls(c, v) === " nxw" ? "Waiting" : "–";
+    var mark = v === true ? "✓" : v === "na" ? "N/A" : v === "no" ? "No" : !idle && nextCls(c, v) === " nxy" ? "To do" : "–";   // only the step that's yours now stands out (user's choice)
     var last = v === true ? lastContact(r, c) : "", later = !!last && last !== (s.d || "") && !!chaseCol();   // later: the chip shows a chase, not the first request
     var date = last ? C.showDate(last) : "";
     var title = idle ? "Not needed - this row is " + (C.isEnded(r) ? "ended" : C.isIgnored(r, rules) ? "ignored" : "N/A") :
@@ -1010,7 +1010,7 @@
       var cls = v === true ? " on" : v === "no" ? " no" : v || off ? " na" : "";
       var tip = name + ": " + (v === true ? "done" + (s.d ? " on " + C.showDate(s.d) : ", no date") + ". Click to change the date or untick it" : v === "na" || off ? "not needed" + (off ? "" : ". Click to change it") : v === "no" ? "marked No. Click to change it" : "not yet. Click to tick it");
       return '<button class="ic' + cls + nextCls(c, v) + '" data-act="icon" data-ic="' + esc(c.id) + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '"><span class="icb">' +
-        (v === "na" || off ? "N/A" : v === "no" ? "No" : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (STEP_ICONS[c.icon] || STEP_ICONS.start) + "</svg>") +
+        (v === "na" ? "N/A" : v === "no" ? "No" : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (STEP_ICONS[c.icon] || STEP_ICONS.start) + "</svg>") +
         '</span><span class="icl">' + esc(name.replace(/^Documents sent$/, "Documents")) + "</span></button>";
     }).join("") + "</div></td>";
   }
@@ -1041,6 +1041,7 @@
     var tag = r.is_new ? '<span class="stag2 new" title="Came in with the latest import">NEW</span>' : "";
     // Two separate things: Stage says where the work is, EXPIRED says the date has passed - at any stage.
     if (st.state === "na") return { cls: "none", text: "N/A", title: naText(r), tag: tag };
+    if (st.noTenant) return { cls: "wait", text: "Waiting for a tenant", title: "No tenant yet. Click to add their name", tag: tag };
     if (C.isExpired(cur, r) && !expiryShown()) tag += '<span class="stag2 exp" title="The expiry date has passed">EXPIRED</span>';
     // Finished but needing doing again - whether the expiry date has passed or 10ninety lists it as due - is one label: Due again.
     if (st.state === "expired" || (st.state === "done" && r.meta && r.meta.due_again)) return { cls: "bad", text: "Renew", again: true, tag: tag,
@@ -1163,14 +1164,14 @@
   }
 
   // ================================================================= How it works
-  var SAMPLES = [["you", "Request documents", "Blue: your turn", "The next step is yours. Click it to see what to do."],
-    ["wait", "Waiting for documents", "Amber: waiting", "You've done your part and someone else needs to reply. Chase if it's been a while."],
-    ["done", "Done", "Green: finished", "Every step is ticked. Nothing to do until it expires."],
-    ["bad", "Renew", "Red: needs sorting", "It was finished but has run out, or a step is marked No because there's a problem."],
-    ["none", "N/A", "Grey: not needed", "Nothing to do on this row."]];
+  var SAMPLES = [["you", "Request documents", "Blue dot: your turn", "The next step is yours. Click it to see what to do."],
+    ["wait", "Waiting for documents", "Amber dot: waiting", "You've done your part and someone else needs to reply. Chase if it's been a while."],
+    ["done", "Done", "Green dot: finished", "Every step is ticked. Nothing to do until it expires."],
+    ["bad", "Renew", "Red dot: needs sorting", "It was finished but has run out, or a step is marked No because there's a problem."],
+    ["none", "N/A", "Grey row: not needed", "Nothing to do on this row."]];
   function keyHTML() {
     return '<div class="hkey">' + SAMPLES.map(function (x) { return '<div><span class="stg ' + x[0] + '">' + x[1] + "</span></div><div><b>" + x[2] + "</b><br>" + x[3] + "</div>"; }).join("") +
-      '<div><b class="xd">09/12/26</b></div><div><b>Expiry dates</b><br>Red has passed, <span style="color:#b54708">amber</span> runs out within 30 days, <span style="color:#1f6b3d">green</span> has longer left.</div><div><span class="tk nxy hk">To do</span></div><div><b>The steps along the row</b><br><b>To do</b> is the step to do now. <b>Waiting</b> means someone else needs to reply first. A tick and date means done. A dash is a later step, so leave it for now.</div></div>';
+      '<div><b class="xd">09/12/26</b></div><div><b>Expiry dates</b><br>Red has passed. Black is still in date.</div><div><span class="tk nxy hk">To do</span></div><div><b>The steps along the row</b><br><b>To do</b> is the step to do now. A tick and date means done. A dash means not yet: a later step, or waiting for someone to reply.</div></div>';
   }
   function flowHTML(sec) {
     var st = C.columnsOf(sec).filter(function (c) { return c.kind === "step" && !c.chaser && !isNoEmailStep(c); });
@@ -1187,11 +1188,11 @@
     ["Tick it when it's done", "The row moves on to its next step by itself. Ticked by mistake? Press <b>Undo</b>."]];
   function starterHTML() { return '<ol class="hstart">' + STARTER.map(function (x) { return "<li><div><b>" + x[0] + "</b><div>" + x[1] + "</div></div></li>"; }).join("") + "</ol>"; }
   var HOWTO = [
-    ["Email someone", "Click the row's blue or amber <b>Stage</b>, or the envelope under <b>Contact</b>. Pick a template and Outlook opens with the email written. Send it from there, then answer <b>Yes</b> at the bottom of the tracker so the date is recorded."],
-    ["Chase someone who hasn't replied", "Click <b>Waiting</b> above the table, then click a row's amber <b>Stage</b>. It shows when they were last contacted, and lets you email them again or log a phone call as a chase."],
+    ["Email someone", "Click the row's <b>Stage</b>, or the envelope under <b>Contact</b>. Pick a template and Outlook opens with the email written. Send it from there, then answer <b>Yes</b> at the bottom of the tracker so the date is recorded."],
+    ["Chase someone who hasn't replied", "Click <b>Waiting</b> above the table, then click a row's <b>Stage</b>. It shows when they were last contacted, and lets you email them again or log a phone call as a chase."],
     ["Change a date, a note or a name", "Click it in the table, change it, and press Enter. Esc closes the box without saving."],
     ["Undo a mistake", "Press <b>Undo</b> at the bottom right of the table, or Ctrl+Z. It can go back several steps."],
-    ["Say a step isn't needed", "Click the step's tick until it says N/A. For a green icon in Licensing, click it and choose N/A."],
+    ["Say a step isn't needed", "Click the step's tick until it says N/A. For a ticked icon in Licensing, click it and choose N/A."],
     ["Say nothing is needed for a whole row", "Click its <b>Stage</b>, then <b>Mark as N/A…</b>. It keeps its place in the list, but it's off your to-do list and gets no reminders. The reason goes into the row's notes. To send it down with the finished rows, tick <b>Move it to the bottom</b>, or click <b>N/A</b> later. If you already have the document, tick it as done and put in the expiry date instead, so you're reminded when it runs out. To undo it later, click <b>N/A</b>, then <b>Put back on the to-do list</b>."],
     ["Renew something that has expired", "Click the red <b>Renew</b>, then <b>Start renewal</b>. The steps start again and the old ticks are kept in the row's change history."],
     ["Add one by hand", "Open the tracker and click <b>+ Add</b> at the top right."],
@@ -1199,7 +1200,8 @@
     ["Take out a tenant or property that has left", "Click <b>⋯</b> at the start of the row, then <b>End…</b> to move it out of the list. It's kept under <b>Ended</b> and can be brought back."],
     ["Update several rows at once", "Tick the boxes at the start of the rows. A bar appears with everything you can do to them together."],
     ["See who changed something", "Click <b>⋯</b> then <b>Change history</b> for one row, or <b>Change history</b> in the side menu for everything."],
-    ["Show that a property has no tenant", "Click <b>⋯</b> at the start of the row, then <b>Mark as untenanted</b>. An <b>UNTENANTED</b> tag shows beside the address. Click the tag once it's let. To see them all, search for <b>untenanted</b>."]];
+    ["Add a property that has no tenant yet", "In Right to Rent, click <b>+ Add tenant</b> and leave <b>Tenant</b> blank. It reads <b>No tenant yet</b> and isn't on your to-do list. Click those words to add the name later. If nobody is coming, click <b>⋯</b>, then <b>Mark as untenanted</b>."],
+    ["See more or fewer rows on a page", "Change <b>Rows per page</b> at the bottom of a tracker. That lasts until you open a tracker again. To keep it, click <b>Make this my default</b> beside it."]];
   function showHelp() {
     showView("help");
     $("page").innerHTML = '<div class="page helppage"><h1>How it works</h1><p class="sub">Each tracker is a list. Every row goes through a few steps, and the tracker shows whose turn it is.</p>' +
@@ -1213,9 +1215,8 @@
     var v = String((r.fields || {})[c.id] || "");
     return '<div class="subl' + (v ? "" : " empty") + '" data-sub="' + esc(c.id) + '" title="' + esc(v || "Add " + shortLabel(c).toLowerCase()) + '">' + (v ? highlight(esc(v), c.id) : "+ " + esc(shortLabel(c).toLowerCase())) + "</div>";
   }
-  // No tenant at the moment: a tag beside the address, so an empty property is easy to spot. Click it once it's let.
-  function canBeEmpty() { return !!colById("property") && noun() !== "tenants"; }
-  function isVacant(r) { return !!(r.meta && r.meta.untenanted); }
+  // Untenanted: only shown where each row is a tenant (Right to Rent). Other sections may still hold the mark, but don't show it (user's choice).
+  function isVacant(r) { return !!(r.meta && r.meta.untenanted) && !!cur && C.noTenant(cur, r); }
   async function setVacant(rec, on) {
     var n = await patchEach([rec], function (r) { var meta = Object.assign({}, r.meta); if (on) meta.untenanted = { on: C.todayISO(), by: me.email }; else delete meta.untenanted; return { ignored: r.ignored, meta: meta }; }, on ? "untenanted" : "tenanted");
     if (n) toastUndo(on ? "Marked as untenanted" : "No longer marked as untenanted", doUndo);
@@ -1236,27 +1237,28 @@
       else if (r.is_new) badge += '<span class="badge">NEW</span>';
       if (F.view !== "active" && F.view !== "ended" && C.isIgnored(r, rules)) badge += '<span class="badge ign">' + (C.isEnded(r) ? "ENDED" : "IGNORED") + "</span>";
     }
-    if (first && isVacant(r)) badge += '<button type="button" class="badge vac" data-act="vac" title="No tenant at the moment (marked ' + esc(C.showDate(r.meta.untenanted.on)) + '). Click once it\'s let to remove this">UNTENANTED</button>';
+    var none = c.id === "name" && C.noTenant(cur, r) && !isVacant(r) ? '<span class="vac" title="Click to add the tenant\'s name">No tenant yet</span>' : "";
+    var vac = first && isVacant(r) ? '<button type="button" class="vac" data-act="vac" title="No tenant at the moment (marked ' + esc(C.showDate(r.meta.untenanted.on)) + '). Click once it\'s let to remove this">Untenanted</button>' : "";
     if (c.kind === "date") {
       var exp = dateWarn(c, raw);
       if (exp) v = '<span style="color:' + exp.color + ';font-weight:600" title="' + exp.title + '">' + esc(v) + "</span>";
       else v = esc(v);
     } else v = highlight(esc(v), c.id);
-    return '<td class="' + cls + (first ? " sticky" : "") + '" style="' + (first ? "left:" + MENU_W + "px;" : "") + '" data-col="' + esc(c.id) + '" title="' + esc(c.kind === "date" ? C.showDate(raw) : raw) + '">' + badge + (c.sub ? "<div class=\"mainl\">" + (v || "&nbsp;") + "</div>" + subLine(r, c.sub) : v) + "</td>";
+    return '<td class="' + cls + (first ? " sticky" : "") + '" style="' + (first ? "left:" + MENU_W + "px;" : "") + '" data-col="' + esc(c.id) + '" title="' + esc(c.kind === "date" ? C.showDate(raw) : raw) + '">' + badge + (c.sub ? "<div class=\"mainl\">" + (v || "&nbsp;") + "</div>" + subLine(r, c.sub) : v) + none + vac + "</td>";
   }
-  // Policy expiry in the past -> red; within 30 days -> amber
+  // Red once the date has passed, otherwise plain (user's choice: no amber for expiring soon)
   function dateWarn(c, iso) {
     if (c.due && /^\d{4}-\d{2}-\d{2}$/.test(iso || "")) {
       var dd = (new Date(iso + "T00:00:00") - new Date(C.todayISO() + "T00:00:00")) / 86400000;
       if (dd < 0) return { color: "#b42318", title: "Overdue" };
-      if (dd <= 14) return { color: "#b54708", title: "Due within 2 weeks" };
-      return { color: "#1f6b3d", title: "Not due yet" };
+      if (dd <= 14) return { color: "inherit", title: "Due within 2 weeks" };
+      return { color: "inherit", title: "Not due yet" };
     }
     if (!(c.warn || c.id === "expiry") || !/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return null;
     var days = (new Date(iso + "T00:00:00") - new Date(C.todayISO() + "T00:00:00")) / 86400000;
     if (days < 0) return { color: "#b42318", title: "Expired" };
-    if (days <= 30) return { color: "#b54708", title: "Expires within 30 days" };
-    return { color: "#1f6b3d", title: "Valid" };
+    if (days <= 30) return { color: "inherit", title: "Expires within 30 days" };
+    return { color: "inherit", title: "Valid" };
   }
 
   var nextStep = null;   // the row being drawn: its next step, and whose turn it is
@@ -1268,7 +1270,8 @@
     var bg = "#fff";   // the Stage column says where each row is; rows stay white
     var firstText = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "steps" && c.kind !== "contact" && c.kind !== "stage"; })[0];
     var cc = commentCounts[r.id] || 0;
-    return '<tr data-id="' + esc(r.id) + '"' + (picked[r.id] ? ' class="picked"' : "") + ' style="background:' + bg + '">' +
+    var rc = [picked[r.id] ? "picked" : "", C.isNA(cur, r) ? "narow" : ""].filter(Boolean).join(" ");   // nothing needed: the whole row is grey
+    return '<tr data-id="' + esc(r.id) + '"' + (rc ? ' class="' + rc + '"' : "") + ' style="background:' + bg + '">' +
       '<td class="menu"><input type="checkbox" class="selbox" data-act="sel"' + (selected[r.id] ? " checked" : "") + ' aria-label="Select row">' +
       '<button class="rowmenu" data-act="menu" title="More options">⋯</button>' +
       (cc ? '<button class="cmt" data-act="cmt" title="' + cc + ' comment' + (cc > 1 ? "s" : "") + '"><svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h16v12H8l-4 4z"/></svg>' + cc + "</button>" : "") + "</td>" +
@@ -1324,7 +1327,10 @@
   // Rows per page: your own choice, the same in every section. Searching, filtering, sorting and the counts always cover every row;
   // only the drawing is split up. Lists grouped by a column fold instead, so they aren't paged.
   var PAGE_SIZES = [10, 20, 50, 100, 250, 0], pageAt = 0, pageSig = "", pagePick = "", pageAll = [];
-  var perNow = 20;   // back to 20 every time a tracker is opened (user's rule)
+  var perNow = 20;   // back to your default every time a tracker is opened; the default is 20 until you set another (user's rule)
+  function perKey() { return "gw:perdefault:" + (me && me.email); }
+  function perDefault() { try { var v = localStorage.getItem(perKey()); return v !== null && PAGE_SIZES.indexOf(+v) >= 0 ? +v : 20; } catch (e) { return 20; } }
+  function drawPerDef() { $("perDef").classList.toggle("hidden", perNow === perDefault()); }
   function perPage() { return perNow; }
   function pageOf(list) {
     var per = perPage(), sig = orderSig(), pick = Object.keys(picked).sort().join(",");
@@ -1339,7 +1345,7 @@
   function renderPager() {
     var box = $("pager"), n = pageAll.length, per = perPage(), pages = per ? Math.ceil(n / per) : 1;
     var has = !groupColId() && n > PAGE_SIZES[0]; box.classList.toggle("hidden", !has); if (!has) return;
-    $("perPage").value = String(per);
+    $("perPage").value = String(per); drawPerDef();
     $("pageNav").classList.toggle("hidden", pages < 2);
     $("pageNo").textContent = "Page " + (pageAt + 1) + " of " + pages;
     $("pagePrev").disabled = pageAt <= 0; $("pageNext").disabled = pageAt >= pages - 1;
@@ -1347,6 +1353,10 @@
   function goPage(n) { pageAt = Math.max(0, n); $("gridwrap").scrollTop = 0; render(); }
   $("pagePrev").addEventListener("click", function () { goPage(pageAt - 1); });
   $("pageNext").addEventListener("click", function () { goPage(pageAt + 1); });
+  $("perDef").addEventListener("click", function () {
+    try { localStorage.setItem(perKey(), String(perNow)); } catch (e) { toast("This browser won't let GWt remember that.", true); return; }
+    drawPerDef(); toast("Every tracker will now open with " + (perNow ? perNow + " rows a page." : "all its rows on one page."));
+  });
   $("perPage").addEventListener("change", function () {
     var first = pageAt * perPage();   // stay near the rows you were looking at
     perNow = +this.value;
@@ -1552,6 +1562,10 @@
     var rec = byId[tr.getAttribute("data-id")];
     var td = e.target.closest("td[data-col]");
     var col = td && colById(td.getAttribute("data-col"));
+    if ((act === "stage" && (C.stageOf(cur, rec) || {}).noTenant && !C.isIgnored(rec, rules)) || (act === "vac" && C.noTenant(cur, rec))) {
+      var nt = tr.querySelector('td[data-col="name"]');
+      if (nt) { textPop(nt, rec, colById("name")); return; }
+    }
     if (act === "stage") { stagePop(actEl, rec); return; }
     if (act === "menu") { rowMenu(rec, actEl); return; }
     if (act === "contact") { contactPop(actEl, rec, colById(actEl.getAttribute("data-part"))); return; }
@@ -1628,6 +1642,7 @@
     var r = await sb.rpc("set_record_field", { p_id: rec.id, p_key: col.id, p_value: value || "", p_match_key: mk });
     if (r.error) { rec.fields = before; render(); fail(r.error); return; }
     if (r.data && r.data.id) Object.assign(rec, r.data);
+    if (col.id === "name" && value && rec.meta && rec.meta.untenanted && C.tenantOptional(cur)) { var vm = Object.assign({}, rec.meta); delete vm.untenanted; await updateRecord(rec, { meta: vm }, true); }   // someone lives there now
     savedNow();
     // A column that follows this one (e.g. Next inspection = Last inspection + 6 months) updates itself.
     if (col.kind === "date" && !noUndo) cols().filter(function (c) { return c.auto_from === col.id && c.kind === "date"; }).forEach(function (c) {
@@ -1992,7 +2007,7 @@
     g2.push(["history", "Change history"]);
     if (rec.meta && (rec.meta.tenninety || rec.fields.responsibility)) g2.push(["ten90", "10ninety details"]);
     g2.push(["copy", "Copy " + keyCols.map(function (c) { return c.label.toLowerCase(); }).join(" + ")]);
-    if (canBeEmpty()) g2.push(["vac", isVacant(rec) ? "Has a tenant now" : "Mark as untenanted"]);
+    if (C.noTenant(cur, rec)) g2.push(["vac", isVacant(rec) ? "Waiting for a tenant" : "Mark as untenanted"]);
     if (C.progressBand(cur, rec) === 4) g2.push(["renew", "Start renewal"]);
     var g3 = [];
     g3.push(ign ? ["unignore", "Stop ignoring this row"] : ["ignore", "Ignore just this row"]);
@@ -2322,10 +2337,11 @@
   // ---------- add a row by hand
   $("addRowBtn").addEventListener("click", function () {
     var editable = cols().filter(function (c) { return c.kind !== "step"; });
+    var must = function (c) { return c.kind === "key" && !(c.id === "name" && C.tenantOptional(cur)); };   // a property can go in before it has a tenant
     var m = modal("Add " + noun().replace(/ies$/, "y").replace(/s$/, ""), '<div class="formgrid">' + editable.map(function (c) {
-      return "<label>" + esc(c.label) + (c.kind === "key" ? " *" : "") + (c.kind === "longtext" ? '<textarea data-c="' + esc(c.id) + '"></textarea>' :
+      return "<label>" + esc(c.label) + (must(c) ? " *" : "") + (c.kind === "longtext" ? '<textarea data-c="' + esc(c.id) + '"></textarea>' :
         '<input type="text" data-c="' + esc(c.id) + '"' + (c.kind === "date" ? ' data-date placeholder="--/--/----"' : "") + ">") + "</label>";
-    }).join("") + '</div><p class="note" id="arNote" aria-live="polite" style="margin-top:12px">Only the boxes marked * are needed. You can fill in the rest later.</p>', '<button class="btn" id="arNo">Cancel</button><button class="btn primary" id="arYes">Add</button>', true);
+    }).join("") + '</div><p class="note" id="arNote" aria-live="polite" style="margin-top:12px">Only the boxes marked * are needed. You can fill in the rest later.' + (C.tenantOptional(cur) ? " No tenant yet? Leave that box blank." : "") + '</p>', '<button class="btn" id="arNo">Cancel</button><button class="btn primary" id="arYes">Add</button>', true);
     m.q("#arNo").onclick = function () { m.remove(); };
     m.q("#arYes").onclick = async function () {
       var fields = {}, bad = false;
@@ -2333,7 +2349,7 @@
         var c = colById(el.getAttribute("data-c")), v = el.value.trim();
         el.style.borderColor = "";
         if (c.kind === "date" && v) { var iso = C.parseDate(v); if (!iso && !/^n\/?a$/i.test(v)) { el.style.borderColor = "#c23a3a"; bad = true; } v = iso || "N/A"; }
-        if (c.kind === "key" && !v) { el.style.borderColor = "#c23a3a"; bad = true; }
+        if (must(c) && !v) { el.style.borderColor = "#c23a3a"; bad = true; }
         if (v) fields[c.id] = v;
       });
       if (bad) { var arn = m.q("#arNote"); arn.textContent = "Check the boxes outlined in red. The ones marked * are needed."; arn.style.color = "#b42318"; return; }
@@ -3796,7 +3812,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
   function sectById(id) { return sections.filter(function (s) { return s.id === id; })[0]; }
   function recLabel(sec, r) {
     if (!sec || !r) return "";
-    return C.columnsOf(sec).filter(function (c) { return c.kind === "key"; }).map(function (c) { return r.fields[c.id] || ""; }).join(" · ");
+    return C.columnsOf(sec).filter(function (c) { return c.kind === "key"; }).map(function (c) { return r.fields[c.id] || (c.id === "name" && C.noTenant(sec, r) ? "No tenant yet" : ""); }).join(" · ");
   }
 
   // ================================================================= Home
@@ -3852,6 +3868,11 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     var out = [], cols = C.columnsOf(s), plan = C.emailPlan(s);
     var ids = function (list) { return list.map(function (r) { return r.id; }); };
     if (dups) out.push({ what: dups + " possible duplicate" + (dups === 1 ? "" : "s"), why: "Two rows that look like the same " + ((s.settings && s.settings.noun) || "entry").replace(/s$/, "") + ". Merge or ignore one.", href: sectHref(s.id, "k=dupes"), n: dups });
+    if (C.tenantOptional(s)) {
+      var spot = function (r) { return C.norm(C.simplifyAddress((r.fields || {}).property)); };
+      var letNow = act.filter(function (r) { return C.noTenant(s, r) && act.some(function (x) { return !C.noTenant(s, x) && spot(x) === spot(r) && String(x.created_at || "") > String(r.created_at || ""); }); });
+      if (letNow.length) out.push({ what: letNow.length + " row" + (letNow.length === 1 ? "" : "s") + " with no tenant, but someone is there now", why: "A tenant was added at the same address later. Delete the blank row if it isn't needed.", ids: ids(letNow) });
+    }
     var mailCols = cols.filter(function (c) { return c.kind === "text" && /mail/i.test(c.id + " " + c.label); });
     var badMail = act.filter(function (r) { return mailCols.some(function (c) { var v = String((r.fields || {})[c.id] || "").trim(); return v && v.split(/[;,\s\/]+/).some(function (e) { e = e.replace(/^<|>$/g, ""); return e && !EMAIL_OK.test(e); }); }); });
     if (badMail.length) out.push({ what: badMail.length + " email address" + (badMail.length === 1 ? "" : "es") + " " + (badMail.length === 1 ? "looks" : "look") + " wrong", why: "Missing an @ or the ending - emails to them won't arrive.", ids: ids(badMail) });
@@ -4213,7 +4234,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       var onAlert = {}; (data.rtrNames || []).forEach(function (x) { onAlert[C.norm(x).replace(/[^a-z0-9|]/g, "")] = true; });
       var keyOf = function (name, prop) { return (C.norm(name) + "|" + C.norm(prop)).replace(/[^a-z0-9|]/g, ""); };
       var rl = all.rules.filter(function (r) { return r.section_id === rtrSec.id; });
-      all.records.filter(function (r) { return r.section_id === rtrSec.id && !C.isIgnored(r, rl) && !C.isNA(rtrSec, r) && !(rtrSec.confirmed_col && C.stepOn(r, rtrSec.confirmed_col)); }).forEach(function (r) {
+      all.records.filter(function (r) { return r.section_id === rtrSec.id && !C.isIgnored(r, rl) && !C.isNA(rtrSec, r) && !C.noTenant(rtrSec, r) && !(rtrSec.confirmed_col && C.stepOn(r, rtrSec.confirmed_col)); }).forEach(function (r) {
         var f = r.fields || {};
         if (!onAlert[keyOf(f.name, f.property)]) dropped.push(Object.assign({ r: r }, syncLookup(data, f)));
       });

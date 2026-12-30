@@ -537,7 +537,7 @@
   // A heading typed in Manage columns wins, unless it's one of the old abbreviations these replace.
   var OLD_SHORT = /^(docs received|last insp\.|next insp\.|initial email|on 10ninety|done on 10ninety|dates on 10ninety|saved|copied|applied|let on|info|start|expiry|type|licence received)$/i;
   var HEADINGS = [[/^(initial email( sent)?|insurance request(ed| emailed)?)$/i, "Requested"], [/^(documents|insurance) received$/i, "Received"],
-    [/^right to rent confirmed$/i, "Confirmed"], [/^((done|added) (on|to) |on )10ninety$/i, "Done"],
+    [/^(right to rent confirmed|((done|added) (on|to) |on )10ninety)$/i, "On 10ninety"],
     [/^landlord emailed$/i, "Landlord emailed"], [/^application (in progress|started)$/i, "Started"], [/^application submitted$/i, "Submitted"],
     [/^council documents sent$/i, "Documents sent"],
     [/^saved in insurance folder$/i, "Saved to folder"], [/^dates entered on 10ninety$/i, "Dates on 10ninety"], [/^copied into property folder$/i, "Copied to property"],
@@ -949,7 +949,7 @@
     var chip = $("stepChip");
     if (F.step) {
       var c = colById(F.step.col);
-      chip.innerHTML = "Showing: " + esc(c ? c.label : "") + " - " + { done: "done", no: "No / issue", waiting: "waiting" }[F.step.kind] + ' <button class="btn small" id="chipX">Show all</button>';
+      chip.innerHTML = "Showing: " + esc(c ? shortLabel(c) : "") + " - " + { done: "done", no: "No / issue", waiting: "waiting" }[F.step.kind] + ' <button class="btn small" id="chipX">Show all</button>';
       chip.classList.remove("hidden");
       $("chipX").onclick = function () { F.step = null; render(); };
     } else { chip.classList.add("hidden"); renderChip(); }
@@ -963,7 +963,7 @@
         var sel = F.step && F.step.col === s.id && F.step.kind === kind;
         return '<button class="sn ' + kind + (sel ? " sel" : "") + '" data-scol="' + esc(s.id) + '" data-skind="' + kind + '"' + (val ? "" : " disabled") + "><b>" + val + "</b>" + label + "</button>";
       }
-      return '<div class="sumcard"><div class="st">' + esc(s.label) + "</div>" +
+      return '<div class="sumcard"><div class="st">' + esc(shortLabel(colById(s.id))) + "</div>" +
         n("waiting", s.waiting, i === 0 ? "to do" : "waiting") + n("no", s.no, "No / issue") + n("done", s.done, "done") + "</div>";
     }).join("") + '</div><div class="hint">Active ' + esc(noun()) + " only. \"Waiting\" means the step before it is done. Click a number to show just those.</div>";
   }
@@ -1051,7 +1051,7 @@
       var menu = adding || !items.length, opts = (col.options || []).filter(function (o) { return !have[o.toLowerCase()]; });
       box.innerHTML = '<div class="sp-t">' + esc(shortLabel(col)) + "</div>" +
         (items.length ? '<div class="tdl">' + items.map(function (x, i) {
-          return '<div class="tdr' + (x.d ? " dn" : "") + '"><button type="button" class="tdt" data-td="tick" data-i="' + i + '" title="' + (x.d ? "Sorted. Click to put it back" : "Click when it's sorted") + '"><i>' + (x.d ? "✓" : "") + "</i><span>" + esc(x.t) + "</span>" + (x.d ? "<em>" + yy(x.d) + "</em>" : "") + '</button><button type="button" class="tdx" data-td="rm" data-i="' + i + '" title="Take it off the list" aria-label="Take off ' + esc(x.t) + '">×</button></div>'; }).join("") + "</div>" : '<p class="hint">Nothing outstanding. Pick what\'s needed:</p>') +
+          return '<div class="tdr' + (x.d ? " dn" : "") + '"><button type="button" class="tdt" data-td="tick" data-i="' + i + '" title="' + (x.d ? "Sorted. Click to put it back" : "Click when it's sorted") + '"><i>' + (x.d ? "✓" : "") + "</i><span>" + esc(x.t) + "</span>" + (x.d ? "<em>" + yy(x.d) + "</em>" : "") + '</button><button type="button" class="tdx" data-td="rm" data-i="' + i + '" title="Take this off the list. You can undo it" aria-label="Remove ' + esc(x.t) + '">Remove</button></div>'; }).join("") + "</div>" : '<p class="hint">Nothing outstanding. Pick what\'s needed:</p>') +
         (menu ? '<div class="choices tdc">' + opts.map(function (o) { return '<button type="button" class="choice" data-td="add" data-t="' + esc(o) + '">' + esc(o) + "</button>"; }).join("") + '</div><div class="tdn"><input type="text" id="tdNew" maxlength="60" placeholder="Type your own…"><button type="button" class="btn small" data-td="own">Add</button></div>' +
           (me.is_admin ? '<button type="button" class="linkbtn" data-td="list">Change this list</button>' : "") : '<button type="button" class="linkbtn" data-td="menu">+ Add</button>');
       var t = box.querySelector("#tdNew"); if (t) t.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); add(t.value); } });
@@ -1068,7 +1068,14 @@
       var b = e.target.closest("[data-td]"); if (!b) return;
       var x = b.getAttribute("data-td"), i = +b.getAttribute("data-i");
       if (x === "tick") put(items.map(function (y, j) { return j !== i ? y : y.d ? { t: y.t } : { t: y.t, d: C.todayISO() }; }));
-      else if (x === "rm") put(items.filter(function (y, j) { return j !== i; }));
+      else if (x === "rm") {
+        var gone = items[i], n = undoStack.length; put(items.filter(function (y, j) { return j !== i; }));
+        var entry = undoStack[undoStack.length - 1];
+        if (gone && undoStack.length >= n) toastUndo("Removed “" + gone.t + "”.", function () {
+          var k = undoStack.indexOf(entry); if (k < 0) return;   // already undone
+          undoStack.splice(k, 1); renderUndo(); closePop(); entry.fn();
+        });
+      }
       else if (x === "add") add(b.getAttribute("data-t"));
       else if (x === "own") add(box.querySelector("#tdNew").value);
       else if (x === "menu") { adding = true; draw(); }
@@ -1156,7 +1163,7 @@
     if (/insurance received|policy received/.test(l)) return "Waiting for documents";
     if (/licen[cs]e (received|in)/.test(l)) return "Waiting for licence";
     if (/doc(ument)?s? received|received/.test(l)) return "Waiting for documents";
-    if (/confirm/.test(l)) return "Check and confirm";
+    if (/confirm/.test(l)) return "Check and update 10ninety";
     if (/request|initial email|emailed|email sent|^email/.test(l)) return "Request documents";
     if (/application|applied/.test(l)) return "Submit application";
     if (/fee/.test(l)) return "Pay the fee";
@@ -1194,7 +1201,7 @@
     switch (p) {
       case "Request documents": return "Ask " + who + " for their " + papers + "." + tick;
       case "Waiting for documents": return "Nothing to do until " + who + " " + (who === "them" ? "send" : "sends") + " the documents. Chase if it's been a while. When they arrive, tick <b>" + esc(shortLabel(c)) + "</b>.";
-      case "Check and confirm": return "The documents are in. Check them." + tick;
+      case "Check and update 10ninety": return "The documents are in. Do the check, then enter it on 10ninety." + tick;
       case "Update 10ninety": return "The documents are in. Put the new details on 10ninety." + tick;
       case "Email the landlord": return "Email the landlord about the licence." + tick;
       case "Waiting for consent": return "Nothing to do until the landlord agrees. Chase if it's been a while. When they do, tick <b>" + esc(shortLabel(c)) + "</b>.";
@@ -1753,7 +1760,7 @@
     var before = rec.steps;
     var filled = {}, naWas = rec.meta && rec.meta.na, oldS = before[col.id] || null, wasOn = !!oldS && oldS.v === true, isOn = !!state && state.v === true, entry = null;
     if (!noUndo) {
-      pushUndo(col.label, async function () {
+      pushUndo(shortLabel(col), async function () {
         var x = byId[rec.id]; if (!x) return;
         await saveStep(x, col, oldS, true);
         if (naWas && !(x.meta && x.meta.na)) await updateRecord(x, { meta: Object.assign({}, x.meta, { na: naWas }) }, true);
@@ -1823,8 +1830,8 @@
     popEl.className = "pop";
     popEl.innerHTML = html;
     document.body.appendChild(popEl);
-    if (popEl.querySelector("#popVal,#popDate")) {
-      var x = document.createElement("button"); x.type = "button"; x.className = "popx"; x.title = "Close without saving (Esc)"; x.setAttribute("aria-label", "Close without saving"); x.textContent = "×";
+    if (popEl.querySelector("#popVal,#popDate,.tdp")) {
+      var x = document.createElement("button"); x.type = "button"; x.className = "popx"; var saved = !!popEl.querySelector(".tdp"); x.title = saved ? "Close (Esc)" : "Close without saving (Esc)"; x.setAttribute("aria-label", saved ? "Close" : "Close without saving"); x.textContent = "×";
       x.onclick = closePop; popEl.appendChild(x);
     }
     var r = anchor.getBoundingClientRect(), pw = popEl.offsetWidth, ph = popEl.offsetHeight;
@@ -2538,7 +2545,7 @@
       var what = h.action === "added" ? "Added" : h.action === "deleted" ? "Deleted" : Object.keys(h.changes || {}).map(function (k) {
         var c = colById(k), ch = h.changes[k];
         if (k === "ignored") return ch.to ? "Ignored" : "Stopped ignoring";
-        return esc(c ? c.label : oldLabel(cur, k) || k) + ": " + esc(val(ch.from)) + " → " + esc(val(ch.to));
+        return esc(c ? shortLabel(c) : oldLabel(cur, k) || k) + ": " + esc(val(ch.from)) + " → " + esc(val(ch.to));
       }).join("<br>");
       return "<tr><td>" + esc(nowStampFrom(h.changed_at)) + "</td><td>" + esc(h.changed_by || "") + "</td><td>" + what + "</td></tr>";
     }).join("") + "</tbody></table>" : '<p class="hint">No changes recorded yet.</p>');
@@ -3246,7 +3253,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     // With pages, the box in the heading ticks this page only; the rest of the list is one more click, never a surprise.
     var more = pageAll.length > lastList.length && lastList.every(function (r) { return selected[r.id]; }) && pageAll.some(function (r) { return !selected[r.id]; });
     bar.innerHTML = "<b>" + sel.length + " selected</b>" + (more ? '<button type="button" class="linkbtn" id="bkAll">Select all ' + pageAll.length + "</button>" : "") +
-      (steps.length ? '<span>Set</span><select id="bkStep">' + steps.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.label) + "</option>"; }).join("") + "</select>" +
+      (steps.length ? '<span>Set</span><select id="bkStep">' + steps.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(shortLabel(c)) + "</option>"; }).join("") + "</select>" +
         '<select id="bkState"><option value="done">Done (today)</option>' + 
         '<option value="clear">Clear</option></select><button class="btn small primary" id="bkApply">Apply</button>' : "") +
       (steps.length ? '<button class="btn small" id="bkRenew" title="Restart the steps on finished rows - the old round is kept in history">Start renewal</button>' : "") +
@@ -4078,7 +4085,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
   }
   function auditWhat(x, recIdx) {
     var sec = sectById(x.section_id);
-    var cl = function (k) { var c = sec && C.columnsOf(sec).filter(function (y) { return y.id === k; })[0]; return c ? c.label : oldLabel(sec, k) || k; };
+    var cl = function (k) { var c = sec && C.columnsOf(sec).filter(function (y) { return y.id === k; })[0]; return c ? shortLabel(c) : oldLabel(sec, k) || k; };
     var kind = x.kind || "records";
     if (kind === "records") {
       var name = recIdx[x.record_id] ? recLabel(sec, recIdx[x.record_id]) : String(x.label || "").replace(/\|\|\|/g, " · ");
@@ -4174,7 +4181,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
   }
   function auditGroupSummary(g, recIdx) {
     var x = g.rows[0], sec = sectById(x.section_id), n = g.n;
-    var cl = function (k) { var c = sec && C.columnsOf(sec).filter(function (y) { return y.id === k; })[0]; return c ? c.label : oldLabel(sec, k) ? oldLabel(sec, k) : k === "ignored" ? "Ignored" : k.replace(/_/g, " "); };
+    var cl = function (k) { var c = sec && C.columnsOf(sec).filter(function (y) { return y.id === k; })[0]; return c ? shortLabel(c) : oldLabel(sec, k) ? oldLabel(sec, k) : k === "ignored" ? "Ignored" : k.replace(/_/g, " "); };
     if (g.type === "row") {
       var name = recIdx[x.record_id] ? recLabel(sec, recIdx[x.record_id]) : String(x.label || "").replace(/\|\|\|/g, " · "), what = [];
       g.rows.forEach(function (y) {
@@ -4333,12 +4340,12 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       });
       askSync10(data, dropped);
     }
-    var dropHTML = rtrSec && dropped.length ? '<h2>Right to Rent: no longer on 10ninety\'s list</h2><p class="note" style="margin-top:-6px">These tenants were on the "without Right to Rent" list and aren\'t any more. Usually that means it was added on 10ninety, or they moved out. Only a check that 10ninety shows in full (has right, date checked, not expired) is set to Confirmed for you. Click a name to open their row, and say what to do with each.</p>' +
+    var dropHTML = rtrSec && dropped.length ? '<h2>Right to Rent: no longer on 10ninety\'s list</h2><p class="note" style="margin-top:-6px">These tenants were on the "without Right to Rent" list and aren\'t any more. Usually that means it was added on 10ninety, or they moved out. Only a check that 10ninety shows in full (has right, date checked, not expired) is ticked On 10ninety for you. Click a name to open their row, and say what to do with each.</p>' +
       '<div class="panel"><table class="plain"><thead><tr><th>Tenant</th><th>Property</th><th>What it looks like</th><th>What to do</th></tr></thead><tbody>' +
       dropped.map(function (x, i) {
         return '<tr><td><a class="plainlink" href="' + sectHref(rtrSec.id, "r=" + encodeURIComponent(x.r.id)) + '" target="_blank" title="Open their row in a new tab"><b>' + esc(x.r.fields.name || "") + "</b></a></td><td>" + esc(x.r.fields.property || "") + "</td><td>" +
           '<span class="pill ' + (x.ok ? "update" : "review") + '">' + esc(x.say) + '</span> <span class="hint">' + esc(x.more) + "</span>" +
-          '</td><td><select data-drop="' + i + '" data-rid="' + esc(x.r.id) + '" aria-label="What to do with ' + esc(x.r.fields.name || "") + '"><option value="">Leave as it is</option>' + (rtrSec.confirmed_col ? '<option value="ok"' + (x.ok ? " selected" : "") + '>Has Right to Rent: tick Confirmed</option>' : "") + '<option value="out">Moved out: move to Ended</option></select></td></tr>';
+          '</td><td><select data-drop="' + i + '" data-rid="' + esc(x.r.id) + '" aria-label="What to do with ' + esc(x.r.fields.name || "") + '"><option value="">Leave as it is</option>' + (rtrSec.confirmed_col ? '<option value="ok"' + (x.ok ? " selected" : "") + '>Has Right to Rent: tick On 10ninety</option>' : "") + '<option value="out">Moved out: move to Ended</option></select></td></tr>';
       }).join("") + '</tbody></table></div><div style="margin-top:10px;display:flex;gap:10px;align-items:center"><button class="btn primary" id="dropGo">Apply</button><span class="hint" id="dropMsg"></span></div>' : "";
     var noLater = data.files.filter(function (f) { return f.later === false && syncSection(f.kind); }).map(function (f) { return syncSection(f.kind).name; });
     var whys = data.files.filter(function (f) { return f.later === false && f.why; }).map(function (f) { return f.kind + ": " + f.why; }).join(" | ");
@@ -4388,8 +4395,8 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       });
       var errs = await pool(tasks, 6);
       if (errs.length) fail(errs[0]);
-      $("dropMsg").textContent = n1 + " confirmed" + (n2 ? ", " + n2 + " moved to Ended" : "") + (n3 ? ", " + n3 + " already dealt with" : "") + ". It's in the change history.";
-      markSyncDone("rtrdrop", n1 + " confirmed" + (n2 ? ", " + n2 + " ended" : ""));
+      $("dropMsg").textContent = n1 + " ticked On 10ninety" + (n2 ? ", " + n2 + " moved to Ended" : "") + (n3 ? ", " + n3 + " already dealt with" : "") + ". It's in the change history.";
+      markSyncDone("rtrdrop", n1 + " ticked On 10ninety" + (n2 ? ", " + n2 + " ended" : ""));
       toast("Right to Rent updated from 10ninety");
       sb.rpc("run_auto_tidy").then(function () { /* ignore */ }, function () { /* nightly run catches it */ });
     };

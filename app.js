@@ -994,7 +994,7 @@
       v === "no" ? (plain ? "Not yet - this isn't counted as an issue" : "Marked No - an issue to sort out") + ". Click for " + (cur.allow_na ? "N/A" : "blank") :
       v === "na" ? "Not applicable. Click to clear" : (nextCls(c, v) === " nxy" ? "This is the next step. " : nextCls(c, v) === " nxw" ? "Waiting for this to come in. " : "A later step. ") + "Click to tick when it's done (today's date is filled in)";
     return '<td data-col="' + esc(c.id) + '" class="stepc"><div class="tk' + cls + nextCls(c, v) + '"><button class="tkb" data-act="step" title="' + esc(name + ": " + title) + '" aria-label="' + esc(name + ": " + (v === true ? "done" : v ? mark : "not done")) + '">' + mark + "</button>" +
-      (v === true ? '<button class="tkd' + (date ? "" : " empty") + '" data-act="' + (later ? "multi" : "sdate") + '"' + (later && chaseCol() ? ' data-mc="' + esc(chaseCol().id) + '"' : "") + ' title="' + (later ? "Last contacted " + date + ". Click to see every date" : date ? "Change the date" : "Add the date") + '">' + (date ? yy(last) : "no date") + "</button>" : "") + "</div>" + followNote(r, c) + "</td>";
+      (v === true ? '<button class="tkd' + (date ? "" : " empty") + '" data-act="' + (later ? "multi" : "sdate") + '"' + (later && chaseCol() ? ' data-mc="' + esc(chaseCol().id) + '"' : "") + ' title="' + (later ? "Last contacted " + date + ". Click to see every date" : date ? "Change the date" : "Add the date") + '">' + (date ? yy(last) : "Done") + "</button>" : "") + "</div>" + followNote(r, c) + "</td>";
   }
   var STEP_ICONS = {
     start: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
@@ -1008,7 +1008,7 @@
     return '<td class="stepsc" data-col="' + esc(g.id) + '"><div class="ics">' + g.parts.map(function (c) {
       var s = (r.steps && r.steps[c.id]) || null, v = s ? s.v : false, name = shortLabel(c), off = !v && idle;
       var cls = v === true ? " on" : v === "no" ? " no" : v || off ? " na" : "";
-      var tip = name + ": " + (v === true ? "done" + (s.d ? " on " + C.showDate(s.d) : ", no date") + ". Click to change the date or untick it" : v === "na" || off ? "not needed" + (off ? "" : ". Click to change it") : v === "no" ? "marked No. Click to change it" : "not yet. Click to tick it");
+      var tip = name + ": " + (v === true ? "done" + (s.d ? " on " + C.showDate(s.d) : "") + ". Click to change the date or untick it" : v === "na" || off ? "not needed" + (off ? "" : ". Click to change it") : v === "no" ? "marked No. Click to change it" : "not yet. Click to tick it");
       return '<button class="ic' + cls + nextCls(c, v) + '" data-act="icon" data-ic="' + esc(c.id) + '" title="' + esc(tip) + '" aria-label="' + esc(tip) + '"><span class="icb">' +
         (v === "na" ? "N/A" : v === "no" ? "No" : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (STEP_ICONS[c.icon] || STEP_ICONS.start) + "</svg>") +
         '</span><span class="icl">' + esc(name.replace(/^Documents sent$/, "Documents")) + "</span></button>";
@@ -1166,12 +1166,12 @@
   // ================================================================= How it works
   var SAMPLES = [["you", "Request documents", "Blue dot: your turn", "The next step is yours. Click it to see what to do."],
     ["wait", "Waiting for documents", "Amber dot: waiting", "You've done your part and someone else needs to reply. Chase if it's been a while."],
-    ["done", "Done", "Green dot: finished", "Every step is ticked. Nothing to do until it expires."],
+    ["done", "Done", "Green: finished", "Every step is ticked. Nothing to do until it expires."],
     ["bad", "Renew", "Red dot: needs sorting", "It was finished but has run out, or a step is marked No because there's a problem."],
     ["none", "N/A", "Grey row: not needed", "Nothing to do on this row."]];
   function keyHTML() {
     return '<div class="hkey">' + SAMPLES.map(function (x) { return '<div><span class="stg ' + x[0] + '">' + x[1] + "</span></div><div><b>" + x[2] + "</b><br>" + x[3] + "</div>"; }).join("") +
-      '<div><b class="xd">09/12/26</b></div><div><b>Expiry dates</b><br>Red has passed. Black is still in date.</div><div><span class="tk nxy hk">To do</span></div><div><b>The steps along the row</b><br><b>To do</b> is the step to do now. A tick and date means done. A dash means not yet: a later step, or waiting for someone to reply.</div></div>';
+      '<div><b class="xd">09/12/26</b><br><b style="color:#1f7a45">09/12/27</b></div><div><b>Expiry dates</b><br>Green is still in date. Red has passed.</div><div><span class="tk nxy hk">To do</span></div><div><b>The steps along the row</b><br><b>To do</b> is the step to do now. Green with a tick means done, with the date if there is one. A dash means not yet: a later step, or waiting for someone to reply.</div></div>';
   }
   function flowHTML(sec) {
     var st = C.columnsOf(sec).filter(function (c) { return c.kind === "step" && !c.chaser && !isNoEmailStep(c); });
@@ -1246,7 +1246,7 @@
     } else v = highlight(esc(v), c.id);
     return '<td class="' + cls + (first ? " sticky" : "") + '" style="' + (first ? "left:" + MENU_W + "px;" : "") + '" data-col="' + esc(c.id) + '" title="' + esc(c.kind === "date" ? C.showDate(raw) : raw) + '">' + badge + (c.sub ? "<div class=\"mainl\">" + (v || "&nbsp;") + "</div>" + subLine(r, c.sub) : v) + none + vac + "</td>";
   }
-  // Red once the date has passed, otherwise plain (user's choice: no amber for expiring soon)
+  // Expiry: green while in date, red once passed (user's choice: no amber for expiring soon). Inspections: red or plain
   function dateWarn(c, iso) {
     if (c.due && /^\d{4}-\d{2}-\d{2}$/.test(iso || "")) {
       var dd = (new Date(iso + "T00:00:00") - new Date(C.todayISO() + "T00:00:00")) / 86400000;
@@ -1257,8 +1257,8 @@
     if (!(c.warn || c.id === "expiry") || !/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return null;
     var days = (new Date(iso + "T00:00:00") - new Date(C.todayISO() + "T00:00:00")) / 86400000;
     if (days < 0) return { color: "#b42318", title: "Expired" };
-    if (days <= 30) return { color: "inherit", title: "Expires within 30 days" };
-    return { color: "inherit", title: "Valid" };
+    if (days <= 30) return { color: "#1f7a45", title: "In date, expires within 30 days" };
+    return { color: "#1f7a45", title: "In date" };
   }
 
   var nextStep = null;   // the row being drawn: its next step, and whose turn it is

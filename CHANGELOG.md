@@ -4,6 +4,7 @@ What changed in Grovewell Trackers with each upload, newest first. The code afte
 
 ## 30 December 2026
 
+- **build 30f**: Finished steps and a finished Stage are green again, and a finished step with no date just says Done. Expiry dates are green while in date and red once passed.
 - **build 30e**: The last sync date on Home is written like every other date.
 - **build 30d**: Calmer rows in every tracker. The Stage is plain text with a small coloured dot, only the step to do now stands out, later steps are a dash, and expiry dates turn red only once they have passed. A row marked N/A is grey all the way across. The untenanted label is gone from Landlord Insurance and Licensing. In Right to Rent a property can be added before it has a tenant. You can set your own default number of rows a page.
 - **build 30c**: Home is a table: one row per section with a progress bar, then To do, Waiting, Done and Expired, each with its meaning under the heading. Click a number to see just those rows. The greeting and sentences are gone. The first button above each tracker now says "To do", the same as Home.

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-30e">
+<meta name="gw-build" content="2026-12-30f">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -596,13 +596,13 @@ body:has(.mailbar) #toast{bottom:84px}
 .menu-list button small{display:block;font-size:12px;color:var(--muted);margin-top:1px;white-space:nowrap}
 .tk:not(.on):not(.na):not(.no):not(.nxy){border-color:transparent;background:none;color:#a2acba}.grid tr:hover .tk:not(.on):not(.na):not(.no):not(.nxy){border-color:#c3cad5}
 /* calm rows: a dot says whose turn it is, and only "To do" and passed dates stand out */
-.stg.you,.stg.wait,.stg.done,.stg.bad,.stg.none{background:none;color:var(--ink);padding-left:0;border-radius:5px}
+.stg.you,.stg.wait,.stg.bad,.stg.none{background:none;color:var(--ink);padding-left:0;border-radius:5px}
 .stg::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px;background:#a2acba}
-.stg.you::before{background:#3b78e0}.stg.wait::before{background:#e59a1c}.stg.done::before{background:#3aa166}.stg.bad::before{background:#c23a3a}
+.stg.you::before{background:#3b78e0}.stg.wait::before{background:#e59a1c}.stg.done::before{content:none}.stg.bad::before{background:#c23a3a}
 button.stg:hover,button.stg:focus-visible{box-shadow:none;text-decoration:underline}
-.tk.on,.tk.na{background:none;border-color:transparent;color:#5b6675}.tk.on:hover,.tk.na:hover{border-color:#c3cad5}
-.ic .icb{border-color:transparent;background:none}.ic.on,.ic.on .icl{color:#3d4858}.ic.on .icb{background:#e6eaf0;border-color:transparent}.ic.na .icb{background:none;border-color:transparent}.ic:not(.on):not(.no):not(.nxy){color:#a2acba}.ic.nxy .icb{border-color:#6f9deb;background:#f1f6ff}.ic:hover .icb{border-color:#c3cad5}
-.grid tr.narow td{background:#f3f4f6;color:#8a93a1}.grid tr.narow td *{color:#8a93a1!important}.grid tr.narow .icb{background:none!important}.grid tr.narow .stg::before{background:#c3cad5}
+.tk.na{background:none;border-color:transparent;color:#5b6675}.tk.na:hover{border-color:#c3cad5}
+.ic .icb{border-color:transparent;background:none}.ic.on .icb{background:#e7f5ec;border-color:#bfe3cc}.ic.na .icb{background:none;border-color:transparent}.ic:not(.on):not(.no):not(.nxy){color:#a2acba}.ic.nxy .icb{border-color:#6f9deb;background:#f1f6ff}.ic:hover .icb{border-color:#c3cad5}
+.grid tr.narow td{background:#f3f4f6;color:#8a93a1}.grid tr.narow td *{color:#8a93a1!important}.grid tr.narow .icb,.grid tr.narow .tk,.grid tr.narow .stg{background:none!important;border-color:transparent!important}.grid tr.narow .stg::before{background:#c3cad5}
 .hkey .tk.hk{width:64px;font-weight:600}
 .job{display:inline-flex;gap:8px;align-items:center;background:#e5eefd;color:#1d4fae;border-radius:8px;padding:5px 11px;text-decoration:none;font-size:13.5px}
 .job.bad{background:#fdecec;color:#a12a1d}.job:hover,.job:focus-visible{box-shadow:inset 0 0 0 1px currentColor}
@@ -706,10 +706,10 @@ button.stg:hover,button.stg:focus-visible{box-shadow:none;text-decoration:underl
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-30e"></script>
+<script src="core.js?v=2026-12-30f"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-30e"></script>
+<script src="app.js?v=2026-12-30f"></script>
 </body>
 </html>

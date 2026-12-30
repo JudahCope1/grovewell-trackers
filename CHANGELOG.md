@@ -4,6 +4,7 @@ What changed in Grovewell Trackers with each upload, newest first. The code afte
 
 ## 30 December 2026
 
+- **build 30p**: The Help icon has the dot under its question mark again.
 - **build 30o**: Right to Rent has a Document line under the expiry date (UK passport, share code and so on). Picking UK passport fills in 31/12/2036, and asks before replacing a different date.
 - **build 30n**: Right to Rent shows the tenant and the property in one column, with the tenant on top. Each can still be searched, sorted and edited on its own.
 - **build 30m**: Home has a search bar that looks in every tracker. Worth checking is now Needs attention. How it works is now Help, with its own search and answers for the everyday jobs.

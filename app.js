@@ -152,7 +152,8 @@
     if (r.error) { fail(r.error); return; }
     sections = r.data || [];
     if (me.is_admin) { try { await upgradeLicensing(); } catch (e) { console.error("Licensing set-up not updated", e); }
-      try { await upgradeLicensing2(); } catch (e) { console.error("Licensing steps not updated", e); } }
+      try { await upgradeLicensing2(); } catch (e) { console.error("Licensing steps not updated", e); }
+      try { await upgradeDocument(); } catch (e) { console.error("Document column not added", e); } }
     renderSidebar();
     refreshImportStatus();
   }
@@ -207,6 +208,19 @@
     var u = await sb.from("sections").update({ columns: out, settings: set }).eq("id", s.id).select().single();
     if (u.error) throw u.error;
     Object.assign(s, u.data || { columns: out, settings: set });
+  }
+  // One-off (30 Dec 2026, the user's request): Right to Rent gets a Document column, shown under the expiry date. Runs once, for an
+  // admin, after a backup. No row is changed, and it isn't put back if someone takes it out.
+  var DOCUMENTS = ["UK passport", "Share code", "Irish passport", "UK birth certificate", "Naturalisation certificate"];
+  async function upgradeDocument() {
+    var s = sections.filter(function (x) { var k = {}; C.columnsOf(x).concat(removedCols(x)).forEach(function (c) { k[c.id] = 1; }); return x.import_preset === "rtr_10ninety" && k.expiry_date && !k.document_type; })[0];
+    if (!s) return;
+    var bk = await sb.rpc("backup_now"); if (bk.error) throw bk.error;
+    var out = [];
+    s.columns.forEach(function (c) { if (c.id === "expiry_date") out.push({ id: "document_type", label: "Document", kind: "text", visible: true, under: "expiry_date", options: DOCUMENTS.slice() }); out.push(c); });
+    var u = await sb.from("sections").update({ columns: out }).eq("id", s.id).select().single();
+    if (u.error) throw u.error;
+    Object.assign(s, u.data || { columns: out });
   }
   // A column's name, also for one that has since been taken out.
   function removedCols(sec) { return (sec && sec.settings && sec.settings.removed_columns) || []; }
@@ -651,12 +665,13 @@
   }
   // A heading wraps onto two lines, so a column can't go narrower than its longest word.
   function wordW(c) {
-    if (c.sub) {   // both headings side by side, on one line
+    if (c.sub && c.kind !== "date") {   // both headings side by side, on one line
       try { if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d"); measureCtx.font = "600 12.5px \"Segoe UI\", system-ui, sans-serif"; return Math.ceil(measureCtx.measureText(shortLabel(c) + shortLabel(c.sub)).width) + 62; } catch (e) { return 180; }
     }
     try {
       if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
       measureCtx.font = "600 12.5px \"Segoe UI\", system-ui, sans-serif";
+      if (c.sub) return Math.ceil(Math.max(measureCtx.measureText(shortLabel(c)).width, measureCtx.measureText(shortLabel(c.sub)).width)) + 34;   // one above the other
       return Math.ceil(shortLabel(c).split(/\s+/).reduce(function (m, w) { return Math.max(m, measureCtx.measureText(w).width); }, 0)) + 34;
     } catch (e) { return 60; }
   }
@@ -672,7 +687,7 @@
     var cap = function (c) { return c.kind === "key" ? 340 : c.kind === "longtext" ? 260 : c.kind === "stage" ? 260 : 220; };
     var cw = {}; free.forEach(function (c) {
       if (c.kind === "step" || c.kind === "steps" || c.kind === "contact") return;
-      cw[c.id] = c.kind === "date" ? Math.max(108, wordW(c)) : Math.max(c.kind === "stage" ? 96 : wordW(c), Math.min(cap(c), contentW(c)));
+      cw[c.id] = c.kind === "date" ? Math.max(108, wordW(c), c.sub ? Math.min(170, contentW(c)) : 0) : Math.max(c.kind === "stage" ? 96 : wordW(c), Math.min(cap(c), contentW(c)));
     });
     // Sections without steps carry the NEW / EXPIRED labels in the first column: leave room so names aren't cut short.
     var firstCol = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "steps" && c.kind !== "contact"; })[0];
@@ -1307,6 +1322,7 @@
     ["Steps and dates", [
       ["Tick or untick a step", "Click it once to mark it done with today's date. Click it again to clear it.", "complete mark finish"],
       ["Change the date on a tick", "Click the date and type or pick another. If a tick has no date, point at it and click <b>Add date</b>. <b>On 10ninety</b> never needs a date, so it only shows a tick.", "wrong date missing no date"],
+      ["Say which document a tenant gave", "In Right to Rent, point at the row's <b>Expiry date</b> and click <b>+ document</b> under it. Pick UK passport, Share code or another, or type your own. <b>UK passport</b> fills in 31/12/2036 for you, the latest date 10ninety allows. If the row already has a different date, it asks before changing it. For anything else, put in the date it runs out.", "passport share code birth certificate visa evidence type 2036"],
       ["Skip a step that isn't needed", "Leave it blank and tick a later one. The row carries on from there.", "miss blank"],
       ["Change an expiry date, a note or a name", "Click it in the table, change it, and press Enter. In notes, press Ctrl+Enter. Esc closes the box without saving.", "edit correct typo"],
       ["Undo a mistake", "Press <b>Undo</b> at the bottom right of the table, or Ctrl+Z. It can go back several steps, until you close or reload GWt. For anything older, look in <b>Change history</b> to see what it was before.", "wrong reverse back accident"],
@@ -1808,7 +1824,29 @@
   });
 
   // ================================================================= saving
+  // The document a tenant gave. A UK passport fills in a blank expiry date; a different date already there is only replaced if you say so.
+  // Any other document asks for its date when there isn't one (or only the UK passport one).
+  async function saveDocument(rec, col, value) {
+    var ec = colById("expiry_date"), oldV = rec.fields[col.id] || "", UK = C.UK_PASSPORT_EXPIRY, have = (ec && rec.fields[ec.id]) || "", filled = false;
+    pushUndo(col.label + " change", async function () {
+      var x = byId[rec.id]; if (!x) return;
+      await saveField(x, col, oldV, true);
+      if (filled && x.fields[ec.id] === UK) await saveField(x, ec, "", true);
+    });
+    var isUK = C.isUKPassport(value);
+    if (isUK && ec && !have) filled = true;
+    await saveField(rec, col, value, true);
+    if ((rec.fields[col.id] || "") !== value || !ec || !value) return;
+    if (filled) { await saveField(rec, ec, UK, true); toast("Expiry date set to " + C.showDate(UK)); return; }
+    if (popEl || (isUK ? have === UK : have && have !== UK)) return;
+    var td = document.querySelector('#grid tr[data-id="' + rec.id + '"] td[data-col="' + ec.id + '"]'); if (!td) return;
+    if (!isUK) { datePop(td, rec, ec, false, false, value + ": when does it expire?"); return; }
+    var p = openPop(td, '<div class="poph">Change the expiry date too?</div><div class="row"><button class="btn primary small" id="ukYes">Use ' + esc(C.showDate(UK)) + '</button><button class="btn small" id="ukNo">Keep ' + esc(C.showDate(have)) + "</button></div>");
+    p.querySelector("#ukYes").onclick = function () { closePop(); saveField(rec, ec, UK); };
+    p.querySelector("#ukNo").onclick = closePop;
+  }
   async function saveField(rec, col, value, noUndo) {
+    if (!noUndo && col.id === "document_type") return saveDocument(rec, col, value);
     keep(rec);
     var fields = Object.assign({}, rec.fields);
     if (value) fields[col.id] = value; else delete fields[col.id];
@@ -2039,7 +2077,7 @@
   function choicePop(td, rec, col) {
     var v = rec.fields[col.id] || "", opts = col.options.slice();
     if (v && opts.indexOf(v) < 0) opts.push(v);
-    var p = openPop(td, '<input type="text" id="popVal" value="' + esc(v) + '" placeholder="Pick or type a name"><div class="choices">' + opts.map(function (o) { return '<button class="choice' + (o === v ? " on" : "") + '" data-choice="' + esc(o) + '">' + (o === v ? "✓ " : "") + esc(o) + "</button>"; }).join("") + "</div>" +
+    var p = openPop(td, '<input type="text" id="popVal" value="' + esc(v) + '" placeholder="' + (col.id === "document_type" ? "Pick one, or type another" : "Pick or type a name") + '"><div class="choices">' + opts.map(function (o) { return '<button class="choice' + (o === v ? " on" : "") + '" data-choice="' + esc(o) + '">' + (o === v ? "✓ " : "") + esc(o) + "</button>"; }).join("") + "</div>" +
       '<div class="row"><button class="btn primary small" id="popSave">Save</button>' + (v ? '<button class="btn small" id="popClear">Clear</button>' : "") + "</div>" +
       '<div class="hint">The list is set in Manage columns → ' + esc(col.label) + " → Choices.</div>");
     p.addEventListener("click", function (e) {
@@ -2522,8 +2560,10 @@
     var must = function (c) { return c.kind === "key" && !(c.id === "name" && C.tenantOptional(cur)); };   // a property can go in before it has a tenant
     var m = modal("Add " + noun().replace(/ies$/, "y").replace(/s$/, ""), '<div class="formgrid">' + editable.map(function (c) {
       return "<label>" + esc(c.label) + (must(c) ? " *" : "") + (c.kind === "longtext" ? '<textarea data-c="' + esc(c.id) + '"></textarea>' :
-        '<input type="text" data-c="' + esc(c.id) + '"' + (c.kind === "date" ? ' data-date placeholder="--/--/----"' : "") + ">") + "</label>";
+        '<input type="text" data-c="' + esc(c.id) + '"' + (c.kind === "date" ? ' data-date placeholder="--/--/----"' : c.options && c.options.length ? ' list="ar_' + esc(c.id) + '" placeholder="Pick or type"' : "") + ">" + (c.kind === "text" && c.options && c.options.length ? '<datalist id="ar_' + esc(c.id) + '">' + c.options.map(function (o) { return '<option value="' + esc(o) + '">'; }).join("") + "</datalist>" : "")) + "</label>";
     }).join("") + '</div><p class="note" id="arNote" aria-live="polite" style="margin-top:12px">Only the boxes marked * are needed. You can fill in the rest later.' + (C.tenantOptional(cur) ? " No tenant yet? Leave that box blank." : "") + '</p>', '<button class="btn" id="arNo">Cancel</button><button class="btn primary" id="arYes">Add</button>', true);
+    var arDoc = m.q('[data-c="document_type"]'), arExp = m.q('[data-c="expiry_date"]');
+    if (arDoc && arExp) arDoc.addEventListener("input", function () { if (C.isUKPassport(arDoc.value) && !arExp.value.trim()) arExp.value = C.showDate(C.UK_PASSPORT_EXPIRY); });
     m.q("#arNo").onclick = function () { m.remove(); };
     m.q("#arYes").onclick = async function () {
       var fields = {}, bad = false;
@@ -4507,7 +4547,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
             put.steps = Object.assign({}, r.steps); put.steps[rtrSec.confirmed_col] = { v: true, d: x.ok ? x.check.date_checked : today };
             if (x.ok && !((r.fields || {}).date_checked > x.check.date_checked)) {   // bring the check itself across, so the old expiry date isn't left behind
               put.fields = Object.assign({}, r.fields);
-              ["date_checked", "checked_by", "expiry_date"].forEach(function (k) { if (colByIdIn(rtrSec, k) && (x.check[k] || k === "expiry_date")) put.fields[k] = x.check[k]; });
+              ["date_checked", "checked_by", "expiry_date"].forEach(function (k) { if (colByIdIn(rtrSec, k) && (x.check[k] || k === "expiry_date")) put.fields[k] = x.check[k] || (C.isUKPassport(put.fields.document_type) ? C.UK_PASSPORT_EXPIRY : ""); });
             }
           } else { put.ignored = true; meta.ended = { on: today, why: "Tenant moved out", by: me.email, at: nowIso, was_ignored: false }; }
           var w = await sb.from("records").update(put).eq("id", r.id); if (w.error) throw w.error;

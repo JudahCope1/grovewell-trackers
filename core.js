@@ -99,6 +99,9 @@
   function isFinished(section, rec) { return progressBand(section, rec) === 4; }
   // Needs renewing = finished, and its expiry date has passed (or it has no expiry date and 10ninety lists it as due).
   // In date is in date, even when 10ninety already lists it: Home counts those as running out soon instead.
+  // Right to Rent: a UK passport counts as expiring on the latest date 10ninety lets you pick (user's rule).
+  var UK_PASSPORT_EXPIRY = "2036-12-31";
+  function isUKPassport(v) { return /^(uk|british)\s*passport$/i.test(String(v || "").trim()); }
   function goodExpiry(section, rec) { return expiryCols(section).map(function (c) { return (rec.fields || {})[c.id]; }).filter(function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(v || ""); }); }
   function needsRenewal(section, rec, today) {
     if (!isFinished(section, rec) || isNA(section, rec)) return false;
@@ -1193,7 +1196,7 @@
     rowsToObjects: rowsToObjects, planRtrImport: planRtrImport, planInsImport: planInsImport,
     insApply: insApply, planGenericImport: planGenericImport, parseTen90: parseTen90, seqRatio: seqRatio,
     stepMatches: stepMatches, convertOldRtr: convertOldRtr, findDuplicates: findDuplicates, similarTo: similarTo, compareRows: compareRows, aiGate: aiGate, addrInfo: addrInfo, simplifyAddress: simplifyAddress, convertOldIns: convertOldIns,
-    emailPlan: emailPlan, addMonths: addMonths, isFinished: isFinished, stageOf: stageOf, tenantOptional: tenantOptional, noTenant: noTenant, askIds: askIds, expiryCols: expiryCols, markFinished: markFinished, isNA: isNA, progressGroup: progressGroup, isReceipt: isReceipt, chaseState: chaseState, followLog: followLog, followCount: followCount, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
+    emailPlan: emailPlan, addMonths: addMonths, isFinished: isFinished, stageOf: stageOf, tenantOptional: tenantOptional, noTenant: noTenant, askIds: askIds, expiryCols: expiryCols, UK_PASSPORT_EXPIRY: UK_PASSPORT_EXPIRY, isUKPassport: isUKPassport, markFinished: markFinished, isNA: isNA, progressGroup: progressGroup, isReceipt: isReceipt, chaseState: chaseState, followLog: followLog, followCount: followCount, mailFields: mailFields, fillTemplate: fillTemplate, buildEml: buildEml, splitEmails: splitEmails, personFirstName: personFirstName, stepOn: stepOn
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Core;
   else root.Core = Core;

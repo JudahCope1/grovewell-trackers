@@ -4,6 +4,7 @@ What changed in Grovewell Trackers with each upload, newest first. The code afte
 
 ## 30 December 2026
 
+- **build 30c**: Home is a table: one row per section with a progress bar, then To do, Waiting, Done and Expired, each with its meaning under the heading. Click a number to see just those rows. The greeting and sentences are gone. The first button above each tracker now says "To do", the same as Home.
 - **16:30, build 30b**: Home is simpler: one list of what needs doing, with the 10ninety update underneath. Clearer wording throughout: steps show "To do", "Waiting" or a dash, "Due again" is now "Renew", and menu choices say what they do. Every tracker opens at 20 rows a page, with 10, 50, 100, 250 or All to pick from, and goes back to 20 each time.
 - **16:14, build 30a**: A property with no tenant can be marked as untenanted from its row menu. A tag shows beside the address, and one click removes it once it's let. Search for "untenanted" to see them all.
 

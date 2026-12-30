@@ -707,7 +707,7 @@
       if (g === "wait") n.wait++; else if (g === "done") n["4"]++; else if (g) n.ours++;
       if (specialMatch(r, "expired")) n.exp++;
     });
-    var list = [["all", "All"]].concat(steps ? [["ours", "For you to do"], ["wait", "Waiting"], ["4", "Done"]] : [], warnCols(cur).length ? [["exp", "Expired"]] : []);
+    var list = [["all", "All"]].concat(steps ? [["ours", "To do"], ["wait", "Waiting"], ["4", "Done"]] : [], warnCols(cur).length ? [["exp", "Expired"]] : []);
     n.ended = records.filter(C.isEnded).length;
     if (n.ended || F.view === "ended") list.push(["ended", "Ended"]);
     var PT = { all: aboutSec(cur), ours: "The next step on these is yours. Click a blue stage to see what to do.", wait: "You've done your part on these. Click an amber stage to see when they were last contacted, or to chase.",
@@ -1049,7 +1049,7 @@
     if (st.state === "issue") return { cls: "bad", text: "Issue: " + nm(st.step), title: nm(st.step) + " is marked No / issue", tag: tag };
     var yours = C.progressGroup(cur, r) !== "wait";
     return { cls: yours ? "you" : "wait", tag: tag, step: st.step.id, text: (st.state === "none" && r.meta && r.meta.renewal ? "Renewal: " : "") + stagePhrase(st.step),
-      title: (yours ? "For you to do" : "Waiting for someone else") + ". Click to see what to do" };
+      title: (yours ? "To do" : "Waiting for someone else") + ". Click to see what to do" };
   }
   // What the next step means in plain words: an instruction when it's ours to do, "Waiting for..." when it's someone else's.
   function stagePhrase(c) {
@@ -1182,7 +1182,7 @@
     m.q("#shOk").onclick = function () { m.remove(); };
     m.q("#shFull").addEventListener("click", function () { m.remove(); });
   }
-  var STARTER = [["Pick a job on Home", "Home lists everything that's yours to do. Click a job to see just those rows."],
+  var STARTER = [["Click a number on Home", "<b>To do</b> is your turn. <b>Waiting</b> is for someone else to reply. <b>Done</b> has nothing left to do. Click a number to see just those rows."],
     ["Click the row's Stage", "It tells you what to do, and can write the email for you."],
     ["Tick it when it's done", "The row moves on to its next step by itself. Ticked by mistake? Press <b>Undo</b>."]];
   function starterHTML() { return '<ol class="hstart">' + STARTER.map(function (x) { return "<li><div><b>" + x[0] + "</b><div>" + x[1] + "</div></div></li>"; }).join("") + "</ol>"; }
@@ -2930,7 +2930,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     var c = C.columnsOf(sec).filter(function (x) { return x.id === k; })[0]; return c ? stagePhrase(c) : "";
   }
   function specialMatch(r, kind) { return specialMatchIn(cur, r, kind); }
-  var SPECIAL_NAMES = { g_done: "done", g_wait: "waiting", g_left: "left to do", g_ours: "for you to do", insp: "with an inspection due or overdue", chase: "due a chaser email", issues: "with a No / issue", complete: "complete", outstanding: "still in progress", expired: "expired", soon: "expiring within 30 days" };
+  var SPECIAL_NAMES = { g_done: "done", g_wait: "waiting", g_left: "left to do", g_ours: "to do", insp: "with an inspection due or overdue", chase: "due a chaser email", issues: "with a No / issue", complete: "complete", outstanding: "still in progress", expired: "expired", soon: "expiring within 30 days" };
 
   // ================================================================= undo
   function pushUndo(label, fn) { undoStack.push({ label: label, fn: fn, section: cur && cur.id }); if (undoStack.length > 40) undoStack.shift(); renderUndo(); }
@@ -3803,18 +3803,14 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
   async function showHome() {
     showView("home");
     var page = $("page");
-    var seenKey = "gw:seen:" + me.email, prevSeen = null;
-    try { prevSeen = localStorage.getItem(seenKey); localStorage.setItem(seenKey, new Date().toISOString()); } catch (e) { /* ignore */ }
-    var hello = pickGreeting(prevSeen);
-    // One list of what's yours to do, then two quiet lines. Everything else has its own page.
-    page.innerHTML = '<div class="page homepage"><h1>' + esc(hello) + '</h1><p class="sub" id="hStatus">&nbsp;</p>' + introHTML() +
+    // One row per section: how far along it is, and what its numbers mean. Short labels, no sentences (user's choice).
+    page.innerHTML = '<div class="page homepage"><h1>Home</h1>' +
       '<section class="hjobs" id="hJobs"><p class="hint">Loading…</p></section><div class="hsync" id="hSync"></div>' +
-      foldHTML("look", "Worth checking", '<p class="note">GWt noticed these by itself. Open each one and decide.</p><div class="panel scrollbox" data-box="look"><table class="plain" id="hLook"><tbody></tbody></table></div>') + '</div>';
+      foldHTML("look", "Worth checking", '<p class="note">Possible mistakes, found automatically.</p><div class="panel scrollbox" data-box="look"><table class="plain" id="hLook"><tbody></tbody></table></div>') + '</div>';
     $("hSync").classList.add("hidden"); page.querySelector('[data-fold=look]').classList.add("hidden");
     var all;
     try { all = await loadAll(); } catch (e) { fail(e); return; }
     if (view !== "home") return;
-    if ($("hIntroX")) $("hIntroX").onclick = function () { try { localStorage.setItem("gw:intro:" + me.email, "1"); } catch (e) { /* ignore */ } $("hIntro").remove(); };
     initScrollBoxes(page);
     var info = [], aiBySec = {};
     await Promise.all(sections.map(function (s) { return loadAiPairs(s).then(function (p) { aiBySec[s.id] = p; }); }));
@@ -3830,31 +3826,25 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     drawLook(info);
     initFolds(page);
     await refreshImportStatus();
-    if (view !== "home") return;
-    drawSyncLine();
-    var h = await sb.from("record_history").select("*").order("changed_at", { ascending: false }).limit(200);
-    if (view !== "home") return;
-    $("hStatus").textContent = situationLine(prevSeen, h.data || []);
+    if (view === "home") drawSyncLine();
   }
 
-  // ---------- Home: first visit, until you close it
-  function introHTML() {
-    try { if (localStorage.getItem("gw:intro:" + me.email)) return ""; } catch (e) { /* ignore */ }
-    return '<p class="hintro" id="hIntro"><span>New here? <a href="#help" data-nav>See how it works</a> in a minute.</span><button type="button" id="hIntroX" aria-label="Hide this" title="Hide this. It stays in the side menu">×</button></p>';
-  }
-  // ---------- Home: what's yours to do in each tracker, as jobs you can click
-  var homeJobs = 0;
+  // ---------- Home: one row per section. The same names and counts as the buttons above each tracker.
+  var HOME_COLS = [["g_ours", "To do", "Your turn to act"], ["g_wait", "Waiting", "Someone else to reply"], ["g_done", "Done", "Nothing left to do"], ["expired", "Expired", "Expiry date passed"]];
   function drawJobs(info) {
-    homeJobs = 0;
-    $("hJobs").innerHTML = info.map(function (x) {
-      var n = {}, wait = 0, steps = C.stepIds(x.s).length;
-      x.act.forEach(function (r) { var k = jobKey(x.s, r); if (k) { n[k] = (n[k] || 0) + 1; homeJobs++; } else if (steps && C.progressGroup(x.s, r) === "wait") wait++; });
-      var order = ["due", "issue"].concat(C.columnsOf(x.s).map(function (c) { return c.id; })).filter(function (k) { return n[k]; });
-      return '<div class="jrow"><a class="jsec" href="' + sectHref(x.s.id) + '" data-nav title="Open the whole list">' + tileHTML(x.s) + "<span>" + esc(x.s.name) + '</span></a><span class="jobs">' + (order.length ? order.map(function (k) {
-        return '<a class="job' + (k === "due" || k === "issue" ? " bad" : "") + '" href="' + sectHref(x.s.id, "k=j_" + encodeURIComponent(k)) + '" data-nav>' + esc(jobText(x.s, k)) + "<b>" + n[k] + "</b></a>";
-      }).join("") : '<span class="hint">' + (steps ? "Nothing for you to do ✓" : "A list to look things up in") + "</span>") + "</span>" +
-        (wait ? '<a class="jwait" href="' + sectHref(x.s.id, "k=g_wait") + '" data-nav title="You\'ve done your part and someone else needs to reply">' + wait + " waiting for a reply</a>" : "") + "</div>";
-    }).join("") || '<p class="hint">No sections yet.</p>';
+    var th = function (name, means) { return '<th scope="col">' + name + "<small>" + means + "</small></th>"; };
+    $("hJobs").innerHTML = info.length ? '<table class="htab"><thead><tr>' + th("Section", "Click to open") + th("Progress", "How much is done") + HOME_COLS.map(function (c) { return th(c[1], c[2]); }).join("") + "</tr></thead><tbody>" +
+      info.map(function (x) {
+        var steps = C.stepIds(x.s).length > 0, n = {};
+        HOME_COLS.forEach(function (c) { n[c[0]] = (c[0] === "expired" ? warnCols(x.s).length : steps) ? x.act.filter(function (r) { return specialMatchIn(x.s, r, c[0]); }).length : null; });
+        var pct = steps && x.act.length ? Math.floor(n.g_done / x.act.length * 100) : null;
+        return '<tr><td><a class="jsec" href="' + sectHref(x.s.id) + '" data-nav>' + tileHTML(x.s) + "<span>" + esc(x.s.name) + "</span></a></td>" +
+          "<td>" + (pct === null ? '<span class="z">–</span>' : '<div class="hpct"><div class="hpbar" aria-hidden="true"><span style="width:' + pct + '%"></span></div><span>' + pct + "%</span></div>") + "</td>" +
+          HOME_COLS.map(function (c) {
+            var v = n[c[0]];
+            return "<td>" + (v ? '<a class="hn ' + c[0] + '" href="' + sectHref(x.s.id, "k=" + c[0]) + '" data-nav title="Show these rows" aria-label="' + esc(x.s.name + ", " + c[1] + ": " + v) + '">' + v + "</a>" : '<span class="z">' + (v === null ? "–" : "0") + "</span>") + "</td>";
+          }).join("") + "</tr>";
+      }).join("") + "</tbody></table>" : '<p class="hint">No sections yet.</p>';
   }
   // ---------- Home: "Worth checking" - checks that run by themselves and only list what needs a person
   var EMAIL_OK = /^[^@\s;,]+@[^@\s;,]+\.[a-z]{2,}$/i;
@@ -3902,37 +3892,6 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     }).join("") + "</tbody>" : '<tbody><tr><td class="hint">Nothing needs a look ✓</td></tr></tbody>';
   }
 
-  // ---------- Home: a greeting that changes, and a rotating line of things worth knowing
-  function firstName() {
-    var f = (me.name || me.email.split("@")[0]).split(/[ ._]/)[0];
-    return f.charAt(0).toUpperCase() + f.slice(1);
-  }
-  function pickGreeting(prevSeen) {
-    var n = firstName(), d = new Date(), hr = d.getHours(), day = d.getDay();
-    var prev = prevSeen ? new Date(prevSeen) : null;
-    var gapH = prev ? (d - prev) / 3600000 : null;
-    var sameDay = prev && prev.toDateString() === d.toDateString();
-    var pick = function (a) {
-      var last = ""; try { last = localStorage.getItem("gw:lastGreeting") || ""; } catch (e) { /* ignore */ }
-      var pool = a.filter(function (o) { return o !== last; }); var g = pool[Math.floor(Math.random() * pool.length)] || a[0];
-      try { localStorage.setItem("gw:lastGreeting", g); } catch (e) { /* ignore */ }
-      return g;
-    };
-    if (!prev) return "Welcome to Grovewell Trackers, " + n;
-    if (sameDay && gapH < 0.25) return pick(["Back again, " + n, "Hello again, " + n, "Here you are again, " + n]);
-    if (sameDay) return pick(["Welcome back, " + n, "Hello again, " + n, "Good to see you back, " + n,
-      (hr < 12 ? "Morning again, " : hr < 17 ? "Afternoon again, " : "Evening again, ") + n]);
-    if (gapH > 24 * 5) return pick(["Good to have you back, " + n, "Welcome back, " + n + " - it's been a few days", "Hello " + n + ", nice to see you again"]);
-    var opts;
-    if (hr < 5) opts = ["Burning the midnight oil, " + n + "?", "Late one tonight, " + n + "?"];
-    else if (hr < 12) opts = ["Good morning, " + n, "Morning, " + n, "Hi " + n + ", hope the morning's going well", "Morning " + n + " - let's get going"];
-    else if (hr < 17) opts = ["Good afternoon, " + n, "Afternoon, " + n, "Hi " + n + ", hope the day's going well", "Hello " + n];
-    else if (hr < 20) opts = ["Good evening, " + n, "Evening, " + n, "Hi " + n + ", winding down for the day?"];
-    else opts = ["Working late, " + n + "?", "Good evening, " + n, "Evening " + n + " - don't stay too late"];
-    if (hr >= 5 && hr < 12 && day === 1) opts.push("Happy Monday, " + n, "New week, " + n);
-    if (hr >= 5 && day === 5) opts.push("Friday already, " + n);
-    return pick(opts);
-  }
   var staffNames = {};
   function personName(email) {
     if (email === me.email) return "you";
@@ -3940,36 +3899,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     n = n.split(/[ ._]/)[0];
     return n.charAt(0).toUpperCase() + n.slice(1);
   }
-  function whenText(d) {
-    var now = new Date(), y = new Date(now); y.setDate(now.getDate() - 1);
-    var hm = ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
-    if (d.toDateString() === now.toDateString()) return "earlier today at " + hm;
-    if (d.toDateString() === y.toDateString()) return "yesterday at " + hm;
-    return ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d.getDay()] + " " + d.getDate() + "/" + (d.getMonth() + 1);
-  }
   function listNames(a) { return a.length > 1 ? a.slice(0, -1).join(", ") + " and " + a[a.length - 1] : a[0]; }
-  // One calm line about what matters right now: imports that are due, then what others changed since your last visit.
-  function situationLine(prevSeen, hist) {
-    var bits = [];
-    var overdue = sections.filter(function (s) { var st = importStatus(s); return st.tracked && (st.overdue || st.today); });
-    var soon = sections.filter(function (s) { var st = importStatus(s); return st.tracked && !st.overdue && !st.today && st.dueIn <= 2; });
-    // (the sync line below the cards says what's due)
-    if (prevSeen) {
-      var since = new Date(prevSeen), by = {};
-      hist.forEach(function (x) {
-        if (x.kind === "auth" || !x.changed_by || x.changed_by === me.email) return;
-        if (new Date(x.changed_at) > since) by[x.changed_by] = (by[x.changed_by] || 0) + 1;
-      });
-      var who = Object.keys(by).sort(function (a, b) { return by[b] - by[a]; });
-      if (who.length) {
-        bits.push("Since you were last in (" + whenText(since) + "), " + listNames(who.map(function (e) { return personName(e) + " made " + by[e] + " change" + (by[e] > 1 ? "s" : ""); })) + ".");
-      }
-    }
-    if (!bits.length) {
-      return homeJobs ? "You have " + homeJobs + " thing" + (homeJobs === 1 ? "" : "s") + " to do. Click one to see just those rows." : "Nothing needs you right now.";
-    }
-    return bits.join(" ");
-  }
   // ---------- Home: folded sections that remember whether you left them open
   function foldHTML(key, title, inner) {
     var open = false; try { open = localStorage.getItem("gw:fold:" + key) === "1"; } catch (e) { /* ignore */ }
@@ -3987,13 +3917,10 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     var due = sections.filter(function (s) { var st = importStatus(s); return st.tracked && (st.overdue || st.today); });
     var last = sections.map(function (s) { return lastImport[s.id] && lastImport[s.id].at; }).filter(Boolean).sort().pop();
     var waiting = syncWaiting();
-    var ago = last ? (daysSince(last) === 0 ? "today" : daysSince(last) === 1 ? "yesterday" : dayWord(daysSince(last)) + " ago") : "";
-    var txt = waiting ? "You haven't finished checking the last update from 10ninety."
-      : due.length ? "Time to bring in the latest from 10ninety." + (ago ? " Last done " + ago + "." : "")
-      : ago ? "Last updated from 10ninety " + ago + "." : "Nothing brought in from 10ninety yet.";
+    var state = waiting ? "Not finished" : due.length ? "Due now" : "";
     var warn = waiting || due.length;
     host.className = "hsync" + (warn ? " due" : "");
-    host.innerHTML = "<span>" + txt + '</span><a class="btn small' + (warn ? " primary" : "") + '" href="#sync10" data-nav>' + (waiting ? "Finish checking" : "Sync now") + "</a>";
+    host.innerHTML = "<b>10ninety sync</b><span>" + (last ? "Last sync " + esc(C.showDate(String(last).slice(0, 10))) : "No sync yet") + "</span>" + (state ? "<b>" + state + "</b>" : "") + '<a class="btn small' + (warn ? " primary" : "") + '" href="#sync10" data-nav>' + (waiting ? "Finish checking" : "Sync now") + "</a>";
   }
   function drawImports() {
     var rows = sections.map(function (s) {

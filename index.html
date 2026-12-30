@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-30b">
+<meta name="gw-build" content="2026-12-30c">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -92,8 +92,8 @@ a.plainlink:hover span:last-child,a.plainlink:hover{text-decoration:underline}
 .hcard .top{padding-right:76px}
 .hexp{position:absolute;top:18px;right:16px;font-size:13px;font-weight:700;color:#b42318;text-decoration:none}
 .hleft{position:relative}
-.hpbar{height:6px;border-radius:3px;background:#e8ecf1;overflow:hidden;margin:4px 0 8px}
-.hpbar span{display:block;height:100%;background:#3f5b8c;border-radius:3px}
+.hpbar{height:8px;border-radius:4px;background:#e8ecf1;overflow:hidden}
+.hpbar span{display:block;height:100%;background:#3f5b8c;border-radius:4px}
 .hpline{display:flex;justify-content:space-between;align-items:baseline;font-size:13px}
 .hpline a{font-weight:700;color:var(--ink);text-decoration:none}
 .hexp:hover,.hexp:focus-visible,.hpline a:hover,.hpline a:focus-visible,.hpop a:hover,.hpop a:focus-visible{color:var(--accent)}.hexp:hover,.hexp:focus-visible{color:#7a1710}
@@ -158,8 +158,8 @@ a.plainlink:hover span:last-child,a.plainlink:hover{text-decoration:underline}
 .hwheel{display:flex;align-items:center;gap:12px;min-height:64px}.hwheel .hsum{min-height:38px;justify-content:center}
 .hcard .top b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}.hcard .top>div{min-width:0}
 .hcard{justify-content:flex-start}
-.hsync{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:16px 0 10px;padding:10px 14px;background:#fff;border:1px solid var(--line);border-radius:12px;font-size:14px}
-.hsync.due{background:#fffaf0;border-color:#f3dcae}
+.hsync{display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;margin:16px 0 10px;padding:10px 14px;background:#fff;border:1px solid var(--line);border-radius:12px;font-size:14px}
+.hsync .btn{margin-left:auto}.hsync>span{color:var(--muted)}.hsync.due{background:#fffaf0;border-color:#f3dcae}
 details.hfold{background:#fff;border:1px solid var(--line);border-radius:12px;margin:0 0 10px}
 details.hfold>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:12px 14px;font-weight:600;font-size:15px}
 details.hfold>summary::-webkit-details-marker{display:none}
@@ -578,25 +578,26 @@ body:has(.mailbar) #toast{bottom:84px}
 .ic.nxy .icb{border:1px solid #6f9deb;background:#f1f6ff}.ic.nxy,.ic.nxy .icl{color:#1d4fae}.ic.nxy .icl{font-weight:600}
 .ic.nxw .icb{border-color:#dfa344}.ic.nxw,.ic.nxw .icl{color:#8a4b00}
 .spop{width:min(330px,82vw);padding:4px}.spop .sp-t{font-weight:700;font-size:15px}.spop p{margin:6px 0 0;line-height:1.45}.spop .sp-b{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-.hint a,.hintro a{color:var(--accent)}
-.hintro{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#e5eefd;border-radius:10px;padding:8px 8px 8px 14px;margin:0 0 14px}
-.hintro button{border:0;background:none;width:28px;height:28px;border-radius:7px;font-size:18px;line-height:1;color:var(--muted)}.hintro button:hover{background:rgba(20,40,70,.08)}
+.hint a{color:var(--accent)}
 .hstart{list-style:none;counter-reset:n;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
 .hstart li{counter-increment:n;display:flex;gap:10px;line-height:1.45}.hstart li>div>div{color:var(--muted)}.hstart li>div>div b{color:var(--ink)}
 .hstart li::before{content:counter(n);flex:none;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px}
 @media (max-width:900px){.hstart{grid-template-columns:minmax(0,1fr);gap:12px}}
 .homepage{max-width:1080px}
-.hjobs{background:#fff;border:1px solid var(--line);border-radius:14px;padding:4px 20px}
-.jrow{display:grid;grid-template-columns:190px minmax(0,1fr) auto;gap:16px;align-items:center;padding:16px 0}.jrow+.jrow{border-top:1px solid var(--line2)}
+.homepage h1{margin-bottom:16px}
+.hjobs{background:#fff;border:1px solid var(--line);border-radius:14px;padding:4px 20px;overflow-x:auto}
+.htab{width:100%;border-collapse:collapse;min-width:760px}.htab th{font-size:14px;font-weight:600;text-align:right;vertical-align:top;padding:12px 0 11px 16px;white-space:nowrap}
+.htab th small{display:block;font-size:12px;font-weight:400;color:var(--muted);margin-top:2px}.htab td{border-top:1px solid var(--line2);padding:13px 0 13px 16px;text-align:right;font-size:15px}
+.htab th:first-child,.htab td:first-child{padding-left:0;text-align:left}.htab th:nth-child(2){text-align:left;width:28%}
+.hpct{display:grid;grid-template-columns:minmax(0,1fr) 40px;gap:12px;align-items:center;font-size:13.5px}
+.hn{display:inline-block;min-width:34px;padding:4px 9px;margin-right:-9px;border-radius:8px;font-weight:600;color:var(--ink);text-decoration:none;text-align:right}.hn.g_ours{color:#1d4fae}.hn.expired{color:#b3261e}.hn:hover,.hn:focus-visible{background:#e5eefd;text-decoration:underline}.htab .z{color:var(--muted)}
 .jsec{display:flex;align-items:center;gap:12px;font-weight:600;font-size:15px;color:var(--ink);text-decoration:none}.jsec:hover span:last-child{text-decoration:underline}
 .jobs{display:flex;flex-wrap:wrap;gap:8px}
-.jwait{font-size:13px;color:var(--muted);text-decoration:none;white-space:nowrap}.jwait:hover,.jwait:focus-visible{color:var(--ink);text-decoration:underline}
 .menu-list button small{display:block;font-size:12px;color:var(--muted);margin-top:1px;white-space:nowrap}
 .tk:not(.on):not(.na):not(.no):not(.nxy):not(.nxw){border-color:transparent;background:none;color:#a2acba}.grid tr:hover .tk:not(.on):not(.na):not(.no):not(.nxy):not(.nxw){border-color:#c3cad5}
 .hkey .tk.hk{width:64px;font-weight:600}
 .job{display:inline-flex;gap:8px;align-items:center;background:#e5eefd;color:#1d4fae;border-radius:8px;padding:5px 11px;text-decoration:none;font-size:13.5px}
 .job.bad{background:#fdecec;color:#a12a1d}.job:hover,.job:focus-visible{box-shadow:inset 0 0 0 1px currentColor}
-@media (max-width:1000px){.jrow{grid-template-columns:minmax(0,1fr);gap:8px}}
 .helppage{max-width:960px}.helppage .hstart{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px}
 .hbox{background:#fff;border:1px solid var(--line);border-radius:14px;padding:6px 18px}
 .hkey{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:0 20px;line-height:1.45}.hkey>div{padding:9px 0;border-bottom:1px solid var(--line2)}.hkey>div:nth-last-child(-n+2){border-bottom:0}.hkey .xd{color:#b42318;padding-left:8px}
@@ -697,10 +698,10 @@ body:has(.mailbar) #toast{bottom:84px}
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-30b"></script>
+<script src="core.js?v=2026-12-30c"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-30b"></script>
+<script src="app.js?v=2026-12-30c"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-30k">
+<meta name="gw-build" content="2026-12-30l">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -249,15 +249,15 @@ table.grid{border-collapse:separate;border-spacing:0;table-layout:fixed}
 .choice{text-align:left;border:1px solid var(--line);background:#fff;border-radius:7px;padding:6px 10px;font:inherit;cursor:pointer}
 .choice:hover{border-color:var(--accent);background:#f5f8ff}
 .choice.on{border-color:#bfe3cc;background:#e7f5ec;color:#1f6b3d;font-weight:600}
-.tk{display:inline-flex;align-items:center;justify-content:center;width:88px;box-sizing:border-box;vertical-align:middle;border:1px dashed #c3cad5;border-radius:6px;background:#fff;color:#7b8698;font-size:12px;line-height:1.5;white-space:nowrap;max-width:100%}
-.tk.on{background:#e7f5ec;border:1px solid #bfe3cc;color:#1f6b3d}
+.tk{display:inline-flex;align-items:center;justify-content:center;width:88px;box-sizing:border-box;vertical-align:middle;border:1px dashed #c3cad5;border-radius:999px;background:#fff;color:#7b8698;font-size:12px;line-height:1.5;white-space:nowrap;max-width:100%}
+.tk.on{background:none;border:1px solid #7cc198;color:#1f7a45}
 .tk.na{background:#f1f3f6;border:1px solid #dde2e9;color:#6b7280}
 .tk.no{background:#fdeee4;border:1px solid #f2c3a6;color:#8a3b12}
 .tk:hover{border-color:#8f9bb0}
-.tkb,.tkd{border:0;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer;padding:1px 8px;border-radius:5px}
+.tkb,.tkd{border:0;background:none;color:inherit;font:inherit;font-weight:600;cursor:pointer;padding:1px 8px;border-radius:999px}
 .tk:not(.on) .tkb{width:100%}.tk.on .tkb{padding:1px 3px 1px 5px}.tk.on .tkd{padding:1px 5px 1px 2px}
 .tk:not(.on) .tkb:hover,.tk.on .tkb:hover,.tkd:hover{background:rgba(20,40,70,.07)}
-.tk.on.nod .tkb:hover,.tk.on.nod .tkd:hover{background:none}.tkd.empty{font-weight:500;opacity:.75}
+.tk.on.nod .tkb{width:100%}.tk.on.nod .tkb:hover{background:none}.tk.on.nod:hover{border-color:#7cc198}.tkd.empty{display:none;font-weight:500}.tk:hover .tkd.empty,.tk:focus-within .tkd.empty{display:inline}@media(hover:none){.tkd.empty{display:inline}}
 .chased.empty{color:#a2acba;visibility:hidden}
 .grid tr:hover .chased.empty,.chased.empty:focus{visibility:visible}
 .grid td.stepc{position:relative}.chased.empty{position:absolute;left:0;right:0;bottom:0}
@@ -459,7 +459,7 @@ tr.grp .fold.mail:hover{background:#d4e3fd}
 .stag{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;padding:1px 8px 1px 6px;border-radius:7px;background:#f1f3f6;color:#374151}
 .stg{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;padding:2px 8px;border-radius:999px;font-size:12px;line-height:1.4}
 .stg.you{background:#e5eefd;color:#1d4fae}button.stg{border:0;cursor:pointer;font-family:inherit}button.stg:hover,button.stg:focus-visible{box-shadow:inset 0 0 0 1px currentColor}
-.stg.none{background:#f1f3f6;color:#4b5563}.stg.wait{background:#fff4e0;color:#8a4b00}.stg.done{background:#e7f5ec;color:#1f6b3d}.stg.bad{background:#fdecec;color:#a12a1d}
+.stg.none{background:#f1f3f6;color:#4b5563}.stg.wait{background:#fff4e0;color:#8a4b00}.stg.bad{background:#fdecec;color:#a12a1d}
 .grid td.stagec{white-space:nowrap;overflow:hidden;line-height:1.25}
 .stags{margin-top:3px;line-height:1}.stags{padding-left:9px}.stags .stag2:first-child{margin-left:0}
 .endwhy{font-size:11.5px;color:#5b6472;line-height:1.3}.stag2{display:inline-block;font-size:10px;font-weight:700;border-radius:4px;padding:1px 5px;margin-left:6px;vertical-align:1px;color:#fff}.stag2.new{background:var(--new)}.stag2.exp{background:#b42318}
@@ -596,9 +596,9 @@ body:has(.mailbar) #toast{bottom:84px}
 .menu-list button small{display:block;font-size:12px;color:var(--muted);margin-top:1px;white-space:nowrap}
 .tk:not(.on):not(.na):not(.no):not(.nxy){border-color:transparent;background:none;color:#a2acba}.grid tr:hover .tk:not(.on):not(.na):not(.no):not(.nxy){border-color:#c3cad5}
 /* calm rows: a dot says whose turn it is, and only "To do" and passed dates stand out */
-.stg.you,.stg.wait,.stg.bad,.stg.none{background:none;color:var(--ink);padding-left:0;border-radius:5px}
+.stg.you,.stg.wait,.stg.done,.stg.bad,.stg.none{background:none;color:var(--ink);padding-left:0;border-radius:5px}
 .stg::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px;background:#a2acba}
-.stg.you::before{background:#3b78e0}.stg.wait::before{background:#e59a1c}.stg.done::before{content:none}.stg.bad::before{background:#c23a3a}
+.stg.you::before{background:#3b78e0}.stg.wait::before{background:#e59a1c}.stg.done::before{background:#2f9e5f}.stg.bad::before{background:#c23a3a}
 button.stg:hover,button.stg:focus-visible{box-shadow:none;text-decoration:underline}
 .tk.na{background:none;border-color:transparent;color:#5b6675}.tk.na:hover{border-color:#c3cad5}
 .ic .icb{border-color:transparent;background:none}.ic.on .icb{background:#e7f5ec;border-color:#bfe3cc}.ic.na .icb{background:none;border-color:transparent}.ic:not(.on):not(.no):not(.nxy){color:#a2acba}.ic.nxy .icb{border-color:#6f9deb;background:#f1f6ff}.ic:hover .icb{border-color:#c3cad5}
@@ -709,10 +709,10 @@ button.stg:hover,button.stg:focus-visible{box-shadow:none;text-decoration:underl
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-30k"></script>
+<script src="core.js?v=2026-12-30l"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-30k"></script>
+<script src="app.js?v=2026-12-30l"></script>
 </body>
 </html>

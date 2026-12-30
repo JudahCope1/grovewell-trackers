@@ -1024,7 +1024,7 @@
       v === "no" ? (plain ? "Not yet - this isn't counted as an issue" : "Marked No - an issue to sort out") + ". Click to clear" :
       v === "na" ? "Not applicable. Click to clear" : (nextCls(c, v) === " nxy" ? "This is the next step. " : nextCls(c, v) === " nxw" ? "Waiting for this to come in. " : C.skipped(cur, r, c.id) ? "Skipped, because a later step is ticked. " : "A later step. ") + "Click to tick when it's done (today's date is filled in)";
     return '<td data-col="' + esc(c.id) + '" class="stepc"><div class="tk' + cls + nextCls(c, v) + (v === true && dateless(c) ? " nod" : "") + '"><button class="tkb" data-act="step" title="' + esc(name + ": " + title) + '" aria-label="' + esc(name + ": " + (v === true ? "done" : v ? mark : "not done")) + '">' + mark + "</button>" +
-      (v === true && dateless(c) ? '<button class="tkd" data-act="step" tabindex="-1" title="' + esc(name + ": " + title) + '">Done</button>' : v === true ? '<button class="tkd' + (date ? "" : " empty") + '" data-act="' + (locked ? "step" : later ? "multi" : "sdate") + '"' + (later && chaseCol() ? ' data-mc="' + esc(chaseCol().id) + '"' : "") + ' title="' + (locked ? esc(title) : later ? "Last contacted " + date + ". Click to see every date" : date ? "Change the date" : "Add the date") + '">' + (date ? yy(last) : "Done") + "</button>" : "") + "</div>" + followNote(r, c) + "</td>";
+      (v === true && !dateless(c) && (date || !locked) ? '<button class="tkd' + (date ? "" : " empty") + '" data-act="' + (locked ? "step" : later ? "multi" : "sdate") + '"' + (later && chaseCol() ? ' data-mc="' + esc(chaseCol().id) + '"' : "") + ' title="' + (locked ? esc(title) : later ? "Last contacted " + date + ". Click to see every date" : date ? "Change the date" : "Add the date") + '">' + (date ? yy(last) : "Add date") + "</button>" : "") + "</div>" + followNote(r, c) + "</td>";
   }
   // Outstanding: the next thing to sort out with its own tick, then "+3 more". Every row stays the same height.
   function todoCell(r, c) {
@@ -1269,12 +1269,12 @@
   // ================================================================= How it works
   var SAMPLES = [["you", "Request documents", "Blue dot: your turn", "The next step is yours. Click it to see what to do."],
     ["wait", "Waiting for documents", "Amber dot: waiting", "You've done your part and someone else needs to reply. Chase if it's been a while."],
-    ["done", "Done", "Green: finished", "Every step is ticked. Nothing to do until it expires."],
+    ["done", "Done", "Green dot: finished", "Every step is ticked. Nothing to do until it expires."],
     ["bad", "Renew", "Red dot: needs sorting", "It was finished but has run out. Start the renewal when you're ready."],
     ["none", "N/A", "Grey row: not needed", "Nothing to do on this row."]];
   function keyHTML() {
     return '<div class="hkey">' + SAMPLES.map(function (x) { return '<div><span class="stg ' + x[0] + '">' + x[1] + "</span></div><div><b>" + x[2] + "</b><br>" + x[3] + "</div>"; }).join("") +
-      '<div><b class="xd">09/12/26</b><br><b style="color:#1f7a45">09/12/27</b></div><div><b>Expiry dates</b><br>Green is still in date. Red has passed.</div><div><span class="tk nxy hk">To do</span></div><div><b>The steps along the row</b><br><b>To do</b> is the step to do now. Green with a tick means done, with the date if there is one. A dash means not yet, waiting for someone to reply, or skipped.</div></div>';
+      '<div><b class="xd">09/12/26</b><br><b style="color:#1f7a45">09/12/27</b></div><div><b>Expiry dates</b><br>Green is still in date. Red has passed.</div><div><span class="tk nxy hk">To do</span></div><div><b>The steps along the row</b><br><b>To do</b> is the step to do now. A green tick means done, with the date if there is one. A dash means not yet, waiting for someone to reply, or skipped.</div></div>';
   }
   function flowHTML(sec) {
     var st = C.columnsOf(sec).filter(function (c) { return c.kind === "step" && (!c.chaser || c.todo) && !isNoEmailStep(c); });
@@ -1295,7 +1295,7 @@
     ["Chase someone who hasn't replied", "Click <b>Waiting</b> above the table, then click a row's <b>Stage</b>. It shows when they were last contacted, and lets you email them again or log a phone call as a chase."],
     ["Change a date, a note or a name", "Click it in the table, change it, and press Enter. Esc closes the box without saving."],
     ["Undo a mistake", "Press <b>Undo</b> at the bottom right of the table, or Ctrl+Z. It can go back several steps."],
-    ["Tick or untick a step", "Click it once to mark it done with today's date. Click it again to clear it. Click the date to change it."],
+    ["Tick or untick a step", "Click it once to mark it done with today's date. Click it again to clear it. Click the date to change it. If a tick has no date, point at it and click <b>Add date</b>."],
     ["Note a fee or document a licence still needs", "In Licensing, click <b>+ Add</b> under <b>Outstanding</b> and pick it, or type your own. The property goes on your to-do list. Tick each thing when it's sorted. <b>+3 more</b> opens the full list."],
     ["Skip a step that isn't needed", "Leave it blank and tick a later one. The row carries on from there."],
     ["Say nothing is needed for a whole row", "Click its <b>Stage</b>, then <b>Mark as N/A…</b>. It keeps its place in the list, but it's off your to-do list and gets no reminders. The reason goes into the row's notes. To send it down with the finished rows, tick <b>Move it to the bottom</b>, or click <b>N/A</b> later. Its steps are locked while it's N/A: to use it again, click <b>N/A</b>, then <b>Take N/A off</b>. If you already have the document, tick it as done and put in the expiry date instead, so you're reminded when it runs out. To undo it later, click <b>N/A</b>, then <b>Take N/A off</b>."],

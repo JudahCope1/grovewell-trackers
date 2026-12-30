@@ -817,7 +817,7 @@
     if (prefs && prefs.searchIn) return [prefs.searchIn];
     return cols().filter(function (c) { return c.kind !== "step"; }).map(function (c) { return c.id; });
   }
-  function searchVal(r, k) { var c = colById(k), v = (r.fields || {})[k] || ""; return c && c.kind === "date" ? v + " " + C.showDate(v) : v; }
+  function searchVal(r, k) { var c = colById(k), v = (r.fields || {})[k] || ""; return c && c.kind === "date" ? v + " " + C.showDate(v) : k === "property" && isVacant(r) ? v + " untenanted" : v; }
   // Which columns the current search words were found in (for the status line).
   function matchSummary(list) {
     if (!F.search || (prefs && prefs.searchIn)) return "";
@@ -1198,7 +1198,8 @@
     ["Bring in the latest from 10ninety", "Go to Home and click <b>Sync now</b>. A red dot on a tracker in the side menu means it's due. You see every change before anything is saved."],
     ["Take out a tenant or property that has left", "Click <b>⋯</b> at the start of the row, then <b>End…</b> to move it out of the list. It's kept under <b>Ended</b> and can be brought back."],
     ["Update several rows at once", "Tick the boxes at the start of the rows. A bar appears with everything you can do to them together."],
-    ["See who changed something", "Click <b>⋯</b> then <b>Change history</b> for one row, or <b>Audit trail</b> in the side menu for everything."]];
+    ["See who changed something", "Click <b>⋯</b> then <b>Change history</b> for one row, or <b>Audit trail</b> in the side menu for everything."],
+    ["Show that a property has no tenant", "Click <b>⋯</b> at the start of the row, then <b>Mark as untenanted</b>. An <b>UNTENANTED</b> tag shows beside the address. Click the tag once it's let. To see them all, search for <b>untenanted</b>."]];
   function showHelp() {
     showView("help");
     $("page").innerHTML = '<div class="page helppage"><h1>How it works</h1><p class="sub">Each tracker is a list. Every row goes through a few steps, and the tracker shows whose turn it is.</p>' +
@@ -1211,6 +1212,13 @@
   function subLine(r, c) {
     var v = String((r.fields || {})[c.id] || "");
     return '<div class="subl' + (v ? "" : " empty") + '" data-sub="' + esc(c.id) + '" title="' + esc(v || "Add " + shortLabel(c).toLowerCase()) + '">' + (v ? highlight(esc(v), c.id) : "+ " + esc(shortLabel(c).toLowerCase())) + "</div>";
+  }
+  // No tenant at the moment: a tag beside the address, so an empty property is easy to spot. Click it once it's let.
+  function canBeEmpty() { return !!colById("property") && noun() !== "tenants"; }
+  function isVacant(r) { return !!(r.meta && r.meta.untenanted); }
+  async function setVacant(rec, on) {
+    var n = await patchEach([rec], function (r) { var meta = Object.assign({}, r.meta); if (on) meta.untenanted = { on: C.todayISO(), by: me.email }; else delete meta.untenanted; return { ignored: r.ignored, meta: meta }; }, on ? "untenanted" : "tenanted");
+    if (n) toastUndo(on ? "Marked as untenanted" : "No longer marked as untenanted", doUndo);
   }
   function textCell(r, c, first) {
     var raw = (r.fields && r.fields[c.id]) || "";
@@ -1228,6 +1236,7 @@
       else if (r.is_new) badge += '<span class="badge">NEW</span>';
       if (F.view !== "active" && F.view !== "ended" && C.isIgnored(r, rules)) badge += '<span class="badge ign">' + (C.isEnded(r) ? "ENDED" : "IGNORED") + "</span>";
     }
+    if (first && isVacant(r)) badge += '<button type="button" class="badge vac" data-act="vac" title="No tenant at the moment (marked ' + esc(C.showDate(r.meta.untenanted.on)) + '). Click once it\'s let to remove this">UNTENANTED</button>';
     if (c.kind === "date") {
       var exp = dateWarn(c, raw);
       if (exp) v = '<span style="color:' + exp.color + ';font-weight:600" title="' + exp.title + '">' + esc(v) + "</span>";
@@ -1547,6 +1556,7 @@
     if (act === "contact") { contactPop(actEl, rec, colById(actEl.getAttribute("data-part"))); return; }
     if (act === "sel") { if (actEl.checked) selected[rec.id] = true; else delete selected[rec.id]; renderBulkBar(); return; }
     if (act === "cmt") { showComments(rec); return; }
+    if (act === "vac") { setVacant(rec, false); return; }
     if (act === "step") { toggleStep(rec, col); return; }
     if (act === "icon") {
       var ic = colById(actEl.getAttribute("data-ic")), sv = rec.steps && rec.steps[ic.id];
@@ -1981,6 +1991,7 @@
     g2.push(["history", "Change history"]);
     if (rec.meta && (rec.meta.tenninety || rec.fields.responsibility)) g2.push(["ten90", "10ninety details"]);
     g2.push(["copy", "Copy " + keyCols.map(function (c) { return c.label.toLowerCase(); }).join(" + ")]);
+    if (canBeEmpty()) g2.push(["vac", isVacant(rec) ? "Has a tenant now" : "Mark as untenanted"]);
     if (C.progressBand(cur, rec) === 4) g2.push(["renew", "Start renewal (restart the steps)"]);
     var g3 = [];
     g3.push(ign ? ["unignore", "Stop ignoring this row"] : ["ignore", "Ignore just this row"]);
@@ -2018,6 +2029,7 @@
       closePop();
       if (m === "end") endRows([rec]);
       else if (m === "unend") bringBack([rec]);
+      else if (m === "vac") setVacant(rec, !isVacant(rec));
       else if (m === "rowna") naRows([rec]);
       else if (m === "unna") undoNA([rec]);
       else if (m === "ignore") updateRecord(rec, { ignored: true });

@@ -2,6 +2,10 @@
 
 What changed in Grovewell Trackers with each upload, newest first. The code after each date is GitHub's own reference for that upload.
 
+## 30 December 2026
+
+- **16:14, build 30a**: A property with no tenant can be marked as untenanted from its row menu. A tag shows beside the address, and one click removes it once it's let. Search for "untenanted" to see them all.
+
 ## 29 December 2026
 
 - **19:03, build 29m**: The reason for marking a row N/A goes into its notes, not under the stage. N/A rows keep their normal place in the list, unless you choose to send them to the bottom with the finished rows.

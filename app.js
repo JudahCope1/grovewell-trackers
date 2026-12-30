@@ -561,9 +561,10 @@
   // Phone and email are tucked into one narrow "Contact" column of icons (hover to see, click to copy or edit).
   function isContactCol(c) { return c.kind === "text" && /phone|mobile|\btel\b|e-?mail/i.test(c.id + " " + c.label); }
   function isNoEmailStep(c) { return c.kind === "step" && !c.multi && /need(s)?( an)? email|no email|email (address )?(missing|needed)/i.test(c.label + " " + (c.short || "")); }
-  // Shown as a second line under another column: set on the column, or a landlord beside a property (the same in every section).
+  // Shown as a second line under another column: set on the column, a landlord beside a property, or a property beside its tenant (the same in every section).
   function underOf(c) {
     if (c.under) return c.under;
+    if (c.kind === "key" && c.id === "property") { var t = colById("name"); return t && t.kind === "key" ? t.id : ""; }   // the tenant is the main thing in Right to Rent (user's choice)
     if (c.kind !== "text" || shortLabel(c) !== "Landlord") return "";
     var p = colById("property");
     return p && p.kind === "key" ? p.id : "";
@@ -1422,7 +1423,7 @@
       if (exp) v = '<span style="color:' + exp.color + ';font-weight:600" title="' + exp.title + '">' + esc(v) + "</span>";
       else v = esc(v);
     } else v = highlight(esc(v), c.id);
-    return '<td class="' + cls + (first ? " sticky" : "") + '" style="' + (first ? "left:" + MENU_W + "px;" : "") + '" data-col="' + esc(c.id) + '" title="' + esc(c.kind === "date" ? C.showDate(raw) : raw) + '">' + badge + (c.sub ? "<div class=\"mainl\">" + (v || "&nbsp;") + "</div>" + subLine(r, c.sub) : v) + none + vac + "</td>";
+    return '<td class="' + cls + (first ? " sticky" : "") + '" style="' + (first ? "left:" + MENU_W + "px;" : "") + '" data-col="' + esc(c.id) + '" title="' + esc(c.kind === "date" ? C.showDate(raw) : raw) + '">' + badge + (c.sub ? "<div class=\"mainl\">" + (v || none + vac || "&nbsp;") + "</div>" + subLine(r, c.sub) + (v ? none + vac : "") : v + none + vac) + "</td>";
   }
   // Expiry: green while in date, red once passed (user's choice: no amber for expiring soon). Inspections: red or plain
   function dateWarn(c, iso) {

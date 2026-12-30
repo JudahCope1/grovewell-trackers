@@ -4,6 +4,7 @@ What changed in Grovewell Trackers with each upload, newest first. The code afte
 
 ## 30 December 2026
 
+- **build 30n**: Right to Rent shows the tenant and the property in one column, with the tenant on top. Each can still be searched, sorted and edited on its own.
 - **build 30m**: Home has a search bar that looks in every tracker. Worth checking is now Needs attention. How it works is now Help, with its own search and answers for the everyday jobs.
 - **build 30l**: Finished steps are a rounded green outline with a tick, and the date if there is one. A tick with no date offers Add date when you point at it. Every Stage is now a coloured dot and plain text, Done included.
 - **build 30k**: On 10ninety no longer highlights when you hover over it, because there is no date to change.

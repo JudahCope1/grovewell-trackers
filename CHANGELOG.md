@@ -4,6 +4,7 @@ What changed in Grovewell Trackers with each upload, newest first. The code afte
 
 ## 31 December 2026
 
+- **build 31b**: Blank dates say Add date when you point at them. Everything on an N/A row is locked except its Stage, which takes N/A off. The highlight on "chased" no longer covers the chaser bar.
 - **build 31a**: How long to wait before a chaser is due is now set in Settings, or in the Settings menu on each tracker, and saves by itself. Licensing can note a chase.
 
 ## 30 December 2026

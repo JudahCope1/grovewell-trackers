@@ -1066,7 +1066,7 @@
     var last = v === true && !dateless(c) ? lastContact(r, c) : "", later = !!last && last !== (s.d || "") && !!chaseCol();   // later: the chip shows a chase, not the first request
     var date = last ? C.showDate(last) : "";
     var locked = C.isNA(cur, r) && !C.isIgnored(r, rules);
-    var title = locked ? (v === true ? "Done" + (date ? " on " + date : "") + ". " : "") + "This row is N/A, so its steps are locked. Click N/A in the Stage column to take it off" : idle ? "Not needed - this row is " + (C.isEnded(r) ? "ended" : C.isIgnored(r, rules) ? "ignored" : "N/A") :
+    var title = locked ? (v === true ? "Done" + (date ? " on " + date : "") + ". " : "") + "This row is N/A, so it's locked. Click N/A in the Stage column to take it off" : idle ? "Not needed - this row is " + (C.isEnded(r) ? "ended" : C.isIgnored(r, rules) ? "ignored" : "N/A") :
       v === true ? (later ? (s.d ? "First on " + C.showDate(s.d) + ", l" : "L") + "ast contacted on " + date : "Done" + (date ? " on " + date : "")) + ". Click to untick" :
       v === "no" ? (plain ? "Not yet - this isn't counted as an issue" : "Marked No - an issue to sort out") + ". Click to clear" :
       v === "na" ? "Not applicable. Click to clear" : (nextCls(c, v) === " nxy" ? "This is the next step. " : nextCls(c, v) === " nxw" ? "Waiting for this to come in. " : C.skipped(cur, r, c.id) ? "Skipped, because a later step is ticked. " : "A later step. ") + "Click to tick when it's done (today's date is filled in)";
@@ -1275,7 +1275,7 @@
     if (idle) {
       text = esc(si.title) + (/[.]$/.test(si.title) ? "" : ".");
       if (C.isEnded(rec)) btns.push(["back", "Bring back"]);
-      else if (!C.isIgnored(rec, rules)) { text += " It gets no reminders, even if an expiry date passes, and its steps are locked."; btns.push(["unna", "Take N/A off"], naLow(rec) ? ["naup", "Back to its normal place"] : ["nalow", "Move to the bottom with Done"]); }
+      else if (!C.isIgnored(rec, rules)) { text += " It gets no reminders, even if an expiry date passes, and it's locked."; btns.push(["unna", "Take N/A off"], naLow(rec) ? ["naup", "Back to its normal place"] : ["nalow", "Move to the bottom with Done"]); }
     }
     else if (again) {
       text = "This was done, but " + (st.state === "expired" ? "its expiry date has passed" : "10ninety lists it as due again") + ". Start the renewal to go through the steps again. The old ticks are kept in its change history.";
@@ -1356,7 +1356,7 @@
       ["Change the date on a tick", "Click the date and type or pick another. If a tick has no date, point at it and click <b>Add date</b>. <b>On 10ninety</b> never needs a date, so it only shows a tick.", "wrong date missing no date"],
       ["Say which document a tenant gave", "In Right to Rent, point at the row's <b>Expiry date</b> and click <b>+ document</b> under it. Pick UK passport, Share code or another, or type your own. <b>UK passport</b> fills in 31/12/2036 for you, the latest date 10ninety allows. If the row already has a different date, it asks before changing it. For anything else, put in the date it runs out.", "passport share code birth certificate visa evidence type 2036"],
       ["Skip a step that isn't needed", "Leave it blank and tick a later one. The row carries on from there.", "miss blank"],
-      ["Change an expiry date, a note or a name", "Click it in the table, change it, and press Enter. In notes, press Ctrl+Enter. Esc closes the box without saving.", "edit correct typo"],
+      ["Change an expiry date, a note or a name", "Click it in the table, change it, and press Enter. A blank date says <b>Add date</b> when you point at it. In notes, press Ctrl+Enter. Esc closes the box without saving.", "edit correct typo"],
       ["How do I know what I can click?", "Point at it. Anything you can click turns pale blue. If it doesn't, there's nothing to click.", "hover highlight mouse"],
       ["Undo a mistake", "Press <b>Undo</b> at the bottom right of the table, or Ctrl+Z. It can go back several steps, until you close or reload GWt. For anything older, look in <b>Change history</b> to see what it was before.", "wrong reverse back accident"],
       ["What does On 10ninety mean?", "That you've entered it on 10ninety as well. It's the last step, so ticking it makes the row Done. In Right to Rent it also fills in who checked and the date, if those are blank.", "last step confirmed finished"],
@@ -1382,7 +1382,7 @@
       ["Add one by hand", "Open the tracker and click <b>+ Add</b> at the top right.", "new create property tenant supplier"],
       ["Add a property that has no tenant yet", "In Right to Rent, click <b>+ Add tenant</b> and leave <b>Tenant</b> blank. It reads <b>No tenant yet</b> and isn't on your to-do list. Click those words to add the name later. If nobody is coming, click <b>⋯</b>, then <b>Mark as untenanted</b>.", "empty vacant untenanted"],
       ["Say nothing is needed for a whole row", "Click its <b>Stage</b>, then <b>Mark as N/A…</b>. The row goes grey and gets no reminders, even if an expiry date passes. The reason goes into its notes. If you already have the document, don't use N/A: tick it as done and put in the expiry date.", "not applicable not needed grey"],
-      ["Why can't I tick a step on a grey row?", "The row is N/A, so its steps are locked. Click <b>N/A</b> under Stage, then <b>Take N/A off</b>.", "locked remove n/a undo"],
+      ["Why can't I change anything on a grey row?", "The row is N/A, so it's locked. Click <b>N/A</b> under Stage, then <b>Take N/A off</b>.", "locked tick step date edit remove n/a undo"],
       ["Take out a tenant or property that has left", "Click <b>⋯</b> at the start of the row, then <b>End…</b>. Its ticks and notes are kept. If you choose <b>Property no longer managed</b>, it also offers that property's rows in the other trackers.", "moved out leave remove"],
       ["Get back something I ended", "Click <b>Ended</b> above the table. Click <b>⋯</b> on the row, then <b>Bring back from Ended</b>.", "restore return"],
       ["What's the difference between N/A, End, Ignore and Delete?", "<b>N/A</b>: still here, but nothing is needed. It stays in the list.<br><b>End</b>: finished with, such as a tenant who left. It's kept under Ended.<br><b>Ignore</b>: hides a row that shouldn't be tracked, even if 10ninety sends it again.<br><b>Delete</b>: only for a row added by mistake.", "remove hide which"]
@@ -1474,7 +1474,7 @@
       if (exp) v = '<span style="color:' + exp.color + ';font-weight:600" title="' + exp.title + '">' + esc(v) + "</span>";
       else v = esc(v);
     } else v = highlight(esc(v), c.id);
-    return '<td class="' + cls + (first ? " sticky" : "") + '" style="' + (first ? "left:" + MENU_W + "px;" : "") + '" data-col="' + esc(c.id) + '" title="' + esc(c.kind === "date" ? C.showDate(raw) : raw) + '">' + (c.sub ? badge : "") + "<div class=\"mainl\">" + (c.sub ? "" : badge) + (v || none + vac || "&nbsp;") + "</div>" + (c.sub ? subLine(r, c.sub) : "") + (v ? none + vac : "") + "</td>";
+    return '<td class="' + cls + (first ? " sticky" : "") + '" style="' + (first ? "left:" + MENU_W + "px;" : "") + '" data-col="' + esc(c.id) + '" title="' + esc(c.kind === "date" ? C.showDate(raw) : raw) + '">' + (c.sub ? badge : "") + "<div class=\"mainl\">" + (c.sub ? "" : badge) + (v || none + vac || (c.kind === "date" && !c.auto_from ? '<span class="addd">Add date</span>' : "&nbsp;")) + "</div>" + (c.sub ? subLine(r, c.sub) : "") + (v ? none + vac : "") + "</td>";
   }
   // Expiry: green while in date, red once passed (user's choice: no amber for expiring soon). Inspections: red or plain
   function dateWarn(c, iso) {
@@ -1791,12 +1791,12 @@
     if (Object.keys(picked).length && !picked[tr.getAttribute("data-id")]) { picked = {}; $("grid").querySelectorAll("tr.picked").forEach(function (x) { x.classList.remove("picked"); }); }
     var rec = byId[tr.getAttribute("data-id")];
     var td = e.target.closest("td[data-col]");
+    if (td && act !== "stage" && naLocked(rec)) return;   // everything on an N/A row is locked; only the Stage opens, to take N/A off (user's choice)
     var col = td && colById(td.getAttribute("data-col"));
     if ((act === "stage" && (C.stageOf(cur, rec) || {}).noTenant && !C.isIgnored(rec, rules)) || (act === "vac" && C.noTenant(cur, rec))) {
       var nt = tr.querySelector('td[data-col="name"]');
       if (nt) { textPop(nt, rec, colById("name")); return; }
     }
-    if (/^(step|sdate|multi|todo|todotick|icon)$/.test(act) && naLocked(rec)) return;
     if (act === "todo") { todoPop(actEl, rec, col); return; }
     if (act === "todotick") { todoTick(rec, col, C.todoItems(rec, col.id).map(function (x) { return !x.d; }).indexOf(true)); return; }
     if (act === "stage" && !C.isIgnored(rec, rules) && (C.stageOf(cur, rec) || {}).left) { todoPop(actEl, rec, C.todoCol(cur)); return; }
@@ -1906,10 +1906,10 @@
       if ((rec.fields[c.id] || "") !== nv) saveField(rec, c, nv, true);
     });
   }
-  // An N/A row's steps are locked (user's choice): put the row back on the to-do list first.
+  // An N/A row is locked (user's choice): put the row back on the to-do list first.
   function naLocked(rec) {
     if (!C.isNA(cur, rec) || C.isIgnored(rec, rules)) return false;
-    toastUndo("This row is N/A, so its steps can't be changed.", function () { if (byId[rec.id]) undoNA([byId[rec.id]]); }, "Take N/A off");
+    toastUndo("This row is N/A, so it can't be changed.", function () { if (byId[rec.id]) undoNA([byId[rec.id]]); }, "Take N/A off");
     return true;
   }
   async function saveStep(rec, col, state, noUndo) {

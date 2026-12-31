@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-31a">
+<meta name="gw-build" content="2026-12-31b">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -606,7 +606,7 @@ body:has(.mailbar) #toast{bottom:84px}
 .tdo{display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left}.tdt{display:inline-flex;align-items:center;gap:7px;min-width:0;border:0;background:none;padding:3px 2px;color:#1d4fae;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}.tdt span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tdt i{flex:none;width:14px;height:14px;box-sizing:border-box;border:1.5px solid #6f9deb;border-radius:4px;background:#fff;font-style:normal;font-size:10px;line-height:11px;text-align:center}.tdt:hover i{background:var(--hov)}
 .tdm{flex:none;border:0;border-radius:6px;background:#eef3fd;color:#1d4fae;font:inherit;font-size:12px;font-weight:600;padding:2px 7px;cursor:pointer}.tdm:hover{background:var(--hov)}.tk.tda .tkb{color:#1d4fae}
 .tdp{width:290px}.tdl{margin-top:8px}.tdr{display:flex;align-items:center;justify-content:space-between}.tdr .tdt{flex:1;font-size:13.5px;padding:5px 2px}.tdr .tdt span{white-space:normal}.tdr.dn .tdt{color:#1f7a45}.tdr.dn i{border-color:#7cc598;background:#e7f5ec}.tdr em{font-style:normal;font-weight:500;color:var(--muted);font-size:12.5px}.tdx{flex:none;border:0;background:none;color:#6b7688;font:inherit;font-size:12px;cursor:pointer;padding:3px 4px;margin-left:8px}.tdx:hover{background:var(--hov);border-radius:5px}.tdp .tdc{margin-top:8px;max-height:none}.tdn{display:flex;gap:6px;margin:8px 0 4px}.tdn input{flex:1;min-width:0}.tdp>.linkbtn{padding:4px 2px}.oldt{line-height:1.7}
-.grid tr.narow td{background:#f3f4f6;color:#8a93a1}.grid tr.narow td *{color:#8a93a1!important}.grid tr.narow .icb,.grid tr.narow .tk,.grid tr.narow .stg{background:none!important;border-color:transparent!important}.grid tr.narow .stg::before{background:#c3cad5}.grid tr.narow .stepc button{cursor:default;background:none!important}
+.grid tr.narow td{background:#f3f4f6;color:#8a93a1}.grid tr.narow td *{color:#8a93a1!important}.grid tr.narow .icb,.grid tr.narow .tk,.grid tr.narow .ic{background:none!important;border-color:transparent!important}.grid tr.narow .stg::before{background:#c3cad5}.grid tr.narow .stepc button{cursor:default;background:none!important}
 .hkey .tk.hk{width:64px;font-weight:600}
 .job{display:inline-flex;gap:8px;align-items:center;background:#e5eefd;color:#1d4fae;border-radius:8px;padding:5px 11px;text-decoration:none;font-size:13.5px}
 .job.bad{background:#fdecec;color:#a12a1d}
@@ -622,15 +622,17 @@ body:has(.mailbar) #toast{bottom:84px}
 
 /* THE HOVER RULE (user's choice, 30 Dec 2026), the same in every section and on every page:
    anything you can click gets the same pale blue behind it (--hov) and nothing else changes: no underline, outline or new text colour.
-   Anything you can't click doesn't change: rows, headings that don't sort, locked steps on N/A rows, dates GWt works out itself.
+   Anything you can't click doesn't change: rows, headings that don't sort, anything on an N/A row except its Stage, dates GWt works out itself.
    A new clickable thing goes in this list. Solid buttons go darker, and the dark side menu goes lighter, as pale blue can't show there. */
 .grid td .mainl{padding:1px 6px;margin:0 -6px;border-radius:6px}
 .grid td .subl{padding:0 6px;margin:0 -6px;max-width:calc(100% + 12px);border-radius:6px}
-.grid td.txt:not(.auto):hover:not(:has(.subl:hover,button.vac:hover)) .mainl,.grid td .subl:hover,.grid tr:not(.narow) .tkb:hover,.grid tr:not(.narow) .tkd:hover,.grid tr:not(.narow) .ic:hover{background:var(--hov)}
+.grid tr:not(.narow) td.txt:not(.auto):hover:not(:has(.subl:hover,button.vac:hover)) .mainl,.grid tr:not(.narow) td .subl:hover,.grid tr:not(.narow) .tkb:hover,.grid tr:not(.narow) .tkd:hover,.grid tr:not(.narow) .ic:hover{background:var(--hov)}
 .grid tr:not(.narow) .tk:not(.on):not(.no):not(.nxy):hover{border-color:#a9bfe8}
-.narow .tkb,.narow .tkd,.narow .chased{cursor:default}
-button.stg:is(:hover,:focus-visible),button.vac:is(:hover,:focus-visible),.grid tr:not(.narow) .chased:is(:hover,:focus-visible),.grid th .lab[data-act=sort]:hover,.job:is(:hover,:focus-visible),#perDef:hover,.pulse-text.link:hover,.linkbtn:hover,.jsec:hover span:last-child,a.plainlink:hover:not(:has(span)),a.plainlink:hover span:last-child,.hsum a:hover,.hexp:hover,.hpline a:hover,.hpop a:hover{background:var(--hov);box-shadow:0 0 0 3px var(--hov);border-radius:5px;text-decoration:none}
+.grid tr.narow :is(td.txt,.subl,.tkb,.tkd,.chased,.vac,.cic,.ic,.tdt,.tdm){cursor:default}.grid tr.narow :is(.subl.empty,.chased.empty,.addd){visibility:hidden}.grid tr.narow td.contact .cic:hover,.grid tr.narow :is(.tdt i,.tdm){background:none}
+button.stg:is(:hover,:focus-visible),.grid tr:not(.narow) button.vac:is(:hover,:focus-visible),.grid th .lab[data-act=sort]:hover,.job:is(:hover,:focus-visible),#perDef:hover,.pulse-text.link:hover,.linkbtn:hover,.jsec:hover span:last-child,a.plainlink:hover:not(:has(span)),a.plainlink:hover span:last-child,.hsum a:hover,.hexp:hover,.hpline a:hover,.hpop a:hover{background:var(--hov);box-shadow:0 0 0 3px var(--hov);border-radius:5px;text-decoration:none}
 .hn:hover,.hn:focus-visible{text-decoration:none}.hstat:hover:not([disabled]),.hbig:hover{background:var(--hov)}
+.grid tr:not(.narow) .chased:is(:hover,:focus-visible){background:var(--hov);border-radius:5px}   /* no wider: it sits right under the chaser bar */
+.addd{visibility:hidden;font-size:12px;font-weight:500;color:var(--muted)}.grid tr:not(.narow) td.txt:hover .addd{visibility:visible}@media(hover:none){.grid tr:not(.narow) .addd{visibility:visible}}
 /* How long since they were last emailed or chased, against the chase period in Settings */
 .cbar{display:block;width:80px;max-width:100%;height:4px;margin:3px auto 0;border-radius:4px;background:#e3e8ef;overflow:hidden}.cbar i{display:block;height:100%;min-width:4px;border-radius:4px;background:#3a9d62}.cbar.o i{background:#f08c00}.cbar.r i{background:#d3352b}
 .grid tbody td.stepc:has(.cbar){padding-top:2px;padding-bottom:2px}.cbar+.chased{position:static;line-height:1.15;margin-top:1px}
@@ -727,10 +729,10 @@ button.stg:is(:hover,:focus-visible),button.vac:is(:hover,:focus-visible),.grid 
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-31a"></script>
+<script src="core.js?v=2026-12-31b"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-31a"></script>
+<script src="app.js?v=2026-12-31b"></script>
 </body>
 </html>

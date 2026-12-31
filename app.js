@@ -782,7 +782,7 @@
       return '<option value="' + esc(b.id) + '">' + esc((b.label || when) + " - " + (counts[b.id] || 0) + " added") + "</option>";
     }).join("");
     $("fBatch").value = F.batch;
-    var cp = C.emailPlan(cur); $("chaseMenu").classList.toggle("hidden", !me.is_admin || !cp.enabled); $("chaseEvery").value = chaseDays();
+    var cp = C.emailPlan(cur); $("chaseMenu").classList.toggle("hidden", !me.is_admin || !cp.enabled); $("chaseEvery").value = chaseDays(); $("docDatesBtn").classList.toggle("hidden", !me.is_admin || docSec() !== sectById(cur.id));
     var hasSteps = C.stepIds(cur).length > 0;
 
     var conf = cur.confirmed_col && colById(cur.confirmed_col);
@@ -830,7 +830,7 @@
   // Settings menu on the section: everything that isn't needed every day.
   function secMenu(open) {
     var ce = $("chaseEvery"); if (cur && ce.value !== "" + chaseDays()) { if (!open && !$("secMenu").classList.contains("hidden")) toast("Chaser days not saved."); ce.value = chaseDays(); }   // closed without Save: nothing changes
-    $("chaseMenu").querySelector(".evb").classList.add("hidden"); $("secMenu").classList.toggle("hidden", !open); $("secMenuBtn").setAttribute("aria-expanded", String(!!open)); }
+    $("chaseMenu").querySelector(".evb").classList.toggle("hidden", !(open && chaseMixed())); $("secMenu").classList.toggle("hidden", !open); $("secMenuBtn").setAttribute("aria-expanded", String(!!open)); }
   $("secMenuBtn").addEventListener("click", function () { secMenu($("secMenu").classList.contains("hidden")); });
   $("secMenu").addEventListener("click", function (e) { if (e.target.closest("#secMenu>button,#secMenu>a")) secMenu(false); });
   document.addEventListener("mousedown", function (e) { if (!e.target.closest("#secMenu,#secMenuBtn")) secMenu(false); });
@@ -1390,7 +1390,8 @@
     ["Steps and dates", [
       ["Tick or untick a step", "Click it once to mark it done with today's date. Click it again to clear it.", "complete mark finish"],
       ["Change the date on a tick", "Click the date and type or pick another. If a tick has no date, point at it and click <b>Add date</b>. <b>On 10ninety</b> never needs a date, so it only shows a tick.", "wrong date missing no date"],
-      ["Say which document a tenant gave", "In Right to Rent, point at the row's <b>Expiry date</b> and click <b>+ document</b> under it. Pick UK passport, Share code or another, or type your own. <b>UK passport</b> fills in 31/12/2036 for you, the latest date 10ninety allows. If the row already has a different date, it asks before changing it. For anything else, put in the date it runs out.", "passport share code birth certificate visa evidence type 2036"],
+      ["Say which document a tenant gave", "In Right to Rent, point at the row's <b>Expiry date</b> and click <b>+ document</b> under it. Pick UK passport, Share code or another, or type your own. If that document has a default expiry date, it's filled in for you (<b>UK passport</b> starts with 31/12/2036, the latest date 10ninety allows). If the row already has a different date, it asks before changing it. Otherwise, put in the date it runs out.", "passport share code birth certificate visa evidence type 2036"],
+      ["Set a default expiry date for each document", "Open Right to Rent, click <b>Settings</b> at the top right, then <b>Default expiry dates</b>. Type a date beside each document and click <b>Save</b>. From then on, picking that document fills in its date. Leave one blank to be asked each time. Tenants already entered don't change. Only admins can change these.", "document passport share code automatic fill 2036 preset"],
       ["Skip a step that isn't needed", "Leave it blank and tick a later one. The row carries on from there.", "miss blank"],
       ["Change an expiry date, a note or a name", "Click it in the table, change it, and press Enter. A blank date says <b>Add date</b> when you point at it. In notes, press Ctrl+Enter. Esc closes the box without saving.", "edit correct typo"],
       ["How do I know what I can click?", "Point at it. Anything you can click turns pale blue. If it doesn't, there's nothing to click.", "hover highlight mouse"],
@@ -1899,27 +1900,56 @@
   });
 
   // ================================================================= saving
-  // The document a tenant gave. A UK passport fills in a blank expiry date; a different date already there is only replaced if you say so.
-  // Any other document asks for its date when there isn't one (or only the UK passport one).
+  // Each document in Right to Rent can have its own default expiry date (user's request, 31 Dec 2026), kept on the Document column as
+  // expiry_defaults. Until an admin sets them, only UK passport has one. Picking a document fills in a blank expiry date; a different date
+  // already there is only replaced if you say so. A document with no default asks for its date when there isn't one (or only a default one).
+  function docSec() { return sections.filter(function (s) { return colByIdIn(s, "document_type") && colByIdIn(s, "expiry_date"); })[0]; }
+  function docDefaults(sec) { var c = sec && colByIdIn(sec, "document_type"), d = {}; if (c && c.expiry_defaults) return c.expiry_defaults; d["UK passport"] = C.UK_PASSPORT_EXPIRY; return d; }
+  function docDefault(sec, name) {
+    var d = docDefaults(sec), n = C.norm(name); if (!n) return "";
+    var k = Object.keys(d).filter(function (x) { return C.norm(x) === n || (C.isUKPassport(x) && C.isUKPassport(name)); })[0];
+    return k ? d[k] : "";
+  }
   async function saveDocument(rec, col, value) {
-    var ec = colById("expiry_date"), oldV = rec.fields[col.id] || "", UK = C.UK_PASSPORT_EXPIRY, have = (ec && rec.fields[ec.id]) || "", filled = false;
+    var ec = colById("expiry_date"), oldV = rec.fields[col.id] || "", def = ec ? docDefault(cur, value) : "", have = (ec && rec.fields[ec.id]) || "", filled = !!def && !have;
+    var all = docDefaults(cur), auto = !!have && Object.keys(all).some(function (k) { return all[k] === have; });   // the date there came from a default
     pushUndo(col.label + " change", async function () {
       var x = byId[rec.id]; if (!x) return;
       await saveField(x, col, oldV, true);
-      if (filled && x.fields[ec.id] === UK) await saveField(x, ec, "", true);
+      if (filled && x.fields[ec.id] === def) await saveField(x, ec, "", true);
     });
-    var isUK = C.isUKPassport(value);
-    if (isUK && ec && !have) filled = true;
     await saveField(rec, col, value, true);
     if ((rec.fields[col.id] || "") !== value || !ec || !value) return;
-    if (filled) { await saveField(rec, ec, UK, true); toast("Expiry date set to " + C.showDate(UK)); return; }
-    if (popEl || (isUK ? have === UK : have && have !== UK)) return;
+    if (filled) { await saveField(rec, ec, def, true); toast("Expiry date set to " + C.showDate(def)); return; }
+    if (popEl || (def ? have === def : have && !auto)) return;
     var td = document.querySelector('#grid tr[data-id="' + rec.id + '"] td[data-col="' + ec.id + '"]'); if (!td) return;
-    if (!isUK) { datePop(td, rec, ec, false, false, value + ": when does it expire?"); return; }
-    var p = openPop(td, '<div class="poph">Change the expiry date too?</div><div class="row"><button class="btn primary small" id="ukYes">Use ' + esc(C.showDate(UK)) + '</button><button class="btn small" id="ukNo">Keep ' + esc(C.showDate(have)) + "</button></div>");
-    p.querySelector("#ukYes").onclick = function () { closePop(); saveField(rec, ec, UK); };
+    if (!def) { datePop(td, rec, ec, false, false, value + ": when does it expire?"); return; }
+    var p = openPop(td, '<div class="poph">Change the expiry date too?</div><div class="row"><button class="btn primary small" id="ukYes">Use ' + esc(C.showDate(def)) + '</button><button class="btn small" id="ukNo">Keep ' + esc(C.showDate(have)) + "</button></div>");
+    p.querySelector("#ukYes").onclick = function () { closePop(); saveField(rec, ec, def); };
     p.querySelector("#ukNo").onclick = closePop;
   }
+  function docDatesBox() {
+    var sec = docSec(); if (!sec || !me.is_admin) return;
+    var col = colByIdIn(sec, "document_type"), list = (col.options || []).slice(), other = Object.keys(docDefaults(sec)).filter(function (k) { return !list.some(function (o) { return C.norm(o) === C.norm(k); }); });
+    list = list.concat(other);
+    var m = modal("Default expiry dates", '<p class="note">When you pick a document for a tenant, its date here is filled in for you. Leave it blank to be asked each time. Tenants already entered don\'t change.</p><table class="plain" id="ddT"><thead><tr><th>Document</th><th>Default expiry date</th></tr></thead><tbody>' +
+      list.map(function (o, i) { var d = docDefault(sec, o); return "<tr><td>" + esc(o) + '</td><td><input type="text" data-dd="' + i + '" data-date placeholder="--/--/----" value="' + esc(d ? C.showDate(d) : "") + '" aria-label="Default expiry date for ' + esc(o) + '" style="width:130px"></td></tr>'; }).join("") + "</tbody></table>",
+      '<button class="btn" id="ddNo">Cancel</button><button class="btn primary" id="ddOk">Save</button>');
+    m.q("#ddNo").onclick = function () { m.remove(); };
+    m.q("#ddOk").onclick = async function () {
+      var out = {}, bad = null;
+      m.querySelectorAll("[data-dd]").forEach(function (el) {
+        var v = el.value.trim(), iso = v ? C.parseDate(v) : ""; el.style.borderColor = v && !iso ? "#c23a3a" : ""; if (v && !iso) bad = bad || el;
+        if (iso) out[list[+el.getAttribute("data-dd")]] = iso;
+      });
+      if (bad) { toast("Type the date like 31/12/2036, or leave it blank.", true); bad.focus(); return; }
+      var u = await sb.from("sections").update({ columns: sec.columns.map(function (c) { return c.id === col.id ? Object.assign({}, c, { expiry_defaults: out }) : c; }) }).eq("id", sec.id).select().single();
+      if (u.error) return fail(u.error);
+      Object.assign(sec, u.data); if (cur && cur.id === sec.id && cur !== sec) Object.assign(cur, u.data);
+      m.remove(); savedNow(); toast("Saved. New picks will use these dates."); if (view === "section" && cur) render();
+    };
+  }
+  $("docDatesBtn").addEventListener("click", function () { secMenu(false); docDatesBox(); });
   async function saveField(rec, col, value, noUndo) {
     if (!noUndo && col.id === "document_type") return saveDocument(rec, col, value);
     keep(rec);
@@ -2150,11 +2180,13 @@
     inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); go(); } });
   }
   function choicePop(td, rec, col) {
-    var v = rec.fields[col.id] || "", opts = col.options.slice();
+    var v = rec.fields[col.id] || "", opts = col.options.slice(), isDoc = col.id === "document_type";
     if (v && opts.indexOf(v) < 0) opts.push(v);
-    var p = openPop(td, '<input type="text" id="popVal" value="' + esc(v) + '" placeholder="' + (col.id === "document_type" ? "Pick one, or type another" : "Pick or type a name") + '"><div class="choices">' + opts.map(function (o) { return '<button class="choice' + (o === v ? " on" : "") + '" data-choice="' + esc(o) + '">' + (o === v ? "✓ " : "") + esc(o) + "</button>"; }).join("") + "</div>" +
+    var p = openPop(td, '<input type="text" id="popVal" value="' + esc(v) + '" placeholder="' + (col.id === "document_type" ? "Pick one, or type another" : "Pick or type a name") + '"><div class="choices">' + opts.map(function (o) { return '<button class="choice' + (o === v ? " on" : "") + '" data-choice="' + esc(o) + '">' + (o === v ? "✓ " : "") + esc(o) + (isDoc && docDefault(cur, o) ? '<span class="chd">' + esc(C.showDate(docDefault(cur, o))) + "</span>" : "") + "</button>"; }).join("") + "</div>" +
       '<div class="row"><button class="btn primary small" id="popSave">Save</button>' + (v ? '<button class="btn small" id="popClear">Clear</button>' : "") + "</div>" +
+      (isDoc && me.is_admin ? '<button type="button" class="linkbtn" id="popDD">Set default expiry dates</button>' : "") +
       '<div class="hint">The list is set in Manage columns → ' + esc(col.label) + " → Choices.</div>");
+    if (p.querySelector("#popDD")) p.querySelector("#popDD").onclick = function () { closePop(); docDatesBox(); };
     p.addEventListener("click", function (e) {
       var b = e.target.closest("[data-choice]"); if (!b) return;
       var nv = b.getAttribute("data-choice"); closePop(); if (nv !== v) saveField(rec, col, nv);
@@ -2638,7 +2670,7 @@
         '<input type="text" data-c="' + esc(c.id) + '"' + (c.kind === "date" ? ' data-date placeholder="--/--/----"' : c.options && c.options.length ? ' list="ar_' + esc(c.id) + '" placeholder="Pick or type"' : "") + ">" + (c.kind === "text" && c.options && c.options.length ? '<datalist id="ar_' + esc(c.id) + '">' + c.options.map(function (o) { return '<option value="' + esc(o) + '">'; }).join("") + "</datalist>" : "")) + "</label>";
     }).join("") + '</div><p class="note" id="arNote" aria-live="polite" style="margin-top:12px">Only the boxes marked * are needed. You can fill in the rest later.' + (C.tenantOptional(cur) ? " No tenant yet? Leave that box blank." : "") + '</p>', '<button class="btn" id="arNo">Cancel</button><button class="btn primary" id="arYes">Add</button>', true);
     var arDoc = m.q('[data-c="document_type"]'), arExp = m.q('[data-c="expiry_date"]');
-    if (arDoc && arExp) arDoc.addEventListener("input", function () { if (C.isUKPassport(arDoc.value) && !arExp.value.trim()) arExp.value = C.showDate(C.UK_PASSPORT_EXPIRY); });
+    if (arDoc && arExp) arDoc.addEventListener("input", function () { var d = docDefault(cur, arDoc.value); if (d && !arExp.value.trim()) arExp.value = C.showDate(d); });
     m.q("#arNo").onclick = function () { m.remove(); };
     m.q("#arYes").onclick = async function () {
       var fields = {}, bad = false;
@@ -4593,7 +4625,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
             put.steps = Object.assign({}, r.steps); put.steps[rtrSec.confirmed_col] = { v: true, d: x.ok ? x.check.date_checked : today };
             if (x.ok && !((r.fields || {}).date_checked > x.check.date_checked)) {   // bring the check itself across, so the old expiry date isn't left behind
               put.fields = Object.assign({}, r.fields);
-              ["date_checked", "checked_by", "expiry_date"].forEach(function (k) { if (colByIdIn(rtrSec, k) && (x.check[k] || k === "expiry_date")) put.fields[k] = x.check[k] || (C.isUKPassport(put.fields.document_type) ? C.UK_PASSPORT_EXPIRY : ""); });
+              ["date_checked", "checked_by", "expiry_date"].forEach(function (k) { if (colByIdIn(rtrSec, k) && (x.check[k] || k === "expiry_date")) put.fields[k] = x.check[k] || docDefault(rtrSec, put.fields.document_type); });
             }
           } else { put.ignored = true; meta.ended = { on: today, why: "Tenant moved out", by: me.email, at: nowIso, was_ignored: false }; }
           var w = await sb.from("records").update(put).eq("id", r.id); if (w.error) throw w.error;
@@ -4678,6 +4710,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
   // How many days with no reply before a chaser is due: one number for every tracker (user's choice, 31 Dec 2026). Set in Settings, or in
   // any tracker's own Settings menu. It is kept on each tracker, so saving writes it to all of them.
   function chaseDays() { var s = sections.filter(function (x) { return C.emailPlan(x).enabled; })[0] || sections[0]; return s ? C.emailPlan(s).every : 7; }
+  function chaseMixed() { var n = chaseDays(); return sections.some(function (s) { return C.emailPlan(s).enabled && C.emailPlan(s).every !== n; }); }
   async function saveEvery(inp) {
     var n = Math.round(+inp.value);
     if (!(n >= 1 && n <= 90)) { toast("Pick a number of days from 1 to 90.", true); inp.focus(); return false; }
@@ -4697,7 +4730,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
   // Save and Cancel show as soon as the number is changed. Enter saves, Esc cancels; nothing is kept without Save.
   function everyBox(box, done) {
     var inp = box.querySelector("input"), btns = box.querySelector(".evb"), busy = false;
-    var show = function () { btns.classList.toggle("hidden", inp.value === "" + chaseDays()); };
+    var show = function () { btns.classList.toggle("hidden", inp.value === "" + chaseDays() && !chaseMixed()); };
     var cancel = function () { inp.value = chaseDays(); show(); if (done) done(); };
     var save = async function () { if (busy) return; busy = true; try { if (await saveEvery(inp)) { show(); if (done) done(); } } finally { busy = false; } };
     inp.addEventListener("input", show);
@@ -4707,6 +4740,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
   function drawChaseSettings() {
     $("chEvery").innerHTML = '<label class="chk">Chase after <input type="number" min="1" max="90" id="chDays" value="' + chaseDays() + '" style="width:64px" aria-label="Days before a chaser is due"> days with no reply</label><span class="evb hidden"><button type="button" class="btn primary small" data-ev="save">Save</button> <button type="button" class="btn small" data-ev="cancel">Cancel</button></span>';
     everyBox($("chEvery"));
+    if (chaseMixed()) $("chEvery").querySelector(".evb").classList.remove("hidden");   // set apart in an older version: Save makes them the same
     var tbl = $("tpChase");
     tbl.innerHTML = "<thead><tr><th>Section</th><th>Email address column</th><th>Ticks that mean “we emailed them”</th><th>Escalation tick</th>" + (me.is_admin ? "<th></th>" : "") + "</tr></thead><tbody>" +
       sections.map(function (s) {
@@ -4740,6 +4774,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       '<h2>Chasers</h2><p class="note">How long to wait for a reply before a chaser is due. It\'s the same in every tracker. The bar under each emailed step fills up over this time. Change the number and click <b>Save</b>, or <b>Cancel</b> to leave it as it was.</p>' +
       '<div class="panel" id="chEvery"></div>' +
       '<details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Which email address and ticks it goes by</summary><div class="panel" style="margin-top:8px"><table class="plain" id="tpChase"></table></div></details>' +
+      (docSec() ? '<h2>Right to Rent documents</h2><p class="note">Give each document its own default expiry date. It\'s filled in when you pick that document for a tenant.</p><button class="btn" id="ddOpen">Default expiry dates…</button>' : "") +
       '<h2>Staff</h2><p class="note">Only people on this list can see the trackers. Admins can also change columns, sections, rules and these settings.</p>' +
       '<div class="panel"><table class="plain"><thead><tr><th>Email</th><th>Name</th><th>Admin</th><th></th></tr></thead><tbody id="stBody"><tr><td colspan="4" class="hint">Loading…</td></tr></tbody></table></div>' +
       '<div class="filters" style="margin-top:10px"><label style="flex:1 1 220px">Email<input type="email" id="stEmail" placeholder="name@grovewell.co.uk"></label><label style="flex:1 1 160px">Name<input type="text" id="stName"></label>' +
@@ -4754,6 +4789,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       '<h2>Backups</h2><p class="note">A full copy of everything is taken automatically every night (the last 30 are kept). You can also take one now and download it. Keep downloaded backups somewhere safe, such as OneDrive.</p>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="bkNow">Back up now and download</button><button class="btn" id="bkXls">Download everything as Excel</button></div>' +
       '<div class="panel" style="margin-top:10px"><table class="plain"><thead><tr><th>Taken</th><th>Type</th><th>By</th><th>Rows</th><th></th></tr></thead><tbody id="bkBody"><tr><td colspan="5" class="hint">Loading…</td></tr></tbody></table></div></div>';
+    if ($("ddOpen")) $("ddOpen").onclick = docDatesBox;
     drawChaseSettings(); loadStaff(); drawSections(); loadBackups(); loadTidy(); refreshImportStatus().then(function () { if (view === "settings") drawImports(); });
 
     function tidyText(r) {

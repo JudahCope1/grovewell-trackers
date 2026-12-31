@@ -4,6 +4,7 @@ What changed in Grovewell Trackers with each upload, newest first. The code afte
 
 ## 31 December 2026
 
+- **build 31f**: Each Right to Rent document can have its own default expiry date, set by an admin.
 - **build 31e**: The NEW label shows in full on narrower screens.
 - **build 31d**: One chase period for every tracker. Tables fit any screen width without sideways scrolling; columns that don't fit are tucked away with a Show them button.
 - **build 31c**: Changing the chaser days now shows Save and Cancel, in each tracker and on the Settings page.

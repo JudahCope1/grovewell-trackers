@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-31e">
+<meta name="gw-build" content="2026-12-31f">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -633,6 +633,7 @@ button.stg:is(:hover,:focus-visible),.grid tr:not(.narow) button.vac:is(:hover,:
 .hn:hover,.hn:focus-visible{text-decoration:none}.hstat:hover:not([disabled]),.hbig:hover{background:var(--hov)}
 .grid tr:not(.narow) .chased:is(:hover,:focus-visible){background:var(--hov);border-radius:5px}   /* no wider: it sits right under the chaser bar */
 #chaseMenu .evb{display:flex;justify-content:flex-end;gap:6px;padding:4px 10px 6px}#chaseMenu .evb.hidden{display:none}#chEvery{padding:12px 14px}#chEvery .evb{margin-left:12px}
+.chd{float:right;margin-left:14px;color:var(--muted);font-weight:500;font-size:12.5px}
 /* Snug: a narrower screen. Smaller gaps and chips, so every column still fits */
 #grid.snug td{padding-left:6px;padding-right:6px}#grid.snug th{padding-left:6px;padding-right:6px;font-size:12px}#grid.snug :is(td,th).menu{padding:4px 0 4px 14px}
 #grid.snug th .labs{display:block}#grid.snug th .labs i{display:none}#grid.snug th .labs .lab{overflow:hidden;text-overflow:ellipsis}
@@ -708,6 +709,7 @@ button.stg:is(:hover,:focus-visible),.grid tr:not(.narow) button.vac:is(:hover,:
           <div class="mhead">Columns</div>
           <button id="viewColsBtn">Show or hide columns (just for you)</button>
           <button class="adminonly" id="manageColsBtn">Manage columns (for everyone)</button>
+          <button class="hidden" id="docDatesBtn">Default expiry dates</button>
           <div id="chaseMenu" class="hidden"><div class="mhead">Chasers (all trackers)</div>
           <label><span>Due after</span><span><input type="number" id="chaseEvery" min="1" max="90" style="width:58px" aria-label="Days before a chaser is due"> days</span></label><span class="evb hidden"><button type="button" class="btn primary small" data-ev="save">Save</button> <button type="button" class="btn small" data-ev="cancel">Cancel</button></span></div>
           <div class="mhead">Rows</div>
@@ -738,10 +740,10 @@ button.stg:is(:hover,:focus-visible),.grid tr:not(.narow) button.vac:is(:hover,:
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-31e"></script>
+<script src="core.js?v=2026-12-31f"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-31e"></script>
+<script src="app.js?v=2026-12-31f"></script>
 </body>
 </html>

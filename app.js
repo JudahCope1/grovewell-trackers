@@ -23,7 +23,7 @@
   var me = { email: "", name: "", is_admin: false };
   var sections = [], cur = null, records = [], rules = [], batches = [], channel = null;
   var prefs = null;
-  var F = { view: "active", prog: "all", batch: "", search: "", step: null };
+  var F = { view: "active", batch: "", search: "", step: null, by: {} };
   var byId = {};
   var view = "home", selected = {}, undoStack = [], commentCounts = {}, dupes = [], dupesFor = null;
   var MENU_W = 64;
@@ -442,9 +442,9 @@
     selected = {}; F.special = null; F.only = null; F.onlyLabel = ""; dupesFor = null; picked = {};
     if (!quiet) { try { localStorage.setItem("gw:" + me.email + ":lastSection", id); } catch (e) { /* ignore */ } renderSidebar(); }
     loadPrefs();
-    F.batch = ""; F.search = ""; F.step = null; $("fSearch").value = "";
+    F.batch = ""; F.search = ""; F.step = null; F.by = {}; byPop(false); $("fSearch").value = "";
     // Every visit starts fresh: top of the list, default filters, landlord groups folded up.
-    F.view = "active"; F.prog = "all"; $("fView").value = "active"; perNow = perDefault();
+    F.view = "active"; $("fView").value = "active"; perNow = perDefault();
     prefs.summary = false;   // the Summary panel only opens when you click it, never by itself
     freshView = true; $("gridwrap").scrollTop = 0; $("gridwrap").scrollLeft = 0;
     fillSearchIn();
@@ -794,34 +794,9 @@
     var p = function (n) { return (n < 10 ? "0" : "") + n; };
     return p(d.getDate()) + "/" + p(d.getMonth() + 1) + "/" + d.getFullYear() + " " + p(d.getHours()) + ":" + p(d.getMinutes());
   }
-  $("fView").addEventListener("change", function () { F.view = this.value; render(); });
-  // The buttons above the table: one click each, with how many rows are in it.
-  function renderPills() {
-    var act = records.filter(function (r) { return !C.isIgnored(r, rules); }), steps = C.stepIds(cur).length > 0, n = { all: act.length, ours: 0, wait: 0, "4": 0, exp: 0 };
-    act.forEach(function (r) {
-      var g = steps ? C.progressGroup(cur, r) : null;
-      if (g === "wait") n.wait++; else if (g === "done") n["4"]++; else if (g) n.ours++;
-      if (specialMatch(r, "expired")) n.exp++;
-    });
-    var list = [["all", "All"]].concat(steps ? [["ours", "To do"], ["wait", "Waiting"], ["4", "Done"]] : [], warnCols(cur).length ? [["exp", "Expired"]] : []);
-    n.ended = records.filter(C.isEnded).length;
-    if (n.ended || F.view === "ended") list.push(["ended", "Ended"]);
-    var PT = { all: aboutSec(cur), ours: "The next step on these is yours. Click the stage to see what to do.", wait: "You've done your part on these. Click the stage to see when they were last contacted, or to chase.",
-      "4": "Every step is ticked. Nothing to do.", exp: "The expiry date on these has passed, whatever stage they're at.", ended: "Finished with, and kept for the record." };
-    var own = F.only || F.special || F.step;   // a list opened from somewhere else: none of the buttons is what you're seeing
-    $("sectAbout").textContent = PT[own ? "all" : F.view === "ended" ? "ended" : F.view === "active" ? F.prog : "all"] || PT.all;   // one line on what you're looking at
-    $("pills").innerHTML = list.map(function (p) {
-      var on = !own && (p[0] === "ended" ? F.view === "ended" : F.view !== "ended" && F.prog === p[0]);
-      return '<button data-pill="' + p[0] + '" class="' + (on ? "on " : "") + (p[0] === "exp" && n.exp ? "exp " : "") + (n[p[0]] ? "" : "zero") + '" aria-pressed="' + on + '" title="' + esc(p[0] === "all" ? "Everything in this tracker" : PT[p[0]]) + '">' + ({ ours: '<i class="pd you"></i>', wait: '<i class="pd wait"></i>', "4": '<i class="pd done"></i>' }[p[0]] || "") + p[1] + "<b>" + n[p[0]] + "</b></button>";
-    }).join("");
-  }
-  $("pills").addEventListener("click", function (e) {
-    var b = e.target.closest("[data-pill]"); if (!b) return;
-    var pk = b.getAttribute("data-pill");
-    if (pk === "ended") { F.view = "ended"; F.prog = "all"; } else { F.prog = pk; if (F.view === "ended") F.view = "active"; }
-    $("fView").value = F.view; F.only = null; F.onlyLabel = ""; F.special = null; F.step = null; picked = {};
-    $("gridwrap").scrollTop = 0; render();
-  });
+  $("fView").addEventListener("change", function () { F.view = this.value; if (F.view === "ended") { F.by.__status = "ended"; byText.__status = "Ended"; } else if (F.by.__status === "ended") delete F.by.__status; render(); });
+  // One line on what you're looking at, under the title.
+  function renderAbout() { $("sectAbout").textContent = F.view === "ended" ? "Finished with, and kept for the record." : aboutSec(cur); }
   $("fitBtn").addEventListener("click", function () {
     var had = Object.keys(prefs.widths).length || showAll;
     showAll = false; prefs.widths = {}; savePrefs(); $("gridwrap").scrollLeft = 0; render();
@@ -871,12 +846,169 @@
   });
   if ($("unfoldAll")) $("unfoldAll").addEventListener("click", function () { prefs.folded = {}; savePrefs(); render(); });
 
+  // ================================================================= Filter by
+  // One "Filter by" button in every tracker (the user picked this layout, 31 Dec 2026; it replaced the All / To do / Waiting / Done buttons).
+  // What it offers comes from the tracker's own columns. Choices add up, show at once, and are gone when you leave the tracker.
+  var ISO = /^\d{4}-\d{2}-\d{2}$/, byText = {}, byAt = "";   // the words chosen, and the field that's open in the box
+  function byOn() { return Object.keys(F.by).length; }
+  function landCol(sec) { return C.columnsOf(sec).filter(function (c) { return c.kind === "text" && !isContactCol(c) && (c.id === "company" || /landlord/i.test(c.label)); })[0]; }
+  function mailCol(sec) { return C.columnsOf(sec).filter(function (c) { return c.kind === "text" && /e-?mail/i.test(c.id + " " + c.label); })[0]; }
+  // Right to Rent has no landlord column: it's looked up by address in the sections that do (Landlord Insurance, then Licensing).
+  var lands = null, landsAt = 0, landsBusy = null;
+  function needLands() { return !!cur && !!colById("property") && !landCol(cur) && sections.some(function (s) { return landCol(s) && colByIdIn(s, "property"); }); }
+  function loadLands() {
+    if (landsBusy || (lands && Date.now() - landsAt < 60000)) return landsBusy || Promise.resolve();
+    landsBusy = loadAll().then(function (all) {
+      var map = {};
+      sections.forEach(function (s) {
+        var lc = landCol(s), mc = mailCol(s); if (!lc || !colByIdIn(s, "property")) return;
+        all.records.forEach(function (r) {
+          if (r.section_id !== s.id || C.isEnded(r)) return;
+          var a = addrParts((r.fields || {}).property), n = String(r.fields[lc.id] || "").trim(), m = mc ? String(r.fields[mc.id] || "").trim() : ""; if (!a.line || !(n || m)) return;
+          (map[a.line] = map[a.line] || []).push({ pc: a.pc, n: n, m: m });
+        });
+      });
+      lands = map; landsAt = Date.now(); landsBusy = null;
+    }, function (e) { landsBusy = null; throw e; });
+    return landsBusy;
+  }
+  function landOf(r) {
+    var a = addrParts(r.fields.property), l = ((lands || {})[a.line] || []).filter(function (x) { return x.pc === a.pc || !x.pc || !a.pc; });
+    return { n: (l.filter(function (x) { return x.n; })[0] || {}).n || "", m: (l.filter(function (x) { return x.m; })[0] || {}).m || "" };
+  }
+  function byFields() {
+    var out = [], rows = records, all = cols().filter(function (c) { return c.kind !== "step" && c.visible !== false; }), lc = landCol(cur), mc = lc && mailCol(cur), far = needLands();
+    if (lc) out.push({ id: lc.id, label: "Landlord" }); else if (far) out.push({ id: "__land", label: "Landlord" });
+    if (mc) out.push({ id: mc.id, label: "Landlord email", mail: true }); else if (far) out.push({ id: "__lmail", label: "Landlord email" });
+    if (C.progressIds(cur).length) { out.push({ id: "__status", label: C.tenantOptional(cur) ? "Tenant status" : "Status" }); out.push({ id: "__left", label: "Outstanding" }); }
+    all.filter(function (c) { return c.kind === "date" && (C.expiryCols(cur).indexOf(c) >= 0 || c.warn || c.due || /^expiry/.test(c.id)); }).forEach(function (c) {
+      if (rows.some(function (r) { return ISO.test(r.fields[c.id] || ""); })) out.push({ id: c.id, label: shortLabel(c), date: "ahead" });
+    });
+    if (C.emailPlan(cur).enabled) out.push({ id: "__chase", label: "Chaser" });
+    all.forEach(function (c) {
+      if (c.kind !== "text" || c === lc || isContactCol(c) || /note|info|comment/i.test(c.id + " " + c.label)) return;
+      var n = 0, d = {}; rows.forEach(function (r) { var v = C.norm(r.fields[c.id] || ""); if (v) { n++; d[v] = 1; } });
+      var k = Object.keys(d).length; if (k && k * 1.3 <= n) out.push({ id: c.id, label: shortLabel(c) });   // only details that repeat are worth filtering by
+    });
+    all.filter(function (c) { return c.kind === "date" && !out.some(function (x) { return x.id === c.id; }); }).forEach(function (c) { if (rows.some(function (r) { return ISO.test(r.fields[c.id] || ""); })) out.push({ id: c.id, label: shortLabel(c), date: "back" }); });
+    if (all.some(isContactCol)) out.push({ id: "__contact", label: "Contact details" });
+    if (all.some(function (c) { return c.kind === "longtext"; })) out.push({ id: "__notes", label: "Notes" });
+    if (rows.some(function (r) { return r.is_new; })) out.push({ id: "__new", label: "New" });
+    return out;
+  }
+  function byFixed(f) {
+    if (f.date === "back") return [["l30", "In the last 30 days"], ["l365", "In the last 12 months"], ["old", "More than 12 months ago"], ["next", "Still to come"], ["none", "No date"]];
+    if (f.id === "__notes") return [["yes", "Has notes"], ["no", "No notes"]];
+    if (f.id === "__new") return [["yes", "Came in with the latest import"]];
+    if (f.date) return [["past", "Expired"], ["30", "In the next 30 days"], ["60", "In the next 60 days"], ["90", "In the next 90 days"], ["none", "No date"]];
+    if (f.id === "__chase") return [["due", "Due now"], ["wait", "Not due yet"]];
+    if (f.id === "__contact") return [["mail", "Has an email address"], ["nomail", "No email address"], ["nophone", "No phone number"]];
+    if (f.id === "__status") return [["ours", "To do"], ["wait", "Waiting"], ["done", "Done"], ["notenant", "No tenant yet"], ["na", "N/A"], ["ended", "Ended"]];
+    return null;
+  }
+  // What a row has for a field, as a list: it can have two emails, or several things outstanding.
+  function byVals(r, id) {
+    var out = [], seen = {}, put = function (t) { t = String(t || "").trim(); var k = C.norm(t); if (k && !seen[k]) { seen[k] = 1; out.push({ k: k, t: t }); } };
+    if (id === "__land") put(landOf(r).n);
+    else if (id === "__left") {
+      if (C.isNA(cur, r) || C.isIgnored(r, rules) || C.progressGroup(cur, r) === "done") return out;
+      var si = stageInfo(r), tc = C.todoCol(cur); if (si) put(si.text);
+      if (tc) C.todoItems(r, tc.id).forEach(function (x) { if (!x.d) put(x.t); });
+    } else {
+      var mail = id === "__lmail" || isContactCol(colById(id) || { kind: "" }), v = id === "__lmail" ? landOf(r).m : (r.fields || {})[id];
+      if (mail) String(v || "").split(/[;,\s]+/).forEach(function (x) { if (/@/.test(x)) put(x.toLowerCase()); }); else put(v);
+    }
+    return out;
+  }
+  function byContact(r, re) { return cols().some(function (c) { return isContactCol(c) && re.test(c.id + " " + c.label) && String(r.fields[c.id] || "").trim(); }); }
+  function byMatch(r, id, v) {
+    if (id === "__status") return v === "ended" ? C.isEnded(r) : v === "na" ? C.isNA(cur, r) : v === "notenant" ? C.noTenant(cur, r) : specialMatch(r, "g_" + v)   /* the same as the numbers on Home */;
+    if (id === "__chase") return v === "due" ? specialMatch(r, "chase") : !C.isNA(cur, r) && C.chaseState(cur, r).state === "waiting";
+    if (id === "__contact") return v === "nomail" ? !byContact(r, /mail/i) : v === "nophone" ? !byContact(r, /phone|mobile|tel/i) : byContact(r, /mail/i);
+    if (id === "__new") return !!r.is_new;
+    if (id === "__notes") return (v === "yes") === cols().some(function (c) { return c.kind === "longtext" && String(r.fields[c.id] || "").trim(); });
+    var c = colById(id);
+    if (c && c.kind === "date") {
+      var x = r.fields[id] || ""; if (!ISO.test(x)) return v === "none"; if (v === "none") return false;
+      if (v.indexOf("by:") === 0) return x <= v.slice(3);
+      var d = daysUntil(x); if (v === "next") return d > 0; if (v === "old") return d < -365; if (v.charAt(0) === "l") return d <= 0 && d >= -v.slice(1); return v === "past" ? d < 0 : d >= 0 && d <= +v;
+    }
+    var l = byVals(r, id); return v === "__none" ? !l.length : l.some(function (y) { return y.k === v; });
+  }
+  // The choices for one field, each with how many rows it would leave given everything else that's chosen.
+  function byOptions(f) {
+    var fixed = byFixed(f), on = F.by[f.id], keepBy = F.by, keepView = F.view;
+    if (fixed) return fixed.map(function (o) {
+      F.by = Object.assign({}, keepBy); F.by[f.id] = o[0]; if (f.id === "__status") F.view = o[0] === "ended" ? "ended" : keepView === "ended" ? "active" : keepView;
+      var n = records.filter(function (r) { return matchesFilters(r); }).length; F.by = keepBy; F.view = keepView;
+      return { v: o[0], t: o[1], n: n };
+    }).filter(function (o) { return o.n || o.v === on; });
+    var seen = {}, blank = 0;
+    records.forEach(function (r) { if (!matchesFilters(r, f.id)) return; var l = byVals(r, f.id); if (!l.length) blank++; l.forEach(function (x) { (seen[x.k] = seen[x.k] || { v: x.k, t: x.t, n: 0 }).n++; }); });
+    var out = Object.keys(seen).map(function (k) { return seen[k]; }).sort(function (x, y) { return f.id === "__left" ? y.n - x.n : x.t.localeCompare(y.t, undefined, { numeric: true, sensitivity: "base" }); });
+    if (on && on !== "__none" && !seen[on]) out.unshift({ v: on, t: byText[f.id] || on, n: 0 });
+    if (f.id !== "__left" && (blank || on === "__none")) out.push({ v: "__none", t: f.id === "__land" || f.id === "__lmail" ? "Not known" : "Blank", n: blank });
+    return out;
+  }
+  // Two steps (the user's pick): what to filter by on the left, with what's chosen under each name; its choices on the right.
+  function drawBy() {
+    var fs = byFields(), f = fs.filter(function (x) { return x.id === byAt; })[0], top = $("byCats").scrollTop;
+    $("byCats").innerHTML = fs.map(function (x) {
+      return '<button type="button" data-bc="' + esc(x.id) + '" class="' + (x === f ? "at " : "") + (F.by[x.id] ? "on" : "") + '" aria-expanded="' + (x === f) + '"><span>' + esc(x.label) + (F.by[x.id] ? "<b>" + esc(byText[x.id]) + "</b>" : "") + "</span><i>›</i></button>"; }).join("");
+    $("byCats").scrollTop = top; $("byPop").classList.toggle("two", !!f); $("byClear").disabled = !byOn();
+    if (!f) { $("byVals").innerHTML = ""; return; }
+    var head = '<button type="button" class="linkbtn" id="byBack">‹ Back</button><div class="byh">' + esc(f.label) + "</div>";
+    if (/^__l(and|mail)$/.test(f.id) && !lands) { $("byVals").innerHTML = head + '<p class="hint">Loading…</p>'; return; }
+    var opts = byOptions(f), on = F.by[f.id] || "";
+    $("byVals").innerHTML = head + (opts.length > 10 ? '<input type="search" id="byFind" placeholder="Type to find…" aria-label="Find" autocomplete="off">' : "") + '<div class="byopts">' + byList(f, opts) + "</div>" +
+      (f.date === "ahead" ? '<label class="bydt">Expiring by <input type="text" id="byDate" data-date placeholder="--/--/----" value="' + esc(on.indexOf("by:") === 0 ? C.showDate(on.slice(3)) : "") + '"></label>' : "");
+  }
+  function byList(f, opts) {
+    var q = C.norm($("byFind") ? $("byFind").value : "").split(" ").filter(Boolean), l = opts.filter(function (o) { var t = C.norm(o.t); return q.every(function (w) { return t.indexOf(w) >= 0; }); });
+    return (F.by[f.id] ? '<button type="button" data-bv=""><span>Any</span></button>' : "") + (l.length ? l.map(function (o) { return '<button type="button" data-bv="' + esc(o.v) + '" data-t="' + esc(o.t) + '"' + (o.v === F.by[f.id] ? ' class="on"' : "") + "><span>" + (o.v === F.by[f.id] ? "✓ " : "") + esc(o.t) + "</span><i>" + o.n + "</i></button>"; }).join("") : '<p class="hint">Nothing to pick.</p>');
+  }
+  function byPop(open, at) {
+    var p = $("byPop"); byAt = at || "";
+    p.classList.toggle("hidden", !open); $("byBtn").setAttribute("aria-expanded", String(!!open)); if (!open) return;
+    drawBy();
+    if (needLands()) { var sec = cur; loadLands().then(function () { if (cur === sec && !p.classList.contains("hidden") && /^__l(and|mail)$/.test(byAt) && !$("byFind")) drawBy(); }, function () { toast("Couldn't look up the landlords. Close the box and try again.", true); }); }
+  }
+  function bySet(id, v, t) {
+    if (v) { F.by[id] = v; byText[id] = t; } else delete F.by[id];
+    if (id === "__status") { F.view = v === "ended" ? "ended" : F.view === "ended" ? "active" : F.view; $("fView").value = F.view; }
+    $("gridwrap").scrollTop = 0; render();
+  }
+  function byClear() { F.by = {}; if (F.view === "ended") { F.view = "active"; $("fView").value = "active"; } $("gridwrap").scrollTop = 0; render(); if (!$("byPop").classList.contains("hidden")) drawBy(); }
+  function renderByBar() {
+    var n = byOn(), bar = $("byBar"); $("byBtn").classList.toggle("on", !!n); bar.classList.toggle("hidden", !n); if (!n) return;
+    bar.innerHTML = byFields().filter(function (f) { return F.by[f.id]; }).map(function (f) { return '<button type="button" class="bych" data-ch="' + esc(f.id) + '" title="Click to change it">' + esc(f.label + ": " + (byText[f.id] || "")) + "</button>"; }).join("") + '<button type="button" class="linkbtn" id="byAdd">+ Add another</button><button type="button" class="linkbtn" id="byX">Clear filters</button>';
+  }
+  $("byBar").addEventListener("click", function (e) { var c = e.target.closest(".bych"); if (e.target.closest("#byX")) byClear(); else if (e.target.closest("#byAdd")) byPop(true); else if (c) byPop(true, c.getAttribute("data-ch")); });
+  $("byBtn").addEventListener("click", function () { byPop($("byPop").classList.contains("hidden")); });
+  $("byDone").addEventListener("click", function () { byPop(false); $("byBtn").focus(); });
+  $("byClear").addEventListener("click", byClear);
+  $("byPop").addEventListener("click", function (e) {
+    var c = e.target.closest("[data-bc]"), o = e.target.closest("[data-bv]");
+    if (e.target.closest("#byBack")) { byAt = ""; drawBy(); }
+    else if (c) { byAt = c.getAttribute("data-bc"); drawBy(); if ($("byFind") && window.innerWidth > 640) $("byFind").focus(); }
+    else if (o) { var v = o.getAttribute("data-bv"), sc = $("byVals").querySelector(".byopts").scrollTop, q = $("byFind") ? $("byFind").value : ""; bySet(byAt, v, o.getAttribute("data-t")); drawBy(); if (q && $("byFind")) { $("byFind").value = q; byRedraw(); } $("byVals").querySelector(".byopts").scrollTop = sc; }
+  });
+  function byRedraw() { var f = byFields().filter(function (x) { return x.id === byAt; })[0]; if (f) $("byVals").querySelector(".byopts").innerHTML = byList(f, byOptions(f)); }
+  $("byPop").addEventListener("input", function (e) {
+    if (e.target.id === "byFind") { byRedraw(); return; }
+    if (e.target.id !== "byDate") return;
+    var iso = /\d{2}\/\d{2}\/\d{4}/.test(e.target.value) ? C.parseDate(e.target.value) : null; if (!iso || F.by[byAt] === "by:" + iso) return;
+    bySet(byAt, "by:" + iso, "by " + C.showDate(iso)); drawBy(); var n = $("byDate"); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); }
+  });
+  document.addEventListener("mousedown", function (e) { if (!e.target.closest(".bybox,#byBar")) byPop(false); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("byPop").classList.contains("hidden")) { byPop(false); $("byBtn").focus(); } });
+
   // ================================================================= which rows, in what order
   // Rows you change stay on screen until you change the filters yourself,
   // even if the change means they no longer match (e.g. you tick the last step while filtered to "in progress").
   var stickyIds = {}, stickySig = "";
   function keep(rec) { if (rec && rec.id) stickyIds[rec.id] = true; }
-  function filterSig() { return JSON.stringify([cur && cur.id, F.view, F.prog, F.batch, F.search, F.step, F.only, F.special, prefs && prefs.searchIn]); }
+  function filterSig() { return JSON.stringify([cur && cur.id, F.view, F.batch, F.search, F.step, F.only, F.special, F.by, prefs && prefs.searchIn]); }
   function visibleRecords() {
     var sig = filterSig();
     if (sig !== stickySig) { stickyIds = {}; stickySig = sig; }
@@ -886,7 +1018,7 @@
       return ok || r.__kept;
     });
   }
-  function matchesFilters(r) {
+  function matchesFilters(r, skipBy) {
     var words = F.search ? F.search.split(" ") : [];
     return (function () {
       var ign = C.isIgnored(r, rules);
@@ -897,14 +1029,7 @@
       if (F.step && !C.stepMatches(cur, r, F.step.col, F.step.kind)) return false;
       if (F.only && F.only.indexOf(r.id) < 0) return false;
       if (F.special && !specialMatch(r, F.special)) return false;
-      if (F.prog !== "all") {
-        if (F.prog === "ours" && !specialMatch(r, "g_ours")) return false;
-        if (F.prog === "wait" && !specialMatch(r, "g_wait")) return false;
-        if (F.prog === "4" && !specialMatch(r, "g_done")) return false;
-        if (F.prog === "exp" && !specialMatch(r, "expired")) return false;   // the date has passed, whatever stage it's at
-        if (F.prog === "due" && !dueAgain(r)) return false;
-        if (F.prog === "open" && isComplete(r)) return false;
-      }
+      for (var bk in F.by) if (bk !== skipBy && !byMatch(r, bk, F.by[bk])) return false;
       if (words.length) {
         var hay = C.norm(searchKeys().map(function (k) { return searchVal(r, k); }).join(" "));
         for (var i = 0; i < words.length; i++) if (hay.indexOf(words[i]) < 0) return false;
@@ -1384,9 +1509,10 @@
     ["Every day", [
       ["Where do I start each day?", "On <b>Home</b>. Click a number under <b>To do</b> to see the rows that need you. Click a row's <b>Stage</b> and it tells you what to do. Then look at <b>Needs attention</b> at the bottom of Home.", "morning begin daily"],
       ["Find a tenant, property, landlord or supplier", "Type in the search bar at the top of <b>Home</b>. It looks in every tracker and shows which one each result is in. Click a result to open that row. Each tracker also has its own search, at the top right.", "search look up where"],
+      ["Show only some rows (filter)", "In any tracker, click <b>Filter by</b> at the top left. Pick what to filter by, such as Landlord, Status, Outstanding or Expiry date, then pick from its choices. For <b>Expiry date</b> you can also type a date to see everything expiring by then. To combine them, pick another, such as one landlord and <b>Expired</b>. The number beside each choice is how many rows it leaves. What you picked shows above the table, with <b>Clear filters</b> to see everything again. Filters also clear when you leave the tracker.<br>Right to Rent looks up the landlord by address in Landlord Insurance and Licensing. <b>Not known</b> means the address isn't in either.", "filter by narrow only show council landlord stage expiry document type month sort"],
       ["What do the numbers on Home mean?", "<b>To do</b> is your turn. <b>Waiting</b> is for someone else to reply. <b>Done</b> has nothing left to do. Each row is in one of those three. <b>Progress</b> is how much of the tracker is Done.<br><b>Expired</b> is separate. It counts every row whose expiry date has passed, finished or not, so those rows are also in To do or Waiting.", "count percent progress bar columns"],
       ["What is Needs attention?", "Things GWt found that may need you: rows that have expired, rows that run out in the next 60 days, possible duplicates, email addresses that look wrong, and ticks with a missing date. <b>Show</b> opens exactly those rows. It hides itself when there's nothing to say.", "worth checking warning problem"],
-      ["See only the rows that need me", "Open a tracker and click <b>To do</b> above the table. <b>All</b> brings every row back.", "filter pills buttons"]
+      ["See only the rows that need me", "Open a tracker, click <b>Filter by</b>, and set the status to <b>To do</b>. <b>Clear filters</b> brings every row back. Or click the number under <b>To do</b> on Home.", "filter status buttons"]
     ]],
     ["Steps and dates", [
       ["Tick or untick a step", "Click it once to mark it done with today's date. Click it again to clear it.", "complete mark finish"],
@@ -1402,7 +1528,7 @@
     ]],
     ["Emails and chasing", [
       ["Email someone", "Click the row's <b>Stage</b>, then <b>Write the email</b>, or click the envelope under <b>Contact</b>. Pick a template and Outlook opens with the email written. Send it from there, then answer <b>Yes</b> at the bottom of the tracker so the date is recorded.", "outlook template send write"],
-      ["Chase someone who hasn't replied", "Click <b>Waiting</b> above the table, then click a row's <b>Stage</b>. It shows when they were last contacted. Click <b>Chase by email</b>, or <b>I've chased them</b> if you phoned. The row then shows how many times you've chased.", "reminder follow up phone call"],
+      ["Chase someone who hasn't replied", "Click <b>Filter by</b> and set the status to <b>Waiting</b>, or set <b>Chaser</b> to <b>Due now</b>. Then click a row's <b>Stage</b>. It shows when they were last contacted. Click <b>Chase by email</b>, or <b>I've chased them</b> if you phoned. The row then shows how many times you've chased.", "reminder follow up phone call"],
       ["What is the bar under an emailed step?", "It shows how long you've been waiting for a reply. It starts <b>green</b> on the day you email, turns <b>orange</b> three quarters of the way to your next chaser, and <b>red</b> when a chaser is due. Chasing them starts it again, and it goes once they've replied. Point at it to see the days.", "progress colour green orange red chaser due waiting"],
       ["Make a table fit my screen", "It fits by itself on any screen, in every tracker. If some columns don't fit, the line under the table says how many are hidden, and <b>Show them</b> brings them back with a sideways scroll. If you've dragged a column wider, click <b>Snap columns to fit</b> at the bottom right.", "scroll bar sideways width small laptop hidden missing column snap resize"],
       ["Change how long before a chaser is due", "Open any tracker, click <b>Settings</b> at the top right, and change the number of days under <b>Chasers</b>. Click <b>Save</b>, or <b>Cancel</b> to leave it as it was. It's also in <b>Settings</b> in the side menu. It's one number for every tracker and for everyone. Only admins can change it.", "period days setting bar often save cancel"],
@@ -1423,7 +1549,7 @@
       ["Say nothing is needed for a whole row", "Click its <b>Stage</b>, then <b>Mark as N/A…</b>. The row goes grey and gets no reminders, even if an expiry date passes. The reason goes into its notes. If you already have the document, don't use N/A: tick it as done and put in the expiry date.", "not applicable not needed grey"],
       ["Why can't I change anything on a grey row?", "The row is N/A, so it's locked. Click <b>N/A</b> under Stage, then <b>Take N/A off</b>.", "locked tick step date edit remove n/a undo"],
       ["Take out a tenant or property that has left", "Click <b>⋯</b> at the start of the row, then <b>End…</b>. Its ticks and notes are kept. If you choose <b>Property no longer managed</b>, it also offers that property's rows in the other trackers.", "moved out leave remove"],
-      ["Get back something I ended", "Click <b>Ended</b> above the table. Click <b>⋯</b> on the row, then <b>Bring back from Ended</b>.", "restore return"],
+      ["Get back something I ended", "Click <b>Filter by</b> and set the status to <b>Ended</b>. Click <b>⋯</b> on the row, then <b>Bring back from Ended</b>.", "restore return"],
       ["What's the difference between N/A, End, Ignore and Delete?", "<b>N/A</b>: still here, but nothing is needed. It stays in the list.<br><b>End</b>: finished with, such as a tenant who left. It's kept under Ended.<br><b>Ignore</b>: hides a row that shouldn't be tracked, even if 10ninety sends it again.<br><b>Delete</b>: only for a row added by mistake.", "remove hide which"]
     ]],
     ["10ninety sync and imports", [
@@ -1438,7 +1564,7 @@
     ["Lists, columns and pages", [
       ["Sort the list", "Click a column heading. Click it again to reverse the order, and a third time to go back to normal.", "order a-z"],
       ["See more or fewer rows on a page", "Change <b>Rows per page</b> at the bottom of a tracker. That lasts until you open a tracker again. To keep it, click <b>Make this my default</b> beside it.", "20 50 100 all"],
-      ["A row or a column is missing", "Click <b>All</b> above the table, clear the search box, and click <b>Show all</b> if you see it. The row may also be on another page, or under <b>Ended</b> or ignored (bottom left). For columns, click <b>Settings</b>, then <b>Show or hide columns</b>.", "can't find disappeared gone hidden"],
+      ["A row or a column is missing", "Click <b>Clear filters</b> above the table if you see it, clear the search box, and click <b>Show all</b> if you see it. The row may also be on another page, or it may be ended (<b>Filter by</b>, then the status <b>Ended</b>) or ignored (bottom left). For columns, click <b>Settings</b>, then <b>Show or hide columns</b>.", "can't find disappeared gone hidden"],
       ["Update several rows at once", "Tick the boxes at the start of the rows. A bar appears with everything you can do to them together.", "bulk many select"],
       ["Two rows look like the same one", "Click <b>Settings</b> at the top right of the tracker, then <b>Possible duplicates</b>. It shows each pair side by side so you can choose what to keep.", "duplicate merge double"],
       ["Get a copy in Excel", "Open the tracker, click <b>Settings</b>, then <b>Export to Excel</b>.", "download spreadsheet print"]
@@ -1651,9 +1777,8 @@
         : waiting ? "No exact matches - trying smart search…" : "No matches, even with smart search";
     }
     var total = records.length, endedN = records.filter(C.isEnded).length, ignoredN = records.filter(function (r) { return C.isIgnored(r, rules); }).length - endedN;
-    // The buttons above the table already say how many rows there are, so a count shows here only when a search or filter changes it.
     var base = F.view === "active" ? total - ignoredN - endedN : F.view === "ended" ? endedN : F.view === "ignored" ? ignoredN : total;
-    var countText = F.only ? "" : F.search || F.step || F.special || F.batch ? "Showing " + list.length + " of " + base + " " + noun() : F.view === "active" || F.view === "ended" ? "" : base + " " + (base === 1 ? noun().replace(/ies$/, "y").replace(/s$/, "") : noun());
+    var countText = F.only && !byOn() ? "" : F.search || F.step || F.special || F.batch || byOn() ? "Showing " + list.length + " of " + base + " " + noun() : base + " " + (base === 1 ? noun().replace(/ies$/, "y").replace(/s$/, "") : noun());
     var nk = list.filter(function (r) { return r.__kept; }).length;
     var stale = nk || (!aiNote && freshOrder(list).some(function (r, i) { return r !== list[i]; }));
     $("shown").innerHTML = (countText ? "<span>" + esc(countText) + "</span>" : "") +
@@ -1663,8 +1788,8 @@
     if (tucked.length) $("shown").insertAdjacentHTML("beforeend", '<span class="tuckn" title="' + esc(tucked.join(", ")) + '">' + tucked.length + " column" + (tucked.length === 1 ? "" : "s") + ' hidden to fit this screen <button type="button" class="linkbtn" id="tuckBtn">Show ' + (tucked.length === 1 ? "it" : "them") + "</button></span>");
     if ($("tuckBtn")) $("tuckBtn").onclick = function () { showAll = true; render(); };
     if ($("tidyBtn")) $("tidyBtn").onclick = tidyList;
-    if ($("ignBtn")) $("ignBtn").onclick = function () { F.view = "ignored"; $("fView").value = "ignored"; F.prog = "all"; $("gridwrap").scrollTop = 0; render(); };
-    renderPills(); renderSummary();
+    if ($("ignBtn")) $("ignBtn").onclick = function () { F.view = "ignored"; $("fView").value = "ignored"; delete F.by.__status; $("gridwrap").scrollTop = 0; render(); };
+    renderAbout(); renderSummary(); renderByBar();
     list = pageOf(list); renderPager();   // from here on, just the rows on this page
     var sortCol = prefs.sort && prefs.sort.col;
     var firstShownText = shown.filter(function (c) { return c.kind !== "step" && c.kind !== "steps" && c.kind !== "contact" && c.kind !== "stage"; })[0];
@@ -1679,7 +1804,7 @@
     var token = ++renderToken;
     lastGroups = [];
     if (!list.length) {
-      body = '<tr><td colspan="' + span + '" class="empty-state">' + (records.length ? (F.search ? "Nothing matches your search." : F.only || F.special || F.step || F.batch || F.view !== "active" ? "Nothing matches these filters." : { ours: "Nothing for you to do here ✓", wait: "Nothing is waiting on anyone ✓", "4": "Nothing is finished yet.", exp: "Nothing has expired ✓" }[F.prog] || "Nothing to show.") :
+      body = '<tr><td colspan="' + span + '" class="empty-state">' + (records.length ? (F.search ? "Nothing matches your search." : F.only || F.special || F.step || F.batch || byOn() || F.view !== "active" ? "Nothing matches these filters." : "Nothing to show.") :
         "No " + noun() + " yet. Bring them in with Settings, then Import a file" + (me.is_admin ? " (or bring across your desktop tracker's data there)" : "") + ", or add one with + Add " + oneNoun(1) + ".") + "</td></tr>";
     } else if (groupColId()) {
       var groups = simpleGroups(list, groupColId());
@@ -4177,7 +4302,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     if (st.state === "issue") return "Issue: " + shortLabel(st.step);
     return st.left ? (st.left.length > 1 ? st.left.length + " things outstanding" : st.left[0].t) : (st.state === "none" && r.meta && r.meta.renewal ? "Renewal: " : "") + stagePhrase(st.step);
   }
-  // ---------- Home: one row per section. The same names and counts as the buttons above each tracker.
+  // ---------- Home: one row per section. The same names as Status in each tracker's Filter by.
   var HOME_COLS = [["g_ours", "To do", "Your turn to act"], ["g_wait", "Waiting", "Someone else to reply"], ["g_done", "Done", "Nothing left to do"], ["expired", "Expired", "Expiry date passed"]];
   function drawJobs(info) {
     var th = function (name, means) { return '<th scope="col">' + name + "<small>" + means + "</small></th>"; };

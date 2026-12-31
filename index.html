@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-31g">
+<meta name="gw-build" content="2026-12-31h">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -502,13 +502,6 @@ tr.subhead td{background:#f3f5f9;font-weight:600;color:var(--muted);font-size:12
 #secView .tools{border:1px solid var(--line);border-bottom:1px solid var(--line2);border-radius:14px;padding:12px 16px}
 #secView .tools{align-items:center;gap:10px}
 #secView .actions{position:relative}
-#pills{display:flex;gap:2px;flex-wrap:wrap}
-#pills button{border:0;background:none;border-radius:8px;padding:6px 11px;font-size:14px;color:#3b4658;cursor:pointer;white-space:nowrap}
-#pills button b{font-weight:600;margin-left:6px;color:var(--muted)}
-#pills button:hover{background:var(--hov)}
-#pills button.on{background:var(--nav);color:#fff}#pills button.on b{color:#cfd8e6}
-#pills button.exp:not(.on),#pills button.exp:not(.on) b{color:#b42318}
-#pills button.zero:not(.on),#pills button.zero:not(.on) b{color:#a2acba}
 .searchbox{display:flex;flex:1 1 300px;min-width:260px;max-width:480px;margin-left:auto;border:1px solid var(--line);border-radius:8px;background:#fff}
 .searchbox:focus-within{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .searchbox select,.searchbox input{border:0;background:none;outline:none!important;min-width:0}
@@ -568,7 +561,6 @@ body:has(.mailbar) #toast{bottom:84px}
 #secMenu .mhead{font-size:11px;font-weight:600;color:var(--muted);padding:10px 10px 2px}#secMenu .mhead:first-child{padding-top:4px}
 .pd{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px}
 .pd.you{background:#3b78e0}.pd.wait{background:#e59a1c}.pd.done{background:#3aa166}
-#pills button[data-pill=exp]{margin-left:10px}
 .tk.nxy{border:1px solid #6f9deb;background:#f1f6ff;color:#1d4fae}
 .ic.nxy .icb{border:1px solid #6f9deb;background:#f1f6ff}.ic.nxy,.ic.nxy .icl{color:#1d4fae}.ic.nxy .icl{font-weight:600}
 .spop{width:min(330px,82vw);padding:4px}.spop .sp-t{font-weight:700;font-size:15px}.spop p{margin:6px 0 0;line-height:1.45}.spop .sp-b{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
@@ -633,6 +625,14 @@ button.stg:is(:hover,:focus-visible),.grid tr:not(.narow) button.vac:is(:hover,:
 .grid tr:not(.narow) .chased:is(:hover,:focus-visible){background:var(--hov);border-radius:5px}   /* no wider: it sits right under the chaser bar */
 #chaseMenu .evb{display:flex;justify-content:flex-end;gap:6px;padding:4px 10px 6px}#chaseMenu .evb.hidden{display:none}#chEvery{padding:12px 14px}#chEvery .evb{margin-left:12px}
 .chd{float:right;margin-left:14px;color:var(--muted);font-weight:500;font-size:12.5px}
+.bybox{position:relative}#byBtn{white-space:nowrap}#byBtn.on{border-color:#6f9deb;background:#f1f6ff;color:#1d4fae}
+#byPop{position:absolute;left:0;top:calc(100% + 6px);z-index:46;width:250px;max-width:calc(100vw - 84px);box-sizing:border-box;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(20,30,50,.2);padding:8px}#byPop.two{width:540px}
+.bytwo{display:flex;align-items:stretch}#byCats{flex:0 0 232px;box-sizing:border-box;max-height:min(520px,calc(100vh - 250px));overflow:auto}#byVals{flex:1;min-width:0;display:none;flex-direction:column;max-height:min(520px,calc(100vh - 250px));margin-left:8px;padding-left:8px;border-left:1px solid var(--line2);box-sizing:border-box}.two #byVals{display:flex}
+#byCats button,.byopts button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;border:0;background:none;font:inherit;font-size:14px;text-align:left;padding:7px 10px;border-radius:7px;cursor:pointer;color:inherit;overflow-wrap:anywhere}#byCats button:hover,.byopts button:hover,#byCats button.at{background:var(--hov)}#byCats i,.byopts i{font-style:normal;color:var(--muted)}#byCats b{display:block;font-size:12.5px;font-weight:600;color:#1d4fae}.byopts button.on{color:#1d4fae;font-weight:600}
+.byh{font-size:12px;font-weight:600;color:var(--muted);padding:6px 10px 4px}.byopts{overflow:auto;flex:1;min-height:0}.byopts p{margin:6px 10px}#byFind{margin:0 2px 6px;box-sizing:border-box;width:calc(100% - 4px)}#byBack{display:none;align-self:flex-start;padding:4px 10px}.bydt{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line2);margin-top:4px;padding:8px 4px 2px 10px;font-size:14px}.bydt input{width:120px;box-sizing:border-box}
+.byend{display:flex;justify-content:space-between;margin:8px -8px -8px;padding:9px 12px;border-top:1px solid var(--line2)}
+#byBar{order:5;flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:13px}#byBar.hidden,#byPop.hidden{display:none}.bych{border:0;font:inherit;font-weight:600;color:#1d4fae;background:#e5eefd;border-radius:8px;padding:4px 10px;cursor:pointer}.bych:hover{background:var(--hov)}
+@media (max-width:640px){.bybox{position:static}#secView .tools{position:relative}#byPop,#byPop.two{left:8px;right:8px;top:54px;width:auto;max-width:none}#byCats,#byVals{max-height:44vh}#byCats{flex:1}.two #byCats{display:none}#byVals{margin:0;padding:0;border:0}#byBack{display:block}}
 /* Snug: a narrower screen. Smaller gaps and chips, so every column still fits */
 #grid.snug td{padding-left:6px;padding-right:6px}#grid.snug th{padding-left:6px;padding-right:6px;font-size:12px}#grid.snug :is(td,th).menu{padding:4px 0 4px 14px}
 #grid.snug th .labs{display:block}#grid.snug th .labs i{display:none}#grid.snug th .labs .lab{overflow:hidden;text-overflow:ellipsis}
@@ -722,10 +722,12 @@ button.stg:is(:hover,:focus-visible),.grid tr:not(.narow) button.vac:is(:hover,:
       </div>
     </div>
     <div class="tools">
-      <div id="pills" role="group" aria-label="Show"></div>
+      <div class="bybox"><button type="button" class="btn" id="byBtn" aria-haspopup="true" aria-expanded="false">Filter by ▾</button>
+        <div id="byPop" class="hidden" role="dialog" aria-label="Filter by"><div class="bytwo"><div id="byCats"></div><div id="byVals"></div></div><div class="byend"><button type="button" class="btn small" id="byClear">Clear filters</button><button type="button" class="btn primary small" id="byDone">Done</button></div></div></div>
       <div class="order"><label class="chk" title="Rows from the latest import go to the top"><input type="checkbox" id="fNewTop"> New at top</label>
         <span id="doneLastBox"><label class="chk" title="Finished rows go to the bottom"><input type="checkbox" id="fDoneLast" checked> Done at bottom</label></span></div>
       <div class="searchbox"><select id="fSearchIn" title="Where to search" aria-label="Where to search"></select><input id="fSearch" type="search" placeholder="Search…" aria-label="Search"></div>
+      <div id="byBar" class="hidden"></div>
       <div id="stepChip" class="hidden"></div>
       <div id="bulkBar" class="hidden"></div>
     </div>
@@ -740,10 +742,10 @@ button.stg:is(:hover,:focus-visible),.grid tr:not(.narow) button.vac:is(:hover,:
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-31g"></script>
+<script src="core.js?v=2026-12-31h"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-31g"></script>
+<script src="app.js?v=2026-12-31h"></script>
 </body>
 </html>

@@ -4,6 +4,7 @@ What changed in Grovewell Trackers with each upload, newest first. The code afte
 
 ## 31 December 2026
 
+- **build 31h**: Filter by in every tracker: pick a landlord, status, what's outstanding, expired, expiring by a date and more, and combine them. It replaces the All, To do, Waiting, Done and Expired buttons.
 - **build 31g**: Email templates open as a list to pick from, and have moved into Settings: every tracker's emails on the Settings page, and one tracker's own from its Settings menu. Everyone can open Settings now, but only admins see anything besides the emails.
 - **build 31f**: Each Right to Rent document can have its own default expiry date, set by an admin.
 - **build 31e**: The NEW label shows in full on narrower screens.

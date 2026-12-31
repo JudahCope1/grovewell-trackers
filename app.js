@@ -651,6 +651,34 @@
   function minW(c) { if (c.kind === "steps") return groupW(c); if (c.kind === "contact") return Math.max(70, 22 + 24 * c.parts.length); if (c.kind === "step") return stepW(c); if (c.kind === "stage") return 118; if (c.kind === "contact") return 22 + 24 * c.parts.length; if (c.multi) return 124; return c.kind === "step" ? 92 : c.kind === "date" ? 96 : c.id === "property" ? 150 : c.id === "email" ? 130 : c.id === "phone" ? 112 : c.kind === "longtext" ? 96 : c.kind === "key" ? 120 : 84; }
   // Columns you haven't sized yourself share out the screen width so there's no sideways scroll (when it can fit).
   var fitW = {}, fitTimer = null, fills = false;
+  // On a narrower screen the table first goes "snug" (smaller gaps and chips). If that's still too wide, the least needed columns are tucked
+  // away, and the line under the table names them with a "Show them" button. So no section scrolls sideways unless you ask for it.
+  var snug = false, tucked = [], showAll = false;
+  function snugWord(c) {
+    try { if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d"); measureCtx.font = "600 12px \"Segoe UI\", system-ui, sans-serif";
+      return Math.ceil((shortLabel(c) + (c.sub ? " " + shortLabel(c.sub) : "")).split(/\s+/).reduce(function (m, w) { return Math.max(m, measureCtx.measureText(w).width); }, 0)) + 16; } catch (e) { return 80; }
+  }
+  function snugW(c) {
+    if (c.kind === "steps") return groupW(c); if (c.kind === "contact") return Math.max(66, 14 + 24 * c.parts.length);
+    var phone = window.innerWidth < 560; if (c.kind === "key") return phone ? 112 : 170; if (c.kind === "stage") return phone ? 98 : 122;
+    if (c.kind === "step") return Math.max(c.todo ? 126 : stepAsk(c) ? 98 : 90, snugWord(c));
+    return Math.max(c.kind === "date" ? 80 : c.sub ? 98 : c.kind === "longtext" ? 60 : fitTier(c) === 2 ? 104 : 64, snugWord(c));
+  }
+  // What goes first when there's no room: plain details, other dates, details with a second line, notes, contact, then steps from the left.
+  // The name and Stage always stay; the expiry date goes last. Clicking Stage still shows and ticks the next step.
+  function tuckRank(c) { return c.kind === "key" || c.kind === "stage" || c.id === groupColId() ? 0 : c.warn || /^expiry/.test(c.id) ? 7 : c.kind === "step" || c.kind === "steps" ? 6 : c.kind === "contact" ? 5 : c.kind === "longtext" ? 4 : c.kind === "date" ? 2 : c.sub ? 3 : 1; }
+  function tuck(shown) {
+    tucked = [];
+    var room = tableRoom() - MENU_W - 6, sum = function () { return shown.reduce(function (s, c) { return s + snugW(c) + 1; }, 0); };
+    if (sum() <= room) { showAll = false; return shown; }   // "Show them" is forgotten once there's room
+    if (showAll) return shown;
+    shown.map(function (c, i) { return { c: c, r: tuckRank(c), i: i }; }).filter(function (x) { return x.r; }).sort(function (x, y) { return x.r - y.r || (x.r === 6 || x.r === 2 ? x.i - y.i : y.i - x.i); }).some(function (x) {
+      if (sum() <= room) return true;
+      shown = shown.filter(function (c) { return c !== x.c; }); tucked.push(x);
+    });
+    tucked = tucked.sort(function (x, y) { return x.i - y.i; }).map(function (x) { return x.c.kind === "contact" ? "Contact" : shortLabel(x.c) + (x.c.sub ? " / " + shortLabel(x.c.sub) : ""); });
+    return shown;
+  }
   window.addEventListener("resize", function () { clearTimeout(fitTimer); fitTimer = setTimeout(function () { if (view === "section" && cur) render(); }, 200); });
   // Which columns matter most when squeezing to fit: names and addresses keep their width,
   // dates next, and phone numbers, emails, notes and tick boxes give way first.
@@ -695,7 +723,7 @@
   function hardW0(c) { if (c.kind === "stage") return 96; if (c.kind === "contact") return Math.max(74, 18 + 22 * c.parts.length); return c.multi ? 40 : c.kind === "step" ? 30 : fitTier(c) === 2 ? 90 : c.kind === "date" ? 96 : 36; }
   function tableRoom() { var v = $("secView"), s = v && getComputedStyle(v); return v && v.clientWidth ? v.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - 2 - 16 : window.innerWidth - 240; }   // less the border and scroll bar
   function computeFit(shown) {
-    fitW = {}; fills = false;
+    fitW = {}; fills = false; snug = false;
     // The table is only as wide as what's in it; it squeezes (below) when the screen is too narrow for that.
     var avail = tableRoom() - MENU_W - 6 - shown.length;   // 1px border per column
     var free = shown.filter(function (c) { return !prefs.widths[c.id]; });
@@ -736,9 +764,14 @@
         cs.forEach(function (c) { var room = Math.max(0, w[c.id] - target(c)); var cut = Math.ceil(room * k); w[c.id] -= cut; need -= cut; });
       })();
     });
+    if (need > 0) {   // still too wide: smaller gaps and chips, everyone giving up their share
+      snug = true;
+      var give = free.reduce(function (s, c) { return s + Math.max(0, w[c.id] - snugW(c)); }, 0), part = give ? Math.min(1, need / give) : 0;
+      free.forEach(function (c) { w[c.id] -= Math.ceil(Math.max(0, w[c.id] - snugW(c)) * part); });
+    }
     free.forEach(function (c) { fitW[c.id] = Math.floor(w[c.id]); });
   }
-  function widthOf(c) { if (c.kind === "step" && prefs.widths[c.id]) return Math.max(prefs.widths[c.id], stepW(c)); return prefs.widths[c.id] || fitW[c.id] || baseW(c); }
+  function widthOf(c) { if (c.kind === "step" && prefs.widths[c.id]) return Math.max(prefs.widths[c.id], snug ? snugW(c) : stepW(c)); return prefs.widths[c.id] || fitW[c.id] || baseW(c); }
 
   // ================================================================= toolbar
   function renderToolbar() {
@@ -749,7 +782,7 @@
       return '<option value="' + esc(b.id) + '">' + esc((b.label || when) + " - " + (counts[b.id] || 0) + " added") + "</option>";
     }).join("");
     $("fBatch").value = F.batch;
-    var cp = C.emailPlan(cur); $("chaseMenu").classList.toggle("hidden", !me.is_admin || !cp.enabled); $("chaseEvery").value = cp.every;
+    var cp = C.emailPlan(cur); $("chaseMenu").classList.toggle("hidden", !me.is_admin || !cp.enabled); $("chaseEvery").value = chaseDays();
     var hasSteps = C.stepIds(cur).length > 0;
 
     var conf = cur.confirmed_col && colById(cur.confirmed_col);
@@ -789,14 +822,14 @@
     $("gridwrap").scrollTop = 0; render();
   });
   $("fitBtn").addEventListener("click", function () {
-    var had = Object.keys(prefs.widths).length;
-    prefs.widths = {}; savePrefs(); $("gridwrap").scrollLeft = 0; render();
+    var had = Object.keys(prefs.widths).length || showAll;
+    showAll = false; prefs.widths = {}; savePrefs(); $("gridwrap").scrollLeft = 0; render();
     toast(had ? "Columns put back to fit." : "Columns already fit.");
   });
-  everyBox($("chaseMenu"), function () { return cur; }, function () { secMenu(false); });
+  everyBox($("chaseMenu"), function () { secMenu(false); });
   // Settings menu on the section: everything that isn't needed every day.
   function secMenu(open) {
-    var ce = $("chaseEvery"); if (cur && ce.value !== "" + C.emailPlan(cur).every) { if (!open && !$("secMenu").classList.contains("hidden")) toast("Chaser days not saved."); ce.value = C.emailPlan(cur).every; }   // closed without Save: nothing changes
+    var ce = $("chaseEvery"); if (cur && ce.value !== "" + chaseDays()) { if (!open && !$("secMenu").classList.contains("hidden")) toast("Chaser days not saved."); ce.value = chaseDays(); }   // closed without Save: nothing changes
     $("chaseMenu").querySelector(".evb").classList.add("hidden"); $("secMenu").classList.toggle("hidden", !open); $("secMenuBtn").setAttribute("aria-expanded", String(!!open)); }
   $("secMenuBtn").addEventListener("click", function () { secMenu($("secMenu").classList.contains("hidden")); });
   $("secMenu").addEventListener("click", function (e) { if (e.target.closest("#secMenu>button,#secMenu>a")) secMenu(false); });
@@ -1165,7 +1198,8 @@
     }).join("") + "</div></td>";
   }
   // A tick column is never narrower than a tick with its date, or its heading's longest word, even if it was dragged narrower.
-  function stepW(c) { return c.todo ? 200 : Math.max(c.multi || (cur && isAsk(c) && cols().some(function (x) { return x.multi && x.chaser; })) ? 128 : 112, wordW(c)); }
+  function stepAsk(c) { return c.multi || (cur && isAsk(c) && cols().some(function (x) { return x.multi && x.chaser; })); }
+  function stepW(c) { return c.todo ? 200 : Math.max(stepAsk(c) ? 128 : 112, wordW(c)); }
 
   // Same look in every section: blue icon = we have it; red crossed-out icon = missing (or ticked "Need email address").
   var ICON_PHONE = '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>';
@@ -1368,7 +1402,8 @@
       ["Email someone", "Click the row's <b>Stage</b>, then <b>Write the email</b>, or click the envelope under <b>Contact</b>. Pick a template and Outlook opens with the email written. Send it from there, then answer <b>Yes</b> at the bottom of the tracker so the date is recorded.", "outlook template send write"],
       ["Chase someone who hasn't replied", "Click <b>Waiting</b> above the table, then click a row's <b>Stage</b>. It shows when they were last contacted. Click <b>Chase by email</b>, or <b>I've chased them</b> if you phoned. The row then shows how many times you've chased.", "reminder follow up phone call"],
       ["What is the bar under an emailed step?", "It shows how long you've been waiting for a reply. It starts <b>green</b> on the day you email, turns <b>orange</b> three quarters of the way to your next chaser, and <b>red</b> when a chaser is due. Chasing them starts it again, and it goes once they've replied. Point at it to see the days.", "progress colour green orange red chaser due waiting"],
-      ["Change how long before a chaser is due", "Open the tracker, click <b>Settings</b> at the top right, and change the number of days under <b>Chasers</b>. Click <b>Save</b>, or <b>Cancel</b> to leave it as it was. Or click <b>Settings</b> in the side menu to see every tracker together. It applies to everyone. Only admins can change it.", "period days setting bar often save cancel"],
+      ["Make a table fit my screen", "It fits by itself on any screen, in every tracker. If some columns don't fit, the line under the table says how many are hidden, and <b>Show them</b> brings them back with a sideways scroll. If you've dragged a column wider, click <b>Snap columns to fit</b> at the bottom right.", "scroll bar sideways width small laptop hidden missing column snap resize"],
+      ["Change how long before a chaser is due", "Open any tracker, click <b>Settings</b> at the top right, and change the number of days under <b>Chasers</b>. Click <b>Save</b>, or <b>Cancel</b> to leave it as it was. It's also in <b>Settings</b> in the side menu. It's one number for every tracker and for everyone. Only admins can change it.", "period days setting bar often save cancel"],
       ["Email a landlord about several properties at once", "Click <b>⋯</b> on one of their rows, then <b>One email for all of this landlord's properties</b>. Or tick the rows you want and click <b>Email</b> in the bar that appears.", "bulk many group"],
       ["Outlook didn't open, or the email is empty", "A long email is copied instead of filled in: press Ctrl+V in Outlook. If Outlook doesn't open at all, check that Outlook is your computer's default email app.", "not working blank paste mailto"],
       ["Add or change an email address or phone number", "Click the envelope or the phone under <b>Contact</b>. A line through it means there isn't one saved yet.", "contact missing crossed"],
@@ -1597,7 +1632,7 @@
   var renderToken = 0, FIRST_ROWS = 60;
   function render() {
     if (!cur) return;
-    var shown = shownCols();
+    var shown = tuck(shownCols());
     computeFit(shown);
     var list = sortRecords(visibleRecords());
     var aiNote = "";
@@ -1623,6 +1658,8 @@
       (ignoredN && F.view === "active" && !F.only ? '<button type="button" class="linkbtn" id="ignBtn" title="Show the ignored ' + esc(noun()) + '">' + ignoredN + " ignored</button>" : "") +
       (stale ? '<span class="keptnote">Rows stay put while you work <button type="button" class="linkbtn" id="tidyBtn" title="Put every row where it now belongs">Tidy list</button></span>' : "") +
       (aiNote ? '<span class="ainote">✨ ' + esc(aiNote) + "</span>" : '<span id="matchIn">' + esc(matchSummary(list)) + "</span>");
+    if (tucked.length) $("shown").insertAdjacentHTML("beforeend", '<span class="tuckn" title="' + esc(tucked.join(", ")) + '">' + tucked.length + " column" + (tucked.length === 1 ? "" : "s") + ' hidden to fit this screen <button type="button" class="linkbtn" id="tuckBtn">Show ' + (tucked.length === 1 ? "it" : "them") + "</button></span>");
+    if ($("tuckBtn")) $("tuckBtn").onclick = function () { showAll = true; render(); };
     if ($("tidyBtn")) $("tidyBtn").onclick = tidyList;
     if ($("ignBtn")) $("ignBtn").onclick = function () { F.view = "ignored"; $("fView").value = "ignored"; F.prog = "all"; $("gridwrap").scrollTop = 0; render(); };
     renderPills(); renderSummary();
@@ -1695,6 +1732,7 @@
       });
     })();
     $("grid").classList.toggle("only", !!F.only);   // only those rows on screen: no need to outline them
+    $("grid").classList.toggle("snug", snug);
     $("grid").classList.toggle("tight", shown.some(function (c) { return c.kind === "step" && widthOf(c) < 104; }));
     $("grid").style.width = shown.reduce(function (s, c) { return s + widthOf(c); }, MENU_W) + "px";
     wrap.style.width = "100%";   // every table ends in line with the bar above it, scroll bar included
@@ -2582,7 +2620,7 @@
       var row = { name: name, short_code: m.q("#nsShort").value.trim() || name.slice(0, 2), color: m.q("#nsColor").value,
                   position: sections.reduce(function (a, s) { return Math.max(a, s.position || 0); }, 0) + 1,
                   key_cols: ["name"], confirmed_col: steps.length ? steps[steps.length - 1].id : null, allow_na: false,
-                  import_preset: "generic", show_counts: false, columns: columns, settings: { noun: m.q("#nsNoun").value.trim() || undefined } };
+                  import_preset: "generic", show_counts: false, columns: columns, settings: { noun: m.q("#nsNoun").value.trim() || undefined, email: { every_days: chaseDays() } } };
       var r = await sb.from("sections").insert(row).select().single();
       if (r.error) return fail(r.error);
       m.remove();
@@ -4637,34 +4675,38 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
   }
 
   // ================================================================= Settings (admins)
-  // How many days with no reply before a chaser is due. Set here in Settings, or in the tracker's own Settings menu.
-  async function saveEvery(s, inp) {
-    var old = C.emailPlan(s).every, n = Math.round(+inp.value);
+  // How many days with no reply before a chaser is due: one number for every tracker (user's choice, 31 Dec 2026). Set in Settings, or in
+  // any tracker's own Settings menu. It is kept on each tracker, so saving writes it to all of them.
+  function chaseDays() { var s = sections.filter(function (x) { return C.emailPlan(x).enabled; })[0] || sections[0]; return s ? C.emailPlan(s).every : 7; }
+  async function saveEvery(inp) {
+    var n = Math.round(+inp.value);
     if (!(n >= 1 && n <= 90)) { toast("Pick a number of days from 1 to 90.", true); inp.focus(); return false; }
-    inp.value = n; if (n === old) return true;
-    var settings = Object.assign({}, s.settings, { email: Object.assign({}, s.settings && s.settings.email, { every_days: n }) });
-    var r = await sb.from("sections").update({ settings: settings }).eq("id", s.id);
-    if (r.error) { fail(r.error); return false; }
-    s.settings = settings; savedNow(); toast("Saved. " + s.name + ": chasers are now due after " + n + " day" + (n === 1 ? "" : "s"));
-    if (view === "section" && cur && cur.id === s.id) { cur.settings = settings; render(); }
+    inp.value = n;
+    var todo = sections.filter(function (s) { return C.emailPlan(s).every !== n; }); if (!todo.length) return true;
+    var res = await Promise.all(todo.map(async function (s) {
+      var settings = Object.assign({}, s.settings, { email: Object.assign({}, s.settings && s.settings.email, { every_days: n }) });
+      var r = await sb.from("sections").update({ settings: settings }).eq("id", s.id);
+      if (!r.error) { s.settings = settings; if (cur && cur.id === s.id) cur.settings = settings; }
+      return r.error;
+    }));
+    if (view === "section" && cur) render();
+    var bad = res.filter(Boolean)[0]; if (bad) { fail(bad); return false; }
+    savedNow(); toast("Saved. In every tracker, chasers are now due after " + n + " day" + (n === 1 ? "" : "s"));
     return true;
   }
   // Save and Cancel show as soon as the number is changed. Enter saves, Esc cancels; nothing is kept without Save.
-  function everyBox(box, secOf, done) {
+  function everyBox(box, done) {
     var inp = box.querySelector("input"), btns = box.querySelector(".evb"), busy = false;
-    var show = function () { var s = secOf(); btns.classList.toggle("hidden", !s || inp.value === "" + C.emailPlan(s).every); };
-    var cancel = function () { inp.value = C.emailPlan(secOf()).every; show(); if (done) done(); };
-    var save = async function () { if (busy) return; busy = true; try { if (await saveEvery(secOf(), inp)) { show(); if (done) done(); } } finally { busy = false; } };
+    var show = function () { btns.classList.toggle("hidden", inp.value === "" + chaseDays()); };
+    var cancel = function () { inp.value = chaseDays(); show(); if (done) done(); };
+    var save = async function () { if (busy) return; busy = true; try { if (await saveEvery(inp)) { show(); if (done) done(); } } finally { busy = false; } };
     inp.addEventListener("input", show);
     inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); save(); } else if (e.key === "Escape") { e.stopPropagation(); cancel(); } });
     btns.addEventListener("click", function (e) { var b = e.target.closest("[data-ev]"); if (!b) return; e.preventDefault(); if (b.getAttribute("data-ev") === "save") save(); else cancel(); });
   }
   function drawChaseSettings() {
-    $("chEvery").innerHTML = "<tbody>" + sections.map(function (s) {
-      var plan = C.emailPlan(s);
-      return '<tr class="scrow"' + scStyle(s) + "><td>" + secTag(s) + "</td><td>" + (plan.enabled ? '<label class="chk">Chase after <input type="number" min="1" max="90" data-every="' + esc(s.id) + '" value="' + plan.every + '" style="width:64px" aria-label="Days before a chaser is due in ' + esc(s.name) + '"> days with no reply</label><span class="evb hidden"><button type="button" class="btn primary small" data-ev="save">Save</button> <button type="button" class="btn small" data-ev="cancel">Cancel</button></span>' : '<span class="hint">No emails are sent from this tracker</span>') + "</td></tr>";
-    }).join("") + "</tbody>";
-    $("chEvery").querySelectorAll("tr").forEach(function (tr) { var i = tr.querySelector("[data-every]"); if (i) everyBox(tr, function () { return sectById(i.getAttribute("data-every")); }); });
+    $("chEvery").innerHTML = '<label class="chk">Chase after <input type="number" min="1" max="90" id="chDays" value="' + chaseDays() + '" style="width:64px" aria-label="Days before a chaser is due"> days with no reply</label><span class="evb hidden"><button type="button" class="btn primary small" data-ev="save">Save</button> <button type="button" class="btn small" data-ev="cancel">Cancel</button></span>';
+    everyBox($("chEvery"));
     var tbl = $("tpChase");
     tbl.innerHTML = "<thead><tr><th>Section</th><th>Email address column</th><th>Ticks that mean “we emailed them”</th><th>Escalation tick</th>" + (me.is_admin ? "<th></th>" : "") + "</tr></thead><tbody>" +
       sections.map(function (s) {
@@ -4695,8 +4737,8 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     if (!me.is_admin) return showHome();
     showView("settings");
     $("page").innerHTML = '<div class="page"><h1>Settings</h1><p class="sub">Only admins can see this page.</p>' +
-      '<h2>Chasers</h2><p class="note">How long to wait for a reply before a chaser is due. The bar under each emailed step fills up over this time. Change a number and click <b>Save</b>, or <b>Cancel</b> to leave it as it was.</p>' +
-      '<div class="panel"><table class="plain" id="chEvery"></table></div>' +
+      '<h2>Chasers</h2><p class="note">How long to wait for a reply before a chaser is due. It\'s the same in every tracker. The bar under each emailed step fills up over this time. Change the number and click <b>Save</b>, or <b>Cancel</b> to leave it as it was.</p>' +
+      '<div class="panel" id="chEvery"></div>' +
       '<details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Which email address and ticks it goes by</summary><div class="panel" style="margin-top:8px"><table class="plain" id="tpChase"></table></div></details>' +
       '<h2>Staff</h2><p class="note">Only people on this list can see the trackers. Admins can also change columns, sections, rules and these settings.</p>' +
       '<div class="panel"><table class="plain"><thead><tr><th>Email</th><th>Name</th><th>Admin</th><th></th></tr></thead><tbody id="stBody"><tr><td colspan="4" class="hint">Loading…</td></tr></tbody></table></div>' +

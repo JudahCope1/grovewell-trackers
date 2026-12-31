@@ -224,14 +224,16 @@
     Object.assign(s, u.data || { columns: out });
   }
   // One-off (30 Dec 2026): Licensing had nowhere to note a chase, which restarts the chaser bar. It gets the same "Followed up" as the
-  // other sections, shown under Landlord emailed. Runs once, for an admin, after a backup. No row is changed.
+  // other sections, shown under Landlord emailed. It had been taken out in an earlier design, so it comes off that list. Runs once
+  // (settings.chase_added), for an admin, after a backup, so taking it out again sticks. No row is changed.
   async function upgradeLicensingChase() {
-    var s = sections.filter(function (x) { var c = C.columnsOf(x), k = {}; c.concat(removedCols(x)).forEach(function (y) { k[y.id] = 1; }); return x.name === "Licensing" && k.emailed && k.outstanding && !k.followed_up && !c.some(function (y) { return y.multi && y.chaser; }); })[0];
+    var s = sections.filter(function (x) { var c = C.columnsOf(x), k = {}; c.forEach(function (y) { k[y.id] = 1; }); return x.name === "Licensing" && k.emailed && k.outstanding && !k.followed_up && !(x.settings && x.settings.chase_added) && !c.some(function (y) { return y.multi && y.chaser; }); })[0];
     if (!s) return;
     var bk = await sb.rpc("backup_now"); if (bk.error) throw bk.error;
     var out = [], put = { columns: out }, em = s.settings && s.settings.email;
     s.columns.forEach(function (c) { out.push(c); if (c.id === "emailed") out.push({ id: "followed_up", label: "Followed up", kind: "step", visible: true, multi: true, chaser: true }); });
-    if (em && Array.isArray(em.send_steps) && em.send_steps.length) put.settings = Object.assign({}, s.settings, { email: Object.assign({}, em, { send_steps: em.send_steps.concat(["followed_up"]) }) });
+    put.settings = Object.assign({}, s.settings, { chase_added: true, removed_columns: removedCols(s).filter(function (c) { return c && c.id !== "followed_up"; }) });
+    if (em && Array.isArray(em.send_steps) && em.send_steps.length) put.settings.email = Object.assign({}, em, { send_steps: em.send_steps.filter(function (x) { return x !== "followed_up"; }).concat(["followed_up"]) });
     var u = await sb.from("sections").update(put).eq("id", s.id).select().single();
     if (u.error) throw u.error;
     Object.assign(s, u.data || put);
@@ -747,6 +749,7 @@
       return '<option value="' + esc(b.id) + '">' + esc((b.label || when) + " - " + (counts[b.id] || 0) + " added") + "</option>";
     }).join("");
     $("fBatch").value = F.batch;
+    var cp = C.emailPlan(cur); $("chaseMenu").classList.toggle("hidden", !me.is_admin || !cp.enabled); $("chaseEvery").value = cp.every;
     var hasSteps = C.stepIds(cur).length > 0;
 
     var conf = cur.confirmed_col && colById(cur.confirmed_col);
@@ -790,6 +793,7 @@
     prefs.widths = {}; savePrefs(); $("gridwrap").scrollLeft = 0; render();
     toast(had ? "Columns put back to fit." : "Columns already fit.");
   });
+  $("chaseEvery").addEventListener("change", function () { if (cur) saveEvery(cur, this); });
   // Settings menu on the section: everything that isn't needed every day.
   function secMenu(open) { $("secMenu").classList.toggle("hidden", !open); $("secMenuBtn").setAttribute("aria-expanded", String(!!open)); }
   $("secMenuBtn").addEventListener("click", function () { secMenu($("secMenu").classList.contains("hidden")); });
@@ -1362,7 +1366,7 @@
       ["Email someone", "Click the row's <b>Stage</b>, then <b>Write the email</b>, or click the envelope under <b>Contact</b>. Pick a template and Outlook opens with the email written. Send it from there, then answer <b>Yes</b> at the bottom of the tracker so the date is recorded.", "outlook template send write"],
       ["Chase someone who hasn't replied", "Click <b>Waiting</b> above the table, then click a row's <b>Stage</b>. It shows when they were last contacted. Click <b>Chase by email</b>, or <b>I've chased them</b> if you phoned. The row then shows how many times you've chased.", "reminder follow up phone call"],
       ["What is the bar under an emailed step?", "It shows how long you've been waiting for a reply. It starts <b>green</b> on the day you email, turns <b>orange</b> three quarters of the way to your next chaser, and <b>red</b> when a chaser is due. Chasing them starts it again, and it goes once they've replied. Point at it to see the days.", "progress colour green orange red chaser due waiting"],
-      ["Change how long before a chaser is due", "Click <b>Email templates</b> in the side menu and scroll to <b>Chasing settings</b>. Change <b>Chase every</b> for that tracker and click <b>Save</b>.", "period days setting bar often"],
+      ["Change how long before a chaser is due", "Open the tracker, click <b>Settings</b> at the top right, and change the number of days under <b>Chasers</b>. Or click <b>Settings</b> in the side menu to see every tracker together. It saves by itself and applies to everyone. Only admins can change it.", "period days setting bar often"],
       ["Email a landlord about several properties at once", "Click <b>⋯</b> on one of their rows, then <b>One email for all of this landlord's properties</b>. Or tick the rows you want and click <b>Email</b> in the bar that appears.", "bulk many group"],
       ["Outlook didn't open, or the email is empty", "A long email is copied instead of filled in: press Ctrl+V in Outlook. If Outlook doesn't open at all, check that Outlook is your computer's default email app.", "not working blank paste mailto"],
       ["Add or change an email address or phone number", "Click the envelope or the phone under <b>Contact</b>. A line through it means there isn't one saved yet.", "contact missing crossed"],
@@ -3939,7 +3943,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
         (used.length ? used.map(item).join("") : '<p class="hint">No templates for this section yet.</p>') +
         (unused.length ? '<div class="tplgrp" title="These are linked to a column that no longer exists, so they are not offered when emailing">Not in use - column removed</div>' + unused.map(item).join("") : "") +
         '</div><div class="tpledit panel" id="tpEdit"></div></div>' +
-        '<h2>Chasing settings</h2><p class="note" style="margin-top:-6px">How often each section is chased, where the email address is, and which ticks mean “we emailed them”.</p><div class="panel"><table class="plain" id="tpChase"></table></div></div>';
+        (me.is_admin ? '<p class="hint" style="margin-top:16px">Looking for how long to wait before chasing? It\'s in <a class="linkbtn" href="#settings" data-nav>Settings</a>.</p>' : "") + "</div>";
       page.querySelector(".tpltabs").addEventListener("click", function (e) {
         var b = e.target.closest("[data-tab]"); if (!b) return;
         tabSec = b.getAttribute("data-tab");
@@ -3955,7 +3959,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
         if (r.error) return fail(r.error);
         templates.push(r.data); sel = r.data.id; savedNow(); draw();
       };
-      drawEditor(); drawChaseSettings();
+      drawEditor();
     }
     function drawEditor() {
       var host = $("tpEdit"), t = templates.filter(function (x) { return x.id === sel; })[0];
@@ -4011,35 +4015,6 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
         var f = C.mailFields(s, group, me, plan);
         $("tePrevOut").innerHTML = '<div class="mailprev"><div class="hint">Preview using ' + esc(recLabel(s, group[0])) + (group.length > 1 ? " + " + (group.length - 1) + " more for the same landlord" : "") + "</div>" +
           "<div><b>To:</b> " + esc(C.splitEmails(sample.fields[plan.to]).join(", ") || "(no email)") + "</div><div><b>Subject:</b> " + esc(C.fillTemplate(c.subject, f, "", true)) + '</div><div class="mailbody" style="white-space:pre-wrap">' + esc(plainBody(C.fillTemplate(c.body, f, ""))) + '</div><p class="hint">Your Outlook signature goes underneath.</p></div>';
-      };
-    }
-    function drawChaseSettings() {
-      var tbl = $("tpChase");
-      tbl.innerHTML = "<thead><tr><th>Section</th><th>Chase every</th><th>Email address column</th><th>Ticks that mean “we emailed them”</th><th>Escalation tick</th>" + (me.is_admin ? "<th></th>" : "") + "</tr></thead><tbody>" +
-        sections.map(function (s) {
-          var plan = C.emailPlan(s), cols = C.columnsOf(s), steps = cols.filter(function (c) { return c.kind === "step"; });
-          var dis = me.is_admin ? "" : " disabled";
-          return '<tr class="scrow"' + scStyle(s) + ' data-cs="' + esc(s.id) + '"><td style="white-space:nowrap">' + secTag(s) + "</td>" +
-            '<td><input type="number" min="1" max="90" data-k="every" value="' + plan.every + '" style="width:64px"' + dis + "> days</td>" +
-            '<td><select data-k="to"' + dis + '><option value="">(none - no emails)</option>' + cols.filter(function (c) { return c.kind !== "step"; }).map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === plan.to ? " selected" : "") + ">" + esc(c.label) + "</option>"; }).join("") + "</select></td>" +
-            "<td>" + steps.map(function (c) { return '<label class="chk" style="display:inline-flex;margin-right:10px"><input type="checkbox" data-send="' + esc(c.id) + '"' + (plan.send.indexOf(c.id) >= 0 ? " checked" : "") + dis + "> " + esc(c.label) + "</label>"; }).join("") + "</td>" +
-            '<td><select data-k="esc"' + dis + '><option value="">(none)</option>' + steps.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === plan.escalate ? " selected" : "") + ">" + esc(c.label) + "</option>"; }).join("") + "</select></td>" +
-            (me.is_admin ? '<td><button class="btn small primary" data-save="' + esc(s.id) + '">Save</button></td>' : "") + "</tr>";
-        }).join("") + "</tbody>";
-      tbl.onclick = async function (e) {
-        var b = e.target.closest("[data-save]"); if (!b) return;
-        var s = sectById(b.getAttribute("data-save")), tr = b.closest("tr");
-        var em = {
-          every_days: Math.max(1, +tr.querySelector('[data-k="every"]').value || 7),
-          to_col: tr.querySelector('[data-k="to"]').value || null,
-          send_steps: Array.prototype.map.call(tr.querySelectorAll("[data-send]:checked"), function (x) { return x.getAttribute("data-send"); }),
-          escalate_step: tr.querySelector('[data-k="esc"]').value || null,
-          off: !tr.querySelector('[data-k="to"]').value
-        };
-        var settings = Object.assign({}, s.settings || {}, { email: em });
-        var r = await sb.from("sections").update({ settings: settings }).eq("id", s.id);
-        if (r.error) return fail(r.error);
-        s.settings = settings; savedNow(); toast("Chasing settings saved for " + s.name); drawChaseSettings();
       };
     }
     draw();
@@ -4660,10 +4635,56 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
   }
 
   // ================================================================= Settings (admins)
+  // How many days with no reply before a chaser is due. Set here in Settings, or in the tracker's own Settings menu.
+  async function saveEvery(s, inp) {
+    var old = C.emailPlan(s).every, n = Math.round(+inp.value);
+    if (!(n >= 1 && n <= 90)) { inp.value = old; toast("Pick a number of days from 1 to 90.", true); return; }
+    inp.value = n; if (n === old) return;
+    var settings = Object.assign({}, s.settings, { email: Object.assign({}, s.settings && s.settings.email, { every_days: n }) });
+    var r = await sb.from("sections").update({ settings: settings }).eq("id", s.id);
+    if (r.error) { inp.value = old; return fail(r.error); }
+    s.settings = settings; savedNow(); toast(s.name + ": chasers are now due after " + n + " day" + (n === 1 ? "" : "s"));
+    if (view === "section" && cur && cur.id === s.id) { cur.settings = settings; render(); }
+  }
+  function drawChaseSettings() {
+    $("chEvery").innerHTML = "<tbody>" + sections.map(function (s) {
+      var plan = C.emailPlan(s);
+      return '<tr class="scrow"' + scStyle(s) + "><td>" + secTag(s) + "</td><td>" + (plan.enabled ? '<label class="chk">Chase after <input type="number" min="1" max="90" data-every="' + esc(s.id) + '" value="' + plan.every + '" style="width:64px" aria-label="Days before a chaser is due in ' + esc(s.name) + '"> days with no reply</label>' : '<span class="hint">No emails are sent from this tracker</span>') + "</td></tr>";
+    }).join("") + "</tbody>";
+    $("chEvery").onchange = function (e) { var s = sectById(e.target.getAttribute("data-every")); if (s) saveEvery(s, e.target); };
+    var tbl = $("tpChase");
+    tbl.innerHTML = "<thead><tr><th>Section</th><th>Email address column</th><th>Ticks that mean “we emailed them”</th><th>Escalation tick</th>" + (me.is_admin ? "<th></th>" : "") + "</tr></thead><tbody>" +
+      sections.map(function (s) {
+        var plan = C.emailPlan(s), cols = C.columnsOf(s), steps = cols.filter(function (c) { return c.kind === "step"; });
+        var dis = me.is_admin ? "" : " disabled";
+        return '<tr class="scrow"' + scStyle(s) + ' data-cs="' + esc(s.id) + '"><td style="white-space:nowrap">' + secTag(s) + "</td>" +
+          '<td><select data-k="to"' + dis + '><option value="">(none - no emails)</option>' + cols.filter(function (c) { return c.kind !== "step"; }).map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === plan.to ? " selected" : "") + ">" + esc(c.label) + "</option>"; }).join("") + "</select></td>" +
+          "<td>" + steps.map(function (c) { return '<label class="chk" style="display:inline-flex;margin-right:10px"><input type="checkbox" data-send="' + esc(c.id) + '"' + (plan.send.indexOf(c.id) >= 0 ? " checked" : "") + dis + "> " + esc(c.label) + "</label>"; }).join("") + "</td>" +
+          '<td><select data-k="esc"' + dis + '><option value="">(none)</option>' + steps.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === plan.escalate ? " selected" : "") + ">" + esc(c.label) + "</option>"; }).join("") + "</select></td>" +
+          (me.is_admin ? '<td><button class="btn small primary" data-save="' + esc(s.id) + '">Save</button></td>' : "") + "</tr>";
+      }).join("") + "</tbody>";
+    tbl.onclick = async function (e) {
+      var b = e.target.closest("[data-save]"); if (!b) return;
+      var s = sectById(b.getAttribute("data-save")), tr = b.closest("tr");
+      var em = Object.assign({}, s.settings && s.settings.email, {
+        to_col: tr.querySelector('[data-k="to"]').value || null,
+        send_steps: Array.prototype.map.call(tr.querySelectorAll("[data-send]:checked"), function (x) { return x.getAttribute("data-send"); }),
+        escalate_step: tr.querySelector('[data-k="esc"]').value || null,
+        off: !tr.querySelector('[data-k="to"]').value
+      });
+      var settings = Object.assign({}, s.settings || {}, { email: em });
+      var r = await sb.from("sections").update({ settings: settings }).eq("id", s.id);
+      if (r.error) return fail(r.error);
+      s.settings = settings; savedNow(); toast("Saved for " + s.name); drawChaseSettings();
+    };
+  }
   async function showSettings() {
     if (!me.is_admin) return showHome();
     showView("settings");
     $("page").innerHTML = '<div class="page"><h1>Settings</h1><p class="sub">Only admins can see this page.</p>' +
+      '<h2>Chasers</h2><p class="note">How long to wait for a reply before a chaser is due. The bar under each emailed step fills up over this time. Changes save by themselves.</p>' +
+      '<div class="panel"><table class="plain" id="chEvery"></table></div>' +
+      '<details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Which email address and ticks it goes by</summary><div class="panel" style="margin-top:8px"><table class="plain" id="tpChase"></table></div></details>' +
       '<h2>Staff</h2><p class="note">Only people on this list can see the trackers. Admins can also change columns, sections, rules and these settings.</p>' +
       '<div class="panel"><table class="plain"><thead><tr><th>Email</th><th>Name</th><th>Admin</th><th></th></tr></thead><tbody id="stBody"><tr><td colspan="4" class="hint">Loading…</td></tr></tbody></table></div>' +
       '<div class="filters" style="margin-top:10px"><label style="flex:1 1 220px">Email<input type="email" id="stEmail" placeholder="name@grovewell.co.uk"></label><label style="flex:1 1 160px">Name<input type="text" id="stName"></label>' +
@@ -4678,7 +4699,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       '<h2>Backups</h2><p class="note">A full copy of everything is taken automatically every night (the last 30 are kept). You can also take one now and download it. Keep downloaded backups somewhere safe, such as OneDrive.</p>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="bkNow">Back up now and download</button><button class="btn" id="bkXls">Download everything as Excel</button></div>' +
       '<div class="panel" style="margin-top:10px"><table class="plain"><thead><tr><th>Taken</th><th>Type</th><th>By</th><th>Rows</th><th></th></tr></thead><tbody id="bkBody"><tr><td colspan="5" class="hint">Loading…</td></tr></tbody></table></div></div>';
-    loadStaff(); drawSections(); loadBackups(); loadTidy(); refreshImportStatus().then(function () { if (view === "settings") drawImports(); });
+    drawChaseSettings(); loadStaff(); drawSections(); loadBackups(); loadTidy(); refreshImportStatus().then(function () { if (view === "settings") drawImports(); });
 
     function tidyText(r) {
       var parts = [], a = function (n, one, many) { if (n) parts.push(n + " " + (n === 1 ? one : many)); };

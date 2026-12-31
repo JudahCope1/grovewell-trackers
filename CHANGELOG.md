@@ -2,6 +2,10 @@
 
 What changed in Grovewell Trackers with each upload, newest first. The code after each date is GitHub's own reference for that upload.
 
+## 31 December 2026
+
+- **build 31a**: How long to wait before a chaser is due is now set in Settings, or in the Settings menu on each tracker, and saves by itself. Licensing can note a chase.
+
 ## 30 December 2026
 
 - **build 30q**: Anything you can click highlights the same pale blue in every section. A small bar under each emailed step shows how close the next chaser is: green, orange, then red when it is due. Chases can be noted in Licensing too.

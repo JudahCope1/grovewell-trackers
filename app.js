@@ -396,11 +396,10 @@
         }
       } else if ("audit" in q) await showAudit();
       else if (q.template) await showTemplate(q.template);
-      else if (q.templates && sectById(q.templates)) await showTemplates(q.templates);
-      else if ("templates" in q) await showSettings();   // old links
+      else if ("templates" in q) await showSettings(q.templates);   // old links
       else if ("help" in q) showHelp();
       else if ("sync10" in q) await showSync10();
-      else if ("settings" in q) await showSettings();
+      else if ("settings" in q) await showSettings(q.settings);
       else await showHome();
     } finally { routing = false; }
     var want = view === "section" && cur ? sectHref(cur.id) : pageHash;
@@ -783,7 +782,7 @@
       return '<option value="' + esc(b.id) + '">' + esc((b.label || when) + " - " + (counts[b.id] || 0) + " added") + "</option>";
     }).join("");
     $("fBatch").value = F.batch;
-    var cp = C.emailPlan(cur); $("chaseMenu").classList.toggle("hidden", !me.is_admin || !cp.enabled); $("chaseEvery").value = chaseDays(); $("tplLink").href = "#templates=" + encodeURIComponent(cur.id); $("docDatesBtn").classList.toggle("hidden", !me.is_admin || docSec() !== sectById(cur.id));
+    var cp = C.emailPlan(cur); $("chaseMenu").classList.toggle("hidden", !me.is_admin || !cp.enabled); $("chaseEvery").value = chaseDays(); $("tplLink").href = "#settings=" + encodeURIComponent(cur.id); $("docDatesBtn").classList.toggle("hidden", !me.is_admin || docSec() !== sectById(cur.id));
     var hasSteps = C.stepIds(cur).length > 0;
 
     var conf = cur.confirmed_col && colById(cur.confirmed_col);
@@ -1511,7 +1510,7 @@
       ["Find a tenant, property, landlord or supplier", "Type in the search bar at the top of <b>Home</b>. It looks in every tracker and shows which one each result is in. Click a result to open that row. Each tracker also has its own search, at the top right.", "search look up where"],
       ["Show only some rows (filter)", "In any tracker, click <b>Filter by</b> at the top left. Pick what to filter by, such as Landlord, Status, Outstanding or Expiry date, then pick from its choices. For <b>Expiry date</b> you can also type a date to see everything expiring by then. To combine them, pick another, such as one landlord and <b>Expired</b>. The number beside each choice is how many rows it leaves. What you picked shows above the table, with <b>Clear filters</b> to see everything again. Filters also clear when you leave the tracker.<br>Right to Rent looks up the landlord by address in Landlord Insurance and Licensing. <b>Not known</b> means the address isn't in either.", "filter by narrow only show council landlord stage expiry document type month sort"],
       ["What do the numbers on Home mean?", "<b>To do</b> is your turn. <b>Waiting</b> is for someone else to reply. <b>Done</b> has nothing left to do. Each row is in one of those three. <b>Progress</b> is how much of the tracker is Done.<br><b>Expired</b> is separate. It counts every row whose expiry date has passed, finished or not, so those rows are also in To do or Waiting.", "count percent progress bar columns"],
-      ["What is Needs attention?", "Things GWt found that may need you: rows that have expired, rows that run out in the next 60 days, possible duplicates, email addresses that look wrong, and ticks with a missing date. <b>Show</b> opens exactly those rows. It hides itself when there's nothing to say.", "worth checking warning problem"],
+      ["What is Needs attention?", "Things GWt found that may need you: rows that have expired, rows that run out soon, possible duplicates, email addresses that look wrong, and ticks with a missing date. <b>Show</b> opens exactly those rows. It hides itself when there's nothing to say.", "worth checking warning problem"],
       ["See only the rows that need me", "Open a tracker, click <b>Filter by</b>, and set the status to <b>To do</b>. <b>Clear filters</b> brings every row back. Or click the number under <b>To do</b> on Home.", "filter status buttons"]
     ]],
     ["Steps and dates", [
@@ -1531,15 +1530,15 @@
       ["Chase someone who hasn't replied", "Click <b>Filter by</b> and set the status to <b>Waiting</b>, or set <b>Chaser</b> to <b>Due now</b>. Then click a row's <b>Stage</b>. It shows when they were last contacted. Click <b>Chase by email</b>, or <b>I've chased them</b> if you phoned. The row then shows how many times you've chased.", "reminder follow up phone call"],
       ["What is the bar under an emailed step?", "It shows how long you've been waiting for a reply. It starts <b>green</b> on the day you email, turns <b>orange</b> three quarters of the way to your next chaser, and <b>red</b> when a chaser is due. Chasing them starts it again, and it goes once they've replied. Point at it to see the days.", "progress colour green orange red chaser due waiting"],
       ["Make a table fit my screen", "It fits by itself on any screen, in every tracker. If some columns don't fit, the line under the table says how many are hidden, and <b>Show them</b> brings them back with a sideways scroll. If you've dragged a column wider, click <b>Snap columns to fit</b> at the bottom right.", "scroll bar sideways width small laptop hidden missing column snap resize"],
-      ["Change how long before a chaser is due", "Open any tracker, click <b>Settings</b> at the top right, and change the number of days under <b>Chasers</b>. Click <b>Save</b>, or <b>Cancel</b> to leave it as it was. It's also in <b>Settings</b> in the side menu. It's one number for every tracker and for everyone. Only admins can change it.", "period days setting bar often save cancel"],
+      ["Change how long before a chaser is due", "Open any tracker, click <b>Settings</b> at the top right, and change the number of days under <b>Chasers</b>. Click <b>Save</b>, or <b>Cancel</b> to leave it as it was. It's also in <b>Settings</b> in the side menu, under <b>Everything</b>. It's one number for every tracker and for everyone. Only admins can change it.", "period days setting bar often save cancel"],
       ["Email a landlord about several properties at once", "Click <b>⋯</b> on one of their rows, then <b>One email for all of this landlord's properties</b>. Or tick the rows you want and click <b>Email</b> in the bar that appears.", "bulk many group"],
       ["Outlook didn't open, or the email is empty", "A long email is copied instead of filled in: press Ctrl+V in Outlook. If Outlook doesn't open at all, check that Outlook is your computer's default email app.", "not working blank paste mailto"],
       ["Add or change an email address or phone number", "Click the envelope or the phone under <b>Contact</b>. A line through it means there isn't one saved yet.", "contact missing crossed"],
-      ["Change the wording of an email", "Open the tracker, click <b>Settings</b> at the top right, then <b>Email templates</b>. Pick the email, change it and save. The name, property and dates fill themselves in. <b>Settings</b> in the side menu lists the emails for every tracker.", "template edit text"]
+      ["Change the wording of an email", "Open the tracker, click <b>Settings</b> at the top right, then <b>Email templates</b>. Pick the email, change it and save. The name, property and dates fill themselves in. You can also click <b>Settings</b> in the side menu, then the tracker.", "template edit text"]
     ]],
     ["Renewals and expiry dates", [
       ["When does a row say Renew?", "When it was finished and its expiry date has passed. Up to and including that date it stays <b>Done</b>, and the date stays green.", "due again expired red rule"],
-      ["What about ones that run out soon?", "Home lists the finished ones under <b>Needs attention</b>, as <b>run out in the next 60 days</b>. They stay Done until the date passes. To start early, click <b>⋯</b> on the row, then <b>Start renewal</b>.", "expiring 60 days early"],
+      ["What about ones that run out soon?", "Home lists the finished ones under <b>Needs attention</b>, as <b>run out in the next 60 days</b>. You can change the 60 days in <b>Settings</b>, under <b>Expiring soon</b>. They stay Done until the date passes. To start early, click <b>⋯</b> on the row, then <b>Start renewal</b>.", "expiring 60 days early"],
       ["Renew something that has expired", "Click the red <b>Renew</b>, then <b>Start renewal</b>. The steps start again. The old ticks are kept in the row's change history. Put in the new expiry date when you have it.", "again restart"],
       ["Why is Expired higher than the number to renew?", "Expired counts every row past its date. Some of those are already being worked on, so they show their next step instead of Renew.", "count different mismatch numbers"]
     ]],
@@ -4102,18 +4101,18 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     }
   });
 
-  // ---- Email templates: a list to pick from (every tracker's on the Settings page, one tracker's from its own Settings menu), then a page for each email
+  // ---- Email templates: a list to pick from (in each tracker's settings), then a page for each email
   var tplBack = null;
   function tplHref(id) { return "#template=" + encodeURIComponent(id); }
   // One tracker's emails in the order they're used; any whose column was deleted go last.
-  function tplCard(sec, titled) {
+  function tplCard(sec) {
     var plan = sec ? C.emailPlan(sec) : { send: [] };
     var at = function (t) { if (!tplValid(t)) return 9; if (t.renewal) return 5; var ix = t.step_id ? plan.send.indexOf(t.step_id) : -1; return ix < 0 ? 4 : ix ? 2 + ix / 10 : 1; };
-    var list = templates.filter(function (t) { return (t.section_id || "") === (sec ? sec.id : ""); })
+    var list = templates.filter(function (t) { return !t.section_id || t.section_id === sec.id; })
       .sort(function (x, y) { return at(x) - at(y) || (x.position || 0) - (y.position || 0) || x.name.localeCompare(y.name); });
-    return '<div class="panel tplcard"' + scStyle(sec) + ">" + (titled ? '<div class="tplhead">' + (sec ? secTag(sec) : "Any section") + "</div>" : "") +
+    return '<div class="tplcard">' +
       (list.map(function (t) {
-        return '<a class="tplitem' + (tplValid(t) ? "" : " off") + '" href="' + tplHref(t.id) + '" data-nav><span>' + esc(t.name) + "</span>" + (tplValid(t) ? '<span class="tplgo" aria-hidden="true">›</span>' : '<span class="tkind k9" title="It\'s linked to a column that no longer exists, so it isn\'t offered when emailing">not in use</span>') + "</a>";
+        return '<a class="tplitem' + (tplValid(t) ? "" : " off") + '" href="' + tplHref(t.id) + '" data-nav><span>' + esc(t.name) + (t.section_id ? "" : ' <span class="hint">(every tracker)</span>') + "</span>" + (tplValid(t) ? '<span class="tplgo" aria-hidden="true">›</span>' : '<span class="tkind k9" title="It\'s linked to a column that no longer exists, so it isn\'t offered when emailing">not in use</span>') + "</a>";
       }).join("") || '<p class="hint" style="padding:0 9px">No emails yet.</p>') +
       '<button class="linkbtn tplnew" data-tpnew="' + esc(sec ? sec.id : "") + '">+ New email</button></div>';
   }
@@ -4127,30 +4126,16 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       templates.push(r.data); savedNow(); showTemplate(r.data.id);
     });
   }
-  function drawTplCards(host) {
-    host.innerHTML = '<div class="tplcards">' + sections.map(function (s) { return tplCard(s, true); }).join("") + (templates.some(function (t) { return !t.section_id; }) ? tplCard(null, true) : "") + "</div>";
-  }
-  async function showTemplates(secId) {
-    var sec = sectById(secId), h = "#templates=" + encodeURIComponent(secId);
-    showView("templates", h);
-    tplBack = { href: h, label: sec.name + " emails" };
-    var top = '<a class="tplback" href="' + sectHref(secId) + '" data-nav>‹ ' + esc(sec.name) + '</a><h1>Email templates</h1><p class="sub">Pick an email to read or change it.</p>';
-    $("page").innerHTML = '<div class="page">' + top + '<p class="hint">Loading…</p></div>';
-    await loadTemplates();
-    if (view !== "templates" || pageHash !== h) return;
-    $("page").innerHTML = '<div class="page">' + top + '<div id="tplOne">' + tplCard(sec) + "</div></div>";
-    tplListClicks($("tplOne"));
-  }
   async function showTemplate(sel) {
     var h = tplHref(sel), page = $("page");
     showView("templates", h);
-    if (!tplBack) tplBack = { href: "#settings", label: "Settings" };
     page.innerHTML = '<div class="page"><p class="hint">Loading…</p></div>';
     await loadTemplates();
     if (view !== "templates" || pageHash !== h) return;
-    if (!tplById(sel)) { toast("That email template has been deleted."); return route(tplBack.href); }
+    if (!tplById(sel)) { toast("That email template has been deleted."); return route("#settings"); }
     function draw() {
       var t = tplById(sel), s = sectById(t.section_id);
+      tplBack = s ? { href: setHref(s.id), label: s.name + " settings" } : { href: "#settings", label: "Settings" };
       page.innerHTML = '<div class="page"><a class="tplback" href="' + tplBack.href + '" data-nav>‹ ' + esc(tplBack.label) + "</a><h1>" + esc(t.name) + '</h1><p class="sub">' + (s ? secTag(s) : "Any section") + '</p><div class="tpledit panel" id="tpEdit"></div></div>';
       drawEditor();
     }
@@ -4353,11 +4338,11 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     var iss = act.filter(function (r) { var st = C.stageOf(s, r); return st && st.state === "issue"; });
     if (iss.length) out.push({ what: iss.length + " marked No / issue", why: "A step was marked as a problem. Sort it out, then tick or clear it.", ids: ids(iss) });
     var due = act.filter(function (r) { return C.needsRenewal(s, r); });
-    var soon = act.filter(function (r) { return C.runsOutSoon(s, r, 60); });
+    var soon = act.filter(function (r) { return C.runsOutSoon(s, r, soonDays(s)); });
     var insp = act.filter(function (r) { return specialMatchIn(s, r, "insp"); });
     if (insp.length) out.push({ what: insp.length + " inspection" + (insp.length === 1 ? "" : "s") + " due or overdue", why: "Due within 2 weeks, or the date has passed.", ids: ids(insp) });
     if (due.length) out.push({ what: due.length + " expired, need" + (due.length === 1 ? "s" : "") + " renewing", why: "Finished before, but now run out. Click Renew on the row to start again (the old ticks are kept in history).", ids: ids(due) });
-    if (soon.length) out.push({ what: soon.length + " run" + (soon.length === 1 ? "s" : "") + " out in the next 60 days", why: "Still in date. Nothing to do yet, unless you want to start early: ⋯ → Start renewal.", ids: ids(soon) });
+    if (soon.length) out.push({ what: soon.length + " run" + (soon.length === 1 ? "s" : "") + " out in the next " + soonDays(s) + " days", why: "Still in date. Nothing to do yet, unless you want to start early: ⋯ → Start renewal.", ids: ids(soon) });
     return out;
   }
   function drawLook(info) {
@@ -4402,8 +4387,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     host.className = "hsync" + (warn ? " due" : "");
     host.innerHTML = "<b>10ninety sync</b><span>" + (last ? "Last sync " + esc(yy(String(last).slice(0, 10))) : "No sync yet") + "</span>" + (state ? "<b>" + state + "</b>" : "") + '<a class="btn small' + (warn ? " primary" : "") + '" href="#sync10" data-nav>' + (waiting ? "Finish checking" : "Sync now") + "</a>";
   }
-  function drawImports() {
-    var rows = sections.map(function (s) {
+  function drawImports(s) {
       var st = importStatus(s), li = lastImport[s.id], every = importEvery(s);
       var last = li ? esc(nowStampFrom(li.at).slice(0, 10)) + ' <span class="hint">(' + (daysSince(li.at) === 0 ? "today" : daysSince(li.at) === 1 ? "yesterday" : dayWord(daysSince(li.at)) + " ago") + ")</span>" +
         '<div class="hint" style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + esc(li.label || "") + '">' + esc((li.label || "").replace(/^\S+ \S+ \(|\)$/g, "")) + "</div>" : '<span class="hint">No import yet</span>';
@@ -4418,17 +4402,15 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
         : st.dueIn === 0 ? '<span class="pill differs">Due today</span>'
         : st.dueIn <= 2 ? '<span class="pill differs">Due in ' + dayWord(st.dueIn) + "</span>"
         : '<span class="pill same">Due in ' + dayWord(st.dueIn) + "</span>";
-      return '<tr><td style="white-space:nowrap"><a class="plainlink" href="' + sectHref(s.id) + '" data-nav style="display:inline-flex;align-items:center;gap:8px">' + tileHTML(s) + esc(s.name) + "</a></td><td>" + last + "</td><td>" + everyHTML + "</td><td>" + due +
-        '</td><td style="text-align:right;white-space:nowrap"><button class="btn small" data-guide="' + esc(s.id) + '">How to export</button> <a class="btn small" href="' + sectHref(s.id, "import=1") + '" data-nav>Import now</a></td></tr>';
-    }).join("");
-    $("hImports").innerHTML = "<thead><tr><th>Section</th><th>Last import</th><th>How often</th><th>Next one</th><th></th></tr></thead><tbody>" + rows + "</tbody>";
+      setNow("srImp", !st.tracked ? "Not tracked" : !li ? "Not imported yet" : st.dueIn < 0 ? "Overdue by " + dayWord(-st.dueIn) : st.dueIn === 0 ? "Due today" : "Due in " + dayWord(st.dueIn));
+      $("hImports").innerHTML = '<table class="plain"><tbody><tr><td>Last import</td><td>' + last + "</td></tr><tr><td>How often</td><td>" + everyHTML + "</td></tr><tr><td>Next one</td><td>" + due +
+        '</td></tr></tbody></table><div class="setbtns" style="margin-top:10px"><a class="btn" href="' + sectHref(s.id, "import=1") + '" data-nav>Import now</a><button class="btn" data-guide="' + esc(s.id) + '">How to export</button></div>';
     $("hImports").onchange = async function (e) {
       var sel = e.target.closest("[data-every]"); if (!sel) return;
-      var s = sectById(sel.getAttribute("data-every"));
       var settings = Object.assign({}, s.settings || {}, { import_every_days: +sel.value });
       var r = await sb.from("sections").update({ settings: settings }).eq("id", s.id);
       if (r.error) return fail(r.error);
-      s.settings = settings; savedNow(); drawImports(); renderSidebar();
+      s.settings = settings; savedNow(); drawImports(s); renderSidebar();
     };
     $("hImports").onclick = function (e) {
       var gb = e.target.closest("[data-guide]"); if (gb) { showGuide(sectById(gb.getAttribute("data-guide"))); return; }
@@ -4858,64 +4840,127 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     btns.addEventListener("click", function (e) { var b = e.target.closest("[data-ev]"); if (!b) return; e.preventDefault(); if (b.getAttribute("data-ev") === "save") save(); else cancel(); });
   }
   function drawChaseSettings() {
+    var days = function () { setNow("srChase", chaseMixed() ? "Not the same in every tracker" : "After " + chaseDays() + " day" + (chaseDays() === 1 ? "" : "s") + " with no reply"); };
+    days();
     $("chEvery").innerHTML = '<label class="chk">Chase after <input type="number" min="1" max="90" id="chDays" value="' + chaseDays() + '" style="width:64px" aria-label="Days before a chaser is due"> days with no reply</label><span class="evb hidden"><button type="button" class="btn primary small" data-ev="save">Save</button> <button type="button" class="btn small" data-ev="cancel">Cancel</button></span>';
-    everyBox($("chEvery"));
+    everyBox($("chEvery"), days);
     if (chaseMixed()) $("chEvery").querySelector(".evb").classList.remove("hidden");   // set apart in an older version: Save makes them the same
-    var tbl = $("tpChase");
-    tbl.innerHTML = "<thead><tr><th>Section</th><th>Email address column</th><th>Ticks that mean “we emailed them”</th><th>Escalation tick</th>" + (me.is_admin ? "<th></th>" : "") + "</tr></thead><tbody>" +
-      sections.map(function (s) {
-        var plan = C.emailPlan(s), cols = C.columnsOf(s), steps = cols.filter(function (c) { return c.kind === "step"; });
-        var dis = me.is_admin ? "" : " disabled";
-        return '<tr class="scrow"' + scStyle(s) + ' data-cs="' + esc(s.id) + '"><td style="white-space:nowrap">' + secTag(s) + "</td>" +
-          '<td><select data-k="to"' + dis + '><option value="">(none - no emails)</option>' + cols.filter(function (c) { return c.kind !== "step"; }).map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === plan.to ? " selected" : "") + ">" + esc(c.label) + "</option>"; }).join("") + "</select></td>" +
-          "<td>" + steps.map(function (c) { return '<label class="chk" style="display:inline-flex;margin-right:10px"><input type="checkbox" data-send="' + esc(c.id) + '"' + (plan.send.indexOf(c.id) >= 0 ? " checked" : "") + dis + "> " + esc(c.label) + "</label>"; }).join("") + "</td>" +
-          '<td><select data-k="esc"' + dis + '><option value="">(none)</option>' + steps.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === plan.escalate ? " selected" : "") + ">" + esc(c.label) + "</option>"; }).join("") + "</select></td>" +
-          (me.is_admin ? '<td><button class="btn small primary" data-save="' + esc(s.id) + '">Save</button></td>' : "") + "</tr>";
-      }).join("") + "</tbody>";
-    tbl.onclick = async function (e) {
-      var b = e.target.closest("[data-save]"); if (!b) return;
-      var s = sectById(b.getAttribute("data-save")), tr = b.closest("tr");
+  }
+  // Settings: a list down the side (Everything, then each tracker) and that one's settings beside it, under headings. Each setting is
+  // one line saying how it is now; click it to open it. What it does is on the info icon, not in a paragraph (user's choice, 31 Dec 2026).
+  function setHref(id) { return id ? "#settings=" + encodeURIComponent(id) : "#settings"; }
+  function setRow(id, title, tip, now, body, open) {
+    return '<details class="setrow" id="' + id + '"' + (open ? " open" : "") + '><summary><b>' + title + '</b><span class="inf" tabindex="0" role="img" aria-label="' + esc(tip) + '">i</span><span class="inftip" aria-hidden="true">' + esc(tip) + '</span><span class="now">' + now + '</span></summary><div class="setin">' + body + "</div></details>";
+  }
+  // Cancel puts a setting back as it was last saved and closes it; keepSet marks what's showing as saved.
+  function keepSet(row) { row.querySelectorAll("input,option").forEach(function (x) { if (x.tagName === "OPTION") x.defaultSelected = x.selected; else { x.defaultValue = x.value; x.defaultChecked = x.checked; } }); }
+  function undoSet(row) { row.querySelectorAll("input,option").forEach(function (x) { if (x.tagName === "OPTION") x.selected = x.defaultSelected; else { x.value = x.defaultValue; x.checked = x.defaultChecked; } }); row.open = false; }
+  function setGroup(title, rows) { return "<h3>" + title + '</h3><div class="panel setgrp">' + rows + "</div>"; }
+  function setNow(id, text) { var e = $(id); if (e) e.querySelector(".now").textContent = text; }
+  function setTabs(sid) {
+    $("setTabs").innerHTML = '<a class="settab' + (sid ? "" : " on") + '" href="#settings" data-nav>Everything</a><div class="sethead">Each tracker</div>' +
+      sections.map(function (s) { return '<a class="settab' + (s.id === sid ? " on" : "") + '" href="' + setHref(s.id) + '" data-nav>' + tileHTML(s) + "<span>" + esc(s.name) + "</span></a>"; }).join("");
+  }
+  // How soon before the expiry date Home lists a finished row as running out: one number for every tracker, kept on each like the chase period.
+  function soonDays(s) { var v = +(((s || sections[0] || {}).settings || {}).soon_days); return v >= 1 && v <= 365 ? v : 60; }
+  async function saveSection(s, patch) {   // patch.settings is merged into the ones it has
+    if (patch.settings) patch = Object.assign({}, patch, { settings: Object.assign({}, s.settings || {}, patch.settings) });
+    var r = await sb.from("sections").update(patch).eq("id", s.id);
+    if (r.error) { fail(r.error); return false; }
+    Object.assign(s, patch); if (cur && cur.id === s.id) Object.assign(cur, patch);
+    return true;
+  }
+  // Row order is each person's own choice, kept in this browser for each tracker (the same two ticks as above the table).
+  function myPrefs(s) { try { return JSON.parse(localStorage.getItem("gw:" + me.email + ":" + s.id) || "null") || {}; } catch (e) { return {}; } }
+  function saveMyPref(s, k, v) {
+    var p = myPrefs(s); p[k] = v; if (cur && cur.id === s.id) prefs[k] = v;
+    try { localStorage.setItem("gw:" + me.email + ":" + s.id, JSON.stringify(p)); savedNow(); } catch (e) { toast("This browser won't let GWt remember that.", true); }
+  }
+  function trackerSettings(s) {
+    var plan = C.emailPlan(s), cols = C.columnsOf(s), steps = cols.filter(function (c) { return c.kind === "step"; });
+    var to = cols.filter(function (c) { return c.id === plan.to; })[0];
+    var opt = function (list, on) { return list.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.id === on ? " selected" : "") + ">" + esc(c.label) + "</option>"; }).join(""); };
+    var mine = myPrefs(s), top = "newTop" in mine ? mine.newTop : !!(s.settings && s.settings.new_on_top), last = mine.doneLast !== false;
+    var order = function () { return top && last ? "New at top, done at bottom" : top ? "New at top" : last ? "Done at bottom" : "As they come"; };
+    var word = (s.settings && s.settings.noun) || "rows", done = steps.filter(function (c) { return c.id === s.confirmed_col; })[0];
+    var mail = setRow("srMail", "Email templates", "The emails this tracker can write for you. Click one to read it or change the wording. Names, properties and dates fill themselves in.", "", '<div id="tplOne"><p class="hint">Loading…</p></div>', true);
+    $("setBody").innerHTML = setGroup("Emails", mail + (!me.is_admin ? "" :
+        setRow("srSend", "How it knows you've emailed", "Which column holds the email address, and which ticks mean you've already emailed them. Chasers are worked out from these. You shouldn't need to change this.", to ? "Uses " + esc(to.label) : "No emails", '<div class="setform"><label>Email address column <select data-k="to"><option value="">(none - no emails)</option>' + opt(cols.filter(function (c) { return c.kind !== "step"; }), plan.to) + "</select></label>" +
+        '<div><span>Ticks that mean “we emailed them”</span>' + steps.map(function (c) { return '<label class="chk"><input type="checkbox" data-send="' + esc(c.id) + '"' + (plan.send.indexOf(c.id) >= 0 ? " checked" : "") + "> " + esc(c.label) + "</label>"; }).join("") + "</div>" +
+        '<label>Escalation tick <select data-k="esc"><option value="">(none)</option>' + opt(steps, plan.escalate) + '</select></label><div class="setbtns"><button class="btn primary" id="srSendSave">Save</button><button class="btn" data-setno>Cancel</button></div></div>'))) +
+      (!me.is_admin ? "" : setGroup("For everyone",
+        setRow("srName", "Name and colour", "What this tracker is called in the side menu, its colour, and the word used for its rows, such as tenants or properties.", esc(s.name), '<div class="setform"><label>Name <input type="text" id="snName" value="' + esc(s.name) + '"></label><label>Word for its rows <input type="text" id="snNoun" value="' + esc(word) + '"></label><label>Colour <input type="color" id="snColor" value="' + esc(s.color || "#8a94a6") + '"></label><div class="setbtns"><button class="btn primary" id="snSave">Save</button><button class="btn" data-setno>Cancel</button></div></div>') +
+        (steps.length ? setRow("srDone", "What counts as Done", "A row turns to Done, and stops being chased, when this step is ticked. Changing it changes which rows count as Done straight away.", done ? esc(shortLabel(done)) : "Not set", '<div class="setform"><label>Done when this is ticked <select id="sdCol"><option value="">(none)</option>' + opt(steps.filter(function (c) { return !c.todo; }), s.confirmed_col) + '</select></label><div class="setbtns"><button class="btn primary" id="sdSave">Save</button><button class="btn" data-setno>Cancel</button></div></div>') : "") +
+        setRow("srCols", "Columns", "Add, rename, move or remove the columns in this tracker, for everyone. Removing one hides it; the information is kept.", cols.length + " columns", '<button class="btn" id="srColsBtn">Manage columns…</button>') +
+        (docSec() === s ? setRow("srDoc", "Default expiry dates", "Give each document, such as a UK passport, its own expiry date. It's filled in for you when you pick that document for a tenant.", "By document", '<button class="btn" id="ddOpen">Change the dates…</button>') : "") +
+        setRow("srRules", "Ignore rules", "Hide rows nobody needs to deal with, by a word in them. Hidden rows aren't deleted: choose Show, then Ignored, in the tracker's Settings to see them.", "", '<button class="btn" id="srRulesBtn">See the rules…</button>') +
+        setRow("srImp", "10ninety export", "When this tracker last had a fresh file from 10ninety, and how often you want reminding to bring in a new one.", "", '<div id="hImports"></div>'))) +
+      setGroup("Just for you", setRow("srOrder", "Order of rows", "Where new and finished rows sit in the table. Only you see this order, and only on this computer.", order(), '<div class="setform"><div><label class="chk"><input type="checkbox" id="soTop"' + (top ? " checked" : "") + '> New rows at the top</label><label class="chk"><input type="checkbox" id="soLast"' + (last ? " checked" : "") + "> Done rows at the bottom</label></div></div>") +
+        setRow("srMine", "Columns you see", "Hide columns you don't use. Only your own view changes, and you can bring them back any time.", "", '<button class="btn" id="srMineBtn">Choose columns…</button>'));
+    $("soTop").onchange = function () { top = this.checked; saveMyPref(s, "newTop", top); setNow("srOrder", order()); };
+    $("soLast").onchange = function () { last = this.checked; saveMyPref(s, "doneLast", last); setNow("srOrder", order()); };
+    $("srMineBtn").onclick = async function () { await openSection(s.id); $("viewColsBtn").click(); };
+    tplListClicks($("tplOne"));
+    loadTemplates().then(function () { if (view === "settings" && pageHash === setHref(s.id)) { $("tplOne").innerHTML = tplCard(s); setNow("srMail", $("tplOne").querySelectorAll(".tplitem").length + " emails"); } });
+    if (!me.is_admin) return;
+    if ($("ddOpen")) $("ddOpen").onclick = docDatesBox;
+    $("srColsBtn").onclick = async function () { await openSection(s.id); manageColumns(); };
+    $("srRulesBtn").onclick = async function () { await openSection(s.id); showRules(); };
+    sb.from("ignore_rules").select("id").eq("section_id", s.id).then(function (r) { var n = (r.data || []).length; if (!r.error && pageHash === setHref(s.id)) setNow("srRules", n ? n + (n === 1 ? " rule" : " rules") : "None"); });
+    $("snSave").onclick = async function () {
+      var name = $("snName").value.trim(); if (!name) { toast("Give the tracker a name.", true); $("snName").focus(); return; }
+      if (!await saveSection(s, { name: name, color: $("snColor").value, settings: { noun: $("snNoun").value.trim() || undefined } })) return;
+      savedNow(); keepSet($("srName")); toast("Saved"); renderSidebar(); setTabs(s.id); setNow("srName", name); $("setTitle").textContent = name;
+    };
+    if ($("sdSave")) $("sdSave").onclick = async function () {
+      if (!await saveSection(s, { confirmed_col: $("sdCol").value || null })) return;
+      var c = steps.filter(function (x) { return x.id === s.confirmed_col; })[0]; savedNow(); keepSet($("srDone")); toast("Saved for " + s.name); setNow("srDone", c ? shortLabel(c) : "Not set");
+    };
+    drawImports(s); refreshImportStatus().then(function () { if (view === "settings" && pageHash === setHref(s.id)) drawImports(s); });
+    $("srSendSave").onclick = async function () {
+      var box = $("srSend"), val = function (k) { return box.querySelector('[data-k="' + k + '"]').value || null; };
       var em = Object.assign({}, s.settings && s.settings.email, {
-        to_col: tr.querySelector('[data-k="to"]').value || null,
-        send_steps: Array.prototype.map.call(tr.querySelectorAll("[data-send]:checked"), function (x) { return x.getAttribute("data-send"); }),
-        escalate_step: tr.querySelector('[data-k="esc"]').value || null,
-        off: !tr.querySelector('[data-k="to"]').value
+        to_col: val("to"),
+        send_steps: Array.prototype.map.call(box.querySelectorAll("[data-send]:checked"), function (x) { return x.getAttribute("data-send"); }),
+        escalate_step: val("esc"),
+        off: !val("to")
       });
       var settings = Object.assign({}, s.settings || {}, { email: em });
       var r = await sb.from("sections").update({ settings: settings }).eq("id", s.id);
       if (r.error) return fail(r.error);
-      s.settings = settings; savedNow(); toast("Saved for " + s.name); drawChaseSettings();
+      s.settings = settings; savedNow(); keepSet($("srSend")); toast("Saved for " + s.name);
+      var c = cols.filter(function (x) { return x.id === em.to_col; })[0]; setNow("srSend", c ? "Uses " + c.label : "No emails");
     };
   }
-  async function showSettings() {
-    showView("settings");
-    tplBack = { href: "#settings", label: "Settings" };
-    $("page").innerHTML = '<div class="page"><h1>Settings</h1>' + (me.is_admin ? '<p class="sub">Everyone can see and change Email templates. Only admins see the rest.</p>' : "") +
-      '<h2>Email templates</h2><p class="note">The emails each tracker can write for you. Pick one to read or change it.</p><div id="tplAll"><p class="hint">Loading…</p></div>' +
-      (!me.is_admin ? "</div>" :
-      '<h2>Chasers</h2><p class="note">How long to wait for a reply before a chaser is due. It\'s the same in every tracker. The bar under each emailed step fills up over this time. Change the number and click <b>Save</b>, or <b>Cancel</b> to leave it as it was.</p>' +
-      '<div class="panel" id="chEvery"></div>' +
-      '<details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Which email address and ticks it goes by</summary><div class="panel" style="margin-top:8px"><table class="plain" id="tpChase"></table></div></details>' +
-      (docSec() ? '<h2>Right to Rent documents</h2><p class="note">Give each document its own default expiry date. It\'s filled in when you pick that document for a tenant.</p><button class="btn" id="ddOpen">Default expiry dates…</button>' : "") +
-      '<h2>Staff</h2><p class="note">Only people on this list can see the trackers. Admins can also change columns, sections, rules and these settings.</p>' +
-      '<div class="panel"><table class="plain"><thead><tr><th>Email</th><th>Name</th><th>Admin</th><th></th></tr></thead><tbody id="stBody"><tr><td colspan="4" class="hint">Loading…</td></tr></tbody></table></div>' +
-      '<div class="filters" style="margin-top:10px"><label style="flex:1 1 220px">Email<input type="email" id="stEmail" placeholder="name@grovewell.co.uk"></label><label style="flex:1 1 160px">Name<input type="text" id="stName"></label>' +
-      '<label class="chk" style="flex-direction:row;align-self:center"><input type="checkbox" id="stAdmin"> Admin</label><button class="btn primary" id="stAdd">Add and send invite</button></div><div class="hint" id="stMsg"></div>' +
-      '<h2>Sections</h2><div class="panel"><table class="plain"><thead><tr><th>Order</th><th>Section</th><th>Rows</th><th></th></tr></thead><tbody id="scBody"></tbody></table></div>' +
-      '<div style="margin-top:10px"><button class="btn" id="scNew">+ New section</button></div>' +
-      '<h2>10ninety exports</h2><p class="note">When each section last had a fresh export imported, and how often one is due.</p>' +
-      '<div class="panel"><table class="plain" id="hImports"><tbody><tr><td class="hint">Loading…</td></tr></tbody></table></div>' +
-      '<h2>Automatic tidy</h2><p class="note">Runs by itself every night at 03:10 (after the backup) and straight after every import or sync. It only makes safe, mechanical fixes; anything needing a decision goes to <b>Needs attention</b> on Home. Its changes show in the change history as "Automatic".</p>' +
-      '<div class="panel"><table class="plain"><thead><tr><th>Ran</th><th>What it did</th></tr></thead><tbody id="tdBody"><tr><td colspan="2" class="hint">Loading…</td></tr></tbody></table></div>' +
-      '<div style="margin-top:10px"><button class="btn" id="tdNow">Run it now</button></div>' +
-      '<h2>Backups</h2><p class="note">A full copy of everything is taken automatically every night (the last 30 are kept). You can also take one now and download it. Keep downloaded backups somewhere safe, such as OneDrive.</p>' +
-      '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="bkNow">Back up now and download</button><button class="btn" id="bkXls">Download everything as Excel</button></div>' +
-      '<div class="panel" style="margin-top:10px"><table class="plain"><thead><tr><th>Taken</th><th>Type</th><th>By</th><th>Rows</th><th></th></tr></thead><tbody id="bkBody"><tr><td colspan="5" class="hint">Loading…</td></tr></tbody></table></div></div>');
-    tplListClicks($("tplAll"));
-    loadTemplates().then(function () { if (view === "settings" && $("tplAll")) drawTplCards($("tplAll")); });
+  async function showSettings(sid) {
+    var one = sectById(sid);
+    showView("settings", setHref(one && one.id));
+    $("page").innerHTML = '<div class="page setpage"><h1>Settings</h1><nav class="settabs" id="setTabs" aria-label="Settings for"></nav><section><h2 id="setTitle">' + (one ? esc(one.name) : "Everything") + '</h2><div id="setBody"></div></section></div>';
+    setTabs(one && one.id);
+    $("setBody").addEventListener("click", function (e) { if (e.target.closest(".inf")) e.preventDefault(); if (e.target.closest("[data-setno]")) undoSet(e.target.closest(".setrow")); });   // the icon explains; it doesn't open the line
+    if (one) return trackerSettings(one);
+    var mine = setGroup("Just for you", setRow("srPer", "Rows per page", "How many rows every tracker shows at a time when you open it. Kept on this computer, for you only.", "", '<select id="spPer" aria-label="Rows per page">' + PAGE_SIZES.map(function (n) { return '<option value="' + n + '"' + (n === perDefault() ? " selected" : "") + ">" + (n || "All") + "</option>"; }).join("") + "</select>"));
+    $("setBody").innerHTML = !me.is_admin ? mine : setGroup("For everyone",
+      setRow("srChase", "Chasers", "How long to wait for a reply before GWt says a chaser is due. The bar under each emailed step fills up over this time. It's the same in every tracker.", "", '<div id="chEvery"></div>', chaseMixed()) +
+      setRow("srSoon", "Expiring soon", "How long before the expiry date Home starts listing a finished row under Needs attention, so you can get ahead of it.", "", '<div id="soonBox"><label class="chk">Warn me <input type="number" min="1" max="365" id="soonN" value="' + soonDays() + '" style="width:64px" aria-label="Days before the expiry date"> days before</label> <button type="button" class="btn primary small" id="soonSave">Save</button> <button type="button" class="btn small" data-setno>Cancel</button></div>') +
+      setRow("srStaff", "Staff", "Only people on this list can open the trackers. Admins can also change the settings marked For everyone.", "", '<table class="plain"><thead><tr><th>Email</th><th>Name</th><th>Admin</th><th></th></tr></thead><tbody id="stBody"></tbody></table>' +
+        '<div class="filters" style="margin-top:10px"><label style="flex:1 1 200px">Email<input type="email" id="stEmail" placeholder="name@grovewell.co.uk"></label><label style="flex:1 1 140px">Name<input type="text" id="stName"></label>' +
+        '<label class="chk" style="flex-direction:row;align-self:center"><input type="checkbox" id="stAdmin"> Admin</label><button class="btn primary" id="stAdd">Add and send invite</button></div><div class="hint" id="stMsg"></div>') +
+      setRow("srSecs", "Trackers", "Change the order they're listed in, or add and delete a whole tracker.", "", '<table class="plain"><tbody id="scBody"></tbody></table><button class="btn" id="scNew" style="margin-top:10px">+ New tracker</button>')) +
+      mine + setGroup("Looking after your data",
+      setRow("srBk", "Backups", "Everything is copied every night and the last 30 copies are kept. You can also take one now and save it somewhere safe, such as OneDrive.", "", '<div class="setbtns"><button class="btn primary" id="bkNow">Back up now and download</button><button class="btn" id="bkXls">Download everything as Excel</button></div>' +
+        '<table class="plain"><tbody id="bkBody"></tbody></table><button class="linkbtn hidden" id="bkMore"></button>') +
+      setRow("srTidy", "Automatic tidy", "Every night, and after each import or sync, GWt makes small safe fixes such as removing stray spaces. Anything needing a decision goes to Needs attention on Home.", "", '<table class="plain"><tbody id="tdBody"></tbody></table><button class="btn" id="tdNow" style="margin-top:10px">Run it now</button>'));
+    var perText = function () { setNow("srPer", perDefault() ? perDefault() + " rows" : "All rows"); }; perText();
+    $("spPer").onchange = function () { try { localStorage.setItem(perKey(), this.value); savedNow(); } catch (e) { toast("This browser won't let GWt remember that.", true); } perText(); };
     if (!me.is_admin) return;
-    if ($("ddOpen")) $("ddOpen").onclick = docDatesBox;
-    drawChaseSettings(); loadStaff(); drawSections(); loadBackups(); loadTidy(); refreshImportStatus().then(function () { if (view === "settings") drawImports(); });
+    var soonText = function () { setNow("srSoon", soonDays() + " days before"); }; soonText();
+    $("soonSave").onclick = async function () {
+      var n = Math.round(+$("soonN").value); if (!(n >= 1 && n <= 365)) { toast("Pick a number of days from 1 to 365.", true); return; }
+      this.disabled = true; var res = await Promise.all(sections.map(function (s) { return saveSection(s, { settings: { soon_days: n } }); })); this.disabled = false;
+      if (res.every(Boolean)) { savedNow(); keepSet($("srSoon")); toast("Saved. Home now warns you " + n + " days before."); } soonText();
+    };
+    drawChaseSettings(); loadStaff(); drawSections(); loadBackups(); loadTidy();
 
     function tidyText(r) {
       var parts = [], a = function (n, one, many) { if (n) parts.push(n + " " + (n === 1 ? one : many)); };
@@ -4928,8 +4973,9 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       return parts.length ? parts.join(", ") : "Nothing needed fixing";
     }
     async function loadTidy() {
-      var r = await sb.from("tidy_runs").select("*").order("ran_at", { ascending: false }).limit(10);
+      var r = await sb.from("tidy_runs").select("*").order("ran_at", { ascending: false }).limit(5);
       if (r.error) { $("tdBody").innerHTML = '<tr><td colspan="2">' + esc(friendlyError(r.error)) + "</td></tr>"; return; }
+      setNow("srTidy", r.data.length ? "Last ran " + C.showDate(String(r.data[0].ran_at).slice(0, 10)) : "Not run yet");
       $("tdBody").innerHTML = r.data.length ? r.data.map(function (x) { return '<tr><td style="white-space:nowrap">' + esc(nowStampFrom(x.ran_at)) + "</td><td>" + esc(tidyText(x.result)) + "</td></tr>"; }).join("") :
         '<tr><td colspan="2" class="hint">Not run yet.</td></tr>';
     }
@@ -4942,6 +4988,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     async function loadStaff() {
       var r = await sb.from("staff").select("*").order("email");
       if (r.error) { $("stBody").innerHTML = '<tr><td colspan="4">' + esc(friendlyError(r.error)) + "</td></tr>"; return; }
+      setNow("srStaff", r.data.length + (r.data.length === 1 ? " person" : " people"));
       $("stBody").innerHTML = r.data.map(function (s) {
         var self = s.email === me.email;
         return '<tr data-e="' + esc(s.email) + '"><td>' + esc(s.email) + (self ? ' <span class="hint">(you)</span>' : "") + '</td><td><input type="text" data-f="name" value="' + esc(s.name || "") + '"></td>' +
@@ -4991,15 +5038,15 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       var counts = {};
       var r = await sb.from("records").select("section_id");
       if (!r.error) r.data.forEach(function (x) { counts[x.section_id] = (counts[x.section_id] || 0) + 1; });
+      setNow("srSecs", sections.length + " trackers");
       $("scBody").innerHTML = sections.map(function (s, i) {
         return '<tr class="scrow"' + scStyle(s) + ' data-s="' + esc(s.id) + '"><td style="white-space:nowrap"><button class="btn small" data-f="up"' + (i ? "" : " disabled") + '>↑</button> <button class="btn small" data-f="down"' + (i < sections.length - 1 ? "" : " disabled") + ">↓</button></td>" +
-          '<td>' + secTag(s) + "</td><td>" + (counts[s.id] || 0) + '</td><td style="white-space:nowrap"><button class="btn small" data-f="edit">Columns and settings</button> <button class="btn small danger" data-f="del">Delete…</button></td></tr>';
+          '<td>' + secTag(s) + "</td><td>" + (counts[s.id] || 0) + ' rows</td><td style="white-space:nowrap"><button class="btn small danger" data-f="del">Delete…</button></td></tr>';
       }).join("");
     }
     $("scBody").addEventListener("click", async function (e) {
       var b = e.target.closest("button[data-f]"); if (!b) return;
       var id = b.closest("[data-s]").getAttribute("data-s"), f = b.getAttribute("data-f");
-      if (f === "edit") { await openSection(id); manageColumns(); return; }
       if (f === "del") { deleteSection(sectById(id)); return; }
       var i = sections.findIndex(function (s) { return s.id === id; }), j = f === "up" ? i - 1 : i + 1;
       if (j < 0 || j >= sections.length) return;
@@ -5007,16 +5054,19 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       var r1 = await sb.from("sections").update({ position: j + 1 }).eq("id", a.id);
       var r2 = await sb.from("sections").update({ position: i + 1 }).eq("id", c.id);
       if (r1.error || r2.error) return fail(r1.error || r2.error);
-      await loadSections(); drawSections(); savedNow();
+      await loadSections(); setTabs(); drawSections(); savedNow();
     });
     $("scNew").onclick = function () { $("newSectBtn").click(); };
 
     async function loadBackups() {
       var r = await sb.from("backups").select("id,taken_at,kind,taken_by,row_count").order("taken_at", { ascending: false }).limit(40);
       if (r.error) { $("bkBody").innerHTML = '<tr><td colspan="5" class="hint">Backups aren\'t set up yet (run the upgrade in Supabase). "Download everything as Excel" still works.</td></tr>'; return; }
-      $("bkBody").innerHTML = r.data.length ? r.data.map(function (b) {
-        return "<tr><td>" + esc(nowStampFrom(b.taken_at)) + "</td><td>" + (b.kind === "nightly" ? "Automatic" : "Manual") + "</td><td>" + esc(b.taken_by || "automatic") + "</td><td>" + (b.row_count || 0) +
-          '</td><td><button class="btn small" data-b="' + b.id + '">Download</button></td></tr>';
+      setNow("srBk", r.data.length ? "Last one " + nowStampFrom(r.data[0].taken_at) : "None yet");
+      $("bkMore").textContent = "Show all " + r.data.length; $("bkMore").classList.toggle("hidden", r.data.length <= 5);
+      $("bkMore").onclick = function () { $("bkBody").querySelectorAll("tr").forEach(function (x) { x.classList.remove("hidden"); }); $("bkMore").classList.add("hidden"); };
+      $("bkBody").innerHTML = r.data.length ? r.data.map(function (b, i) {
+        return "<tr" + (i > 4 ? ' class="hidden"' : "") + "><td>" + esc(nowStampFrom(b.taken_at)) + "</td><td>" + (b.kind === "nightly" ? "Automatic" : "By " + esc(b.taken_by || "hand")) + "</td><td>" + (b.row_count || 0) +
+          ' rows</td><td><button class="btn small" data-b="' + b.id + '">Download</button></td></tr>';
       }).join("") : '<tr><td colspan="5" class="hint">No backups yet. The first automatic one runs tonight.</td></tr>';
     }
     async function downloadBackup(id) {

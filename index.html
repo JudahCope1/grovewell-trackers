@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-31h">
+<meta name="gw-build" content="2026-12-31i">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -351,9 +351,22 @@ tr.grp .fold.mail:hover{background:var(--hov)}
 .mailform label.chk{flex-direction:row;align-items:center;gap:6px;color:var(--ink);font-size:13px}
 .mailform input[type=text],.mailform select{font-size:14px;padding:6px 8px}
 .mlrecs{border:1px solid var(--line2);border-radius:8px;padding:8px 10px;max-height:150px;overflow:auto;display:flex;flex-direction:column;gap:4px;font-size:13px}
-.tplcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,320px));gap:12px;align-items:start}
-.tplcard{padding:10px;display:flex;flex-direction:column;gap:2px}#tplOne{max-width:420px;margin-top:14px}
-.tplhead{padding:4px 9px 8px;font-weight:600}.tplgo{color:var(--muted)}.tplcard .tplnew{align-self:flex-start;padding:7px 9px}
+.tplcard{display:flex;flex-direction:column;gap:2px;max-width:420px}.tplgo{color:var(--muted)}.tplcard .tplnew{align-self:flex-start;padding:7px 9px}
+/* ---------- Settings: a list down the side, the settings beside it; each is a line that opens */
+.setpage{max-width:1080px;display:grid;grid-template-columns:200px minmax(0,1fr);gap:0 26px}.setpage>h1{grid-column:1/-1;margin-bottom:16px}
+.settabs{display:flex;flex-direction:column;gap:2px;position:sticky;top:16px;align-self:start}.sethead{font-size:12px;font-weight:600;color:var(--muted);padding:14px 12px 4px}
+.settab{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;color:inherit;text-decoration:none;font-size:14.5px}
+.settab:hover{background:var(--hov)}.settab.on{background:#dfe9fb;font-weight:600}
+.setpage section>h2{margin:4px 0 0}#setBody h3{font-size:13px;font-weight:600;color:var(--muted);margin:16px 0 7px}
+.setgrp{padding:0}.setrow+.setrow{border-top:1px solid var(--line)}.setrow:first-child>summary{border-radius:11px 11px 0 0}.setrow:last-child:not([open])>summary{border-radius:0 0 11px 11px}.setrow:only-child:not([open])>summary{border-radius:11px}
+.setrow>summary{position:relative;display:flex;align-items:center;gap:9px;padding:13px 18px;cursor:pointer;list-style:none;font-size:15px}.setrow>summary::-webkit-details-marker{display:none}
+.setrow>summary:hover{background:var(--hov)}.setrow>summary b{font-weight:600}.setrow .now{margin-left:auto;color:var(--muted);font-size:14px;text-align:right;padding-right:5px}
+.setrow>summary::after{content:"";flex:none;width:7px;height:7px;border:solid #7a8699;border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translate(-2px,-2px)}.setrow[open]>summary::after{transform:rotate(-135deg) translate(-2px,-2px)}
+.inf{flex:none;width:17px;height:17px;border-radius:50%;border:1.5px solid #8a94a6;color:#5d6b80;font:italic 600 11px/14px Georgia,serif;text-align:center;cursor:help}.inf:is(:hover,:focus){border-color:#2f6fdf;color:#2f6fdf;outline:none}
+.inftip{display:none;position:absolute;left:18px;top:calc(100% - 5px);z-index:30;max-width:min(430px,calc(100% - 36px));background:#1f2a44;color:#fff;font-size:13.5px;line-height:1.45;padding:9px 12px;border-radius:9px;box-shadow:0 8px 24px rgba(20,30,50,.25);pointer-events:none}.inf:is(:hover,:focus)+.inftip{display:block}
+@media (max-width:760px){.setpage{display:block}.settabs{position:static;flex-direction:row;flex-wrap:wrap;margin-bottom:14px}.sethead{display:none}.setrow .now{max-width:42%}}
+.setin{padding:2px 18px 18px;overflow-x:auto}.setin .note{margin:0 0 12px}#srMail .setin{padding-left:9px}.setbtns{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.setform{display:grid;gap:14px;justify-items:start;font-size:14px}.setform>label,.setform>div{display:grid;gap:5px}.setform .setbtns{display:flex;margin:0}.setform>*>span{color:var(--muted)}.setform>label{color:var(--muted)}.setform .chk{color:var(--ink)}
 .tplback{display:inline-block;margin-bottom:8px;color:var(--accent);text-decoration:none;font-size:14px}.tplback:hover{text-decoration:underline}
 .tplitem{color:inherit;text-decoration:none;display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:0;background:none;padding:7px 9px;border-radius:8px;cursor:pointer;font-size:14px}
 .tplitem:hover{background:var(--hov)}.tplitem.on{background:#dfe9fb}
@@ -623,7 +636,7 @@ body:has(.mailbar) #toast{bottom:84px}
 button.stg:is(:hover,:focus-visible),.grid tr:not(.narow) button.vac:is(:hover,:focus-visible),.grid th .lab[data-act=sort]:hover,.job:is(:hover,:focus-visible),#perDef:hover,.pulse-text.link:hover,.linkbtn:hover,.jsec:hover span:last-child,a.plainlink:hover:not(:has(span)),a.plainlink:hover span:last-child,.hsum a:hover,.hexp:hover,.hpline a:hover,.hpop a:hover{background:var(--hov);box-shadow:0 0 0 3px var(--hov);border-radius:5px;text-decoration:none}
 .hn:hover,.hn:focus-visible{text-decoration:none}.hstat:hover:not([disabled]),.hbig:hover{background:var(--hov)}
 .grid tr:not(.narow) .chased:is(:hover,:focus-visible){background:var(--hov);border-radius:5px}   /* no wider: it sits right under the chaser bar */
-#chaseMenu .evb{display:flex;justify-content:flex-end;gap:6px;padding:4px 10px 6px}#chaseMenu .evb.hidden{display:none}#chEvery{padding:12px 14px}#chEvery .evb{margin-left:12px}
+#chaseMenu .evb{display:flex;justify-content:flex-end;gap:6px;padding:4px 10px 6px}#chaseMenu .evb.hidden{display:none}#chEvery .evb{margin-left:12px}
 .chd{float:right;margin-left:14px;color:var(--muted);font-weight:500;font-size:12.5px}
 .bybox{position:relative}#byBtn{white-space:nowrap}#byBtn.on{border-color:#6f9deb;background:#f1f6ff;color:#1d4fae}
 #byPop{position:absolute;left:0;top:calc(100% + 6px);z-index:46;width:250px;max-width:calc(100vw - 84px);box-sizing:border-box;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(20,30,50,.2);padding:8px}#byPop.two{width:540px}
@@ -742,10 +755,10 @@ button.stg:is(:hover,:focus-visible),.grid tr:not(.narow) button.vac:is(:hover,:
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-31h"></script>
+<script src="core.js?v=2026-12-31i"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-31h"></script>
+<script src="app.js?v=2026-12-31i"></script>
 </body>
 </html>

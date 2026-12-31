@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
-<meta name="gw-build" content="2026-12-31b">
+<meta name="gw-build" content="2026-12-31c">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -632,6 +632,7 @@ body:has(.mailbar) #toast{bottom:84px}
 button.stg:is(:hover,:focus-visible),.grid tr:not(.narow) button.vac:is(:hover,:focus-visible),.grid th .lab[data-act=sort]:hover,.job:is(:hover,:focus-visible),#perDef:hover,.pulse-text.link:hover,.linkbtn:hover,.jsec:hover span:last-child,a.plainlink:hover:not(:has(span)),a.plainlink:hover span:last-child,.hsum a:hover,.hexp:hover,.hpline a:hover,.hpop a:hover{background:var(--hov);box-shadow:0 0 0 3px var(--hov);border-radius:5px;text-decoration:none}
 .hn:hover,.hn:focus-visible{text-decoration:none}.hstat:hover:not([disabled]),.hbig:hover{background:var(--hov)}
 .grid tr:not(.narow) .chased:is(:hover,:focus-visible){background:var(--hov);border-radius:5px}   /* no wider: it sits right under the chaser bar */
+#chaseMenu .evb{display:flex;justify-content:flex-end;gap:6px;padding:4px 10px 6px}#chaseMenu .evb.hidden{display:none}#chEvery .evb{margin-left:12px}
 .addd{visibility:hidden;font-size:12px;font-weight:500;color:var(--muted)}.grid tr:not(.narow) td.txt:hover .addd{visibility:visible}@media(hover:none){.grid tr:not(.narow) .addd{visibility:visible}}
 /* How long since they were last emailed or chased, against the chase period in Settings */
 .cbar{display:block;width:80px;max-width:100%;height:4px;margin:3px auto 0;border-radius:4px;background:#e3e8ef;overflow:hidden}.cbar i{display:block;height:100%;min-width:4px;border-radius:4px;background:#3a9d62}.cbar.o i{background:#f08c00}.cbar.r i{background:#d3352b}
@@ -700,7 +701,7 @@ button.stg:is(:hover,:focus-visible),.grid tr:not(.narow) button.vac:is(:hover,:
           <button id="viewColsBtn">Show or hide columns (just for you)</button>
           <button class="adminonly" id="manageColsBtn">Manage columns (for everyone)</button>
           <div id="chaseMenu" class="hidden"><div class="mhead">Chasers (for everyone)</div>
-          <label><span>Due after</span><span><input type="number" id="chaseEvery" min="1" max="90" style="width:58px" aria-label="Days before a chaser is due"> days</span></label></div>
+          <label><span>Due after</span><span><input type="number" id="chaseEvery" min="1" max="90" style="width:58px" aria-label="Days before a chaser is due"> days</span></label><span class="evb hidden"><button type="button" class="btn primary small" data-ev="save">Save</button> <button type="button" class="btn small" data-ev="cancel">Cancel</button></span></div>
           <div class="mhead">Rows</div>
           <button id="sumBtn">Summary</button>
           <button class="hidden" id="dupBtn">Possible duplicates</button>
@@ -729,10 +730,10 @@ button.stg:is(:hover,:focus-visible),.grid tr:not(.narow) button.vac:is(:hover,:
 <div id="toast" class="hidden"></div>
 
 <script src="config.js"></script>
-<script src="core.js?v=2026-12-31b"></script>
+<script src="core.js?v=2026-12-31c"></script>
 <!-- Libraries are kept in the site itself (lib/) so a filter or outage on an outside CDN can't stop the trackers loading -->
 <script src="lib/supabase.js"></script>
 <script src="lib/xlsx.full.min.js"></script>
-<script src="app.js?v=2026-12-31b"></script>
+<script src="app.js?v=2026-12-31c"></script>
 </body>
 </html>

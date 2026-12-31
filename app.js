@@ -793,9 +793,11 @@
     prefs.widths = {}; savePrefs(); $("gridwrap").scrollLeft = 0; render();
     toast(had ? "Columns put back to fit." : "Columns already fit.");
   });
-  $("chaseEvery").addEventListener("change", function () { if (cur) saveEvery(cur, this); });
+  everyBox($("chaseMenu"), function () { return cur; }, function () { secMenu(false); });
   // Settings menu on the section: everything that isn't needed every day.
-  function secMenu(open) { $("secMenu").classList.toggle("hidden", !open); $("secMenuBtn").setAttribute("aria-expanded", String(!!open)); }
+  function secMenu(open) {
+    var ce = $("chaseEvery"); if (cur && ce.value !== "" + C.emailPlan(cur).every) { if (!open && !$("secMenu").classList.contains("hidden")) toast("Chaser days not saved."); ce.value = C.emailPlan(cur).every; }   // closed without Save: nothing changes
+    $("chaseMenu").querySelector(".evb").classList.add("hidden"); $("secMenu").classList.toggle("hidden", !open); $("secMenuBtn").setAttribute("aria-expanded", String(!!open)); }
   $("secMenuBtn").addEventListener("click", function () { secMenu($("secMenu").classList.contains("hidden")); });
   $("secMenu").addEventListener("click", function (e) { if (e.target.closest("#secMenu>button,#secMenu>a")) secMenu(false); });
   document.addEventListener("mousedown", function (e) { if (!e.target.closest("#secMenu,#secMenuBtn")) secMenu(false); });
@@ -1366,7 +1368,7 @@
       ["Email someone", "Click the row's <b>Stage</b>, then <b>Write the email</b>, or click the envelope under <b>Contact</b>. Pick a template and Outlook opens with the email written. Send it from there, then answer <b>Yes</b> at the bottom of the tracker so the date is recorded.", "outlook template send write"],
       ["Chase someone who hasn't replied", "Click <b>Waiting</b> above the table, then click a row's <b>Stage</b>. It shows when they were last contacted. Click <b>Chase by email</b>, or <b>I've chased them</b> if you phoned. The row then shows how many times you've chased.", "reminder follow up phone call"],
       ["What is the bar under an emailed step?", "It shows how long you've been waiting for a reply. It starts <b>green</b> on the day you email, turns <b>orange</b> three quarters of the way to your next chaser, and <b>red</b> when a chaser is due. Chasing them starts it again, and it goes once they've replied. Point at it to see the days.", "progress colour green orange red chaser due waiting"],
-      ["Change how long before a chaser is due", "Open the tracker, click <b>Settings</b> at the top right, and change the number of days under <b>Chasers</b>. Or click <b>Settings</b> in the side menu to see every tracker together. It saves by itself and applies to everyone. Only admins can change it.", "period days setting bar often"],
+      ["Change how long before a chaser is due", "Open the tracker, click <b>Settings</b> at the top right, and change the number of days under <b>Chasers</b>. Click <b>Save</b>, or <b>Cancel</b> to leave it as it was. Or click <b>Settings</b> in the side menu to see every tracker together. It applies to everyone. Only admins can change it.", "period days setting bar often save cancel"],
       ["Email a landlord about several properties at once", "Click <b>⋯</b> on one of their rows, then <b>One email for all of this landlord's properties</b>. Or tick the rows you want and click <b>Email</b> in the bar that appears.", "bulk many group"],
       ["Outlook didn't open, or the email is empty", "A long email is copied instead of filled in: press Ctrl+V in Outlook. If Outlook doesn't open at all, check that Outlook is your computer's default email app.", "not working blank paste mailto"],
       ["Add or change an email address or phone number", "Click the envelope or the phone under <b>Contact</b>. A line through it means there isn't one saved yet.", "contact missing crossed"],
@@ -4638,20 +4640,31 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
   // How many days with no reply before a chaser is due. Set here in Settings, or in the tracker's own Settings menu.
   async function saveEvery(s, inp) {
     var old = C.emailPlan(s).every, n = Math.round(+inp.value);
-    if (!(n >= 1 && n <= 90)) { inp.value = old; toast("Pick a number of days from 1 to 90.", true); return; }
-    inp.value = n; if (n === old) return;
+    if (!(n >= 1 && n <= 90)) { toast("Pick a number of days from 1 to 90.", true); inp.focus(); return false; }
+    inp.value = n; if (n === old) return true;
     var settings = Object.assign({}, s.settings, { email: Object.assign({}, s.settings && s.settings.email, { every_days: n }) });
     var r = await sb.from("sections").update({ settings: settings }).eq("id", s.id);
-    if (r.error) { inp.value = old; return fail(r.error); }
-    s.settings = settings; savedNow(); toast(s.name + ": chasers are now due after " + n + " day" + (n === 1 ? "" : "s"));
+    if (r.error) { fail(r.error); return false; }
+    s.settings = settings; savedNow(); toast("Saved. " + s.name + ": chasers are now due after " + n + " day" + (n === 1 ? "" : "s"));
     if (view === "section" && cur && cur.id === s.id) { cur.settings = settings; render(); }
+    return true;
+  }
+  // Save and Cancel show as soon as the number is changed. Enter saves, Esc cancels; nothing is kept without Save.
+  function everyBox(box, secOf, done) {
+    var inp = box.querySelector("input"), btns = box.querySelector(".evb"), busy = false;
+    var show = function () { var s = secOf(); btns.classList.toggle("hidden", !s || inp.value === "" + C.emailPlan(s).every); };
+    var cancel = function () { inp.value = C.emailPlan(secOf()).every; show(); if (done) done(); };
+    var save = async function () { if (busy) return; busy = true; try { if (await saveEvery(secOf(), inp)) { show(); if (done) done(); } } finally { busy = false; } };
+    inp.addEventListener("input", show);
+    inp.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); save(); } else if (e.key === "Escape") { e.stopPropagation(); cancel(); } });
+    btns.addEventListener("click", function (e) { var b = e.target.closest("[data-ev]"); if (!b) return; e.preventDefault(); if (b.getAttribute("data-ev") === "save") save(); else cancel(); });
   }
   function drawChaseSettings() {
     $("chEvery").innerHTML = "<tbody>" + sections.map(function (s) {
       var plan = C.emailPlan(s);
-      return '<tr class="scrow"' + scStyle(s) + "><td>" + secTag(s) + "</td><td>" + (plan.enabled ? '<label class="chk">Chase after <input type="number" min="1" max="90" data-every="' + esc(s.id) + '" value="' + plan.every + '" style="width:64px" aria-label="Days before a chaser is due in ' + esc(s.name) + '"> days with no reply</label>' : '<span class="hint">No emails are sent from this tracker</span>') + "</td></tr>";
+      return '<tr class="scrow"' + scStyle(s) + "><td>" + secTag(s) + "</td><td>" + (plan.enabled ? '<label class="chk">Chase after <input type="number" min="1" max="90" data-every="' + esc(s.id) + '" value="' + plan.every + '" style="width:64px" aria-label="Days before a chaser is due in ' + esc(s.name) + '"> days with no reply</label><span class="evb hidden"><button type="button" class="btn primary small" data-ev="save">Save</button> <button type="button" class="btn small" data-ev="cancel">Cancel</button></span>' : '<span class="hint">No emails are sent from this tracker</span>') + "</td></tr>";
     }).join("") + "</tbody>";
-    $("chEvery").onchange = function (e) { var s = sectById(e.target.getAttribute("data-every")); if (s) saveEvery(s, e.target); };
+    $("chEvery").querySelectorAll("tr").forEach(function (tr) { var i = tr.querySelector("[data-every]"); if (i) everyBox(tr, function () { return sectById(i.getAttribute("data-every")); }); });
     var tbl = $("tpChase");
     tbl.innerHTML = "<thead><tr><th>Section</th><th>Email address column</th><th>Ticks that mean “we emailed them”</th><th>Escalation tick</th>" + (me.is_admin ? "<th></th>" : "") + "</tr></thead><tbody>" +
       sections.map(function (s) {
@@ -4682,7 +4695,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     if (!me.is_admin) return showHome();
     showView("settings");
     $("page").innerHTML = '<div class="page"><h1>Settings</h1><p class="sub">Only admins can see this page.</p>' +
-      '<h2>Chasers</h2><p class="note">How long to wait for a reply before a chaser is due. The bar under each emailed step fills up over this time. Changes save by themselves.</p>' +
+      '<h2>Chasers</h2><p class="note">How long to wait for a reply before a chaser is due. The bar under each emailed step fills up over this time. Change a number and click <b>Save</b>, or <b>Cancel</b> to leave it as it was.</p>' +
       '<div class="panel"><table class="plain" id="chEvery"></table></div>' +
       '<details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Which email address and ticks it goes by</summary><div class="panel" style="margin-top:8px"><table class="plain" id="tpChase"></table></div></details>' +
       '<h2>Staff</h2><p class="note">Only people on this list can see the trackers. Admins can also change columns, sections, rules and these settings.</p>' +

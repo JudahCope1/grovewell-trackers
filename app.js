@@ -139,7 +139,6 @@
     $("meBox").textContent = me.name || me.email; $("meBox").title = me.email + (me.is_admin ? " (admin)" : "");
     document.querySelectorAll(".adminonly").forEach(function (el) { el.classList.toggle("hidden", !me.is_admin); });
     $("newSectBtn").classList.add("hidden");   // new sections are added from Settings only
-    $("navSettings").classList.toggle("hidden", !me.is_admin);
     sb.from("staff").select("email,name").then(function (r) { (r.data || []).forEach(function (x) { if (x.name) staffNames[x.email] = x.name; }); });
     await loadSections();
     loadTemplates();
@@ -345,15 +344,15 @@
   function markNav() {
     $("navHome").classList.toggle("on", view === "home");
     $("navAudit").classList.toggle("on", view === "audit");
-    $("navSettings").classList.toggle("on", view === "settings");
-    $("navTemplates").classList.toggle("on", view === "templates");
+    $("navSettings").classList.toggle("on", view === "settings" || view === "templates");
     $("navHelp").classList.toggle("on", view === "help");
     renderSidebar();
   }
   function setFavicon(href) { $("favicon").href = href || "assets/gwt.ico"; }
-  function showView(v) {
-    view = v; $("app").classList.toggle("athome", v === "home");
-    if (v !== "section") setUrl("#" + v);
+  var pageHash = "#home";   // the address of the page showing, when it is not a tracker
+  function showView(v, h) {
+    view = v; pageHash = h || "#" + v; $("app").classList.toggle("athome", v === "home");
+    if (v !== "section") setUrl(pageHash);
     if (v !== "section") setFavicon();
     $("secView").classList.toggle("hidden", v !== "section");
     $("pageView").classList.toggle("hidden", v === "section");
@@ -396,13 +395,15 @@
           F.onlyLabel = q.k.indexOf("j_") === 0 ? "· " + jobText(cur, q.k.slice(2)) : SPECIAL_NAMES[q.k] || ""; render(); renderChip();
         }
       } else if ("audit" in q) await showAudit();
-      else if ("templates" in q) await showTemplates();
+      else if (q.template) await showTemplate(q.template);
+      else if (q.templates && sectById(q.templates)) await showTemplates(q.templates);
+      else if ("templates" in q) await showSettings();   // old links
       else if ("help" in q) showHelp();
       else if ("sync10" in q) await showSync10();
-      else if ("settings" in q && me.is_admin) await showSettings();
+      else if ("settings" in q) await showSettings();
       else await showHome();
     } finally { routing = false; }
-    var want = view === "section" && cur ? sectHref(cur.id) : "#" + view;
+    var want = view === "section" && cur ? sectHref(cur.id) : pageHash;
     if (location.hash !== want) { try { history.replaceState(null, "", want); } catch (e) { /* ignore */ } }
   }
   // Point out the column that changed: bring it into view and outline it for a few seconds.
@@ -782,7 +783,7 @@
       return '<option value="' + esc(b.id) + '">' + esc((b.label || when) + " - " + (counts[b.id] || 0) + " added") + "</option>";
     }).join("");
     $("fBatch").value = F.batch;
-    var cp = C.emailPlan(cur); $("chaseMenu").classList.toggle("hidden", !me.is_admin || !cp.enabled); $("chaseEvery").value = chaseDays(); $("docDatesBtn").classList.toggle("hidden", !me.is_admin || docSec() !== sectById(cur.id));
+    var cp = C.emailPlan(cur); $("chaseMenu").classList.toggle("hidden", !me.is_admin || !cp.enabled); $("chaseEvery").value = chaseDays(); $("tplLink").href = "#templates=" + encodeURIComponent(cur.id); $("docDatesBtn").classList.toggle("hidden", !me.is_admin || docSec() !== sectById(cur.id));
     var hasSteps = C.stepIds(cur).length > 0;
 
     var conf = cur.confirmed_col && colById(cur.confirmed_col);
@@ -1408,7 +1409,7 @@
       ["Email a landlord about several properties at once", "Click <b>⋯</b> on one of their rows, then <b>One email for all of this landlord's properties</b>. Or tick the rows you want and click <b>Email</b> in the bar that appears.", "bulk many group"],
       ["Outlook didn't open, or the email is empty", "A long email is copied instead of filled in: press Ctrl+V in Outlook. If Outlook doesn't open at all, check that Outlook is your computer's default email app.", "not working blank paste mailto"],
       ["Add or change an email address or phone number", "Click the envelope or the phone under <b>Contact</b>. A line through it means there isn't one saved yet.", "contact missing crossed"],
-      ["Change the wording of an email", "Click <b>Email templates</b> in the side menu. Pick the tracker and the template, change it and save. The name, property and dates fill themselves in.", "template edit text"]
+      ["Change the wording of an email", "Open the tracker, click <b>Settings</b> at the top right, then <b>Email templates</b>. Pick the email, change it and save. The name, property and dates fill themselves in. <b>Settings</b> in the side menu lists the emails for every tracker.", "template edit text"]
     ]],
     ["Renewals and expiry dates", [
       ["When does a row say Renew?", "When it was finished and its expiry date has passed. Up to and including that date it stays <b>Done</b>, and the date stays green.", "due again expired red rule"],
@@ -3976,66 +3977,60 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     }
   });
 
-  // ---- Email templates page
-  async function showTemplates(selectId) {
-    showView("templates");
-    var page = $("page");
-    page.innerHTML = '<div class="page"><h1>Email templates</h1><p class="hint">Write each email once. Details like the name, property and expiry date fill themselves in. Click the envelope on a row to open one in Outlook.</p><p class="hint">Loading…</p></div>';
+  // ---- Email templates: a list to pick from (every tracker's on the Settings page, one tracker's from its own Settings menu), then a page for each email
+  var tplBack = null;
+  function tplHref(id) { return "#template=" + encodeURIComponent(id); }
+  // One tracker's emails in the order they're used; any whose column was deleted go last.
+  function tplCard(sec, titled) {
+    var plan = sec ? C.emailPlan(sec) : { send: [] };
+    var at = function (t) { if (!tplValid(t)) return 9; if (t.renewal) return 5; var ix = t.step_id ? plan.send.indexOf(t.step_id) : -1; return ix < 0 ? 4 : ix ? 2 + ix / 10 : 1; };
+    var list = templates.filter(function (t) { return (t.section_id || "") === (sec ? sec.id : ""); })
+      .sort(function (x, y) { return at(x) - at(y) || (x.position || 0) - (y.position || 0) || x.name.localeCompare(y.name); });
+    return '<div class="panel tplcard"' + scStyle(sec) + ">" + (titled ? '<div class="tplhead">' + (sec ? secTag(sec) : "Any section") + "</div>" : "") +
+      (list.map(function (t) {
+        return '<a class="tplitem' + (tplValid(t) ? "" : " off") + '" href="' + tplHref(t.id) + '" data-nav><span>' + esc(t.name) + "</span>" + (tplValid(t) ? '<span class="tplgo" aria-hidden="true">›</span>' : '<span class="tkind k9" title="It\'s linked to a column that no longer exists, so it isn\'t offered when emailing">not in use</span>') + "</a>";
+      }).join("") || '<p class="hint" style="padding:0 9px">No emails yet.</p>') +
+      '<button class="linkbtn tplnew" data-tpnew="' + esc(sec ? sec.id : "") + '">+ New email</button></div>';
+  }
+  function tplListClicks(host) {
+    host.addEventListener("click", async function (e) {
+      var b = e.target.closest("[data-tpnew]"); if (!b || b.disabled) return;
+      b.disabled = true;
+      var r = await sb.from("email_templates").insert({ section_id: b.getAttribute("data-tpnew") || null, name: "New template", subject: "", body: "<p>Good afternoon,</p><p></p><p>Many thanks,</p>", position: templates.length + 1 }).select().single();
+      b.disabled = false;
+      if (r.error) return fail(r.error);
+      templates.push(r.data); savedNow(); showTemplate(r.data.id);
+    });
+  }
+  function drawTplCards(host) {
+    host.innerHTML = '<div class="tplcards">' + sections.map(function (s) { return tplCard(s, true); }).join("") + (templates.some(function (t) { return !t.section_id; }) ? tplCard(null, true) : "") + "</div>";
+  }
+  async function showTemplates(secId) {
+    var sec = sectById(secId), h = "#templates=" + encodeURIComponent(secId);
+    showView("templates", h);
+    tplBack = { href: h, label: sec.name + " emails" };
+    var top = '<a class="tplback" href="' + sectHref(secId) + '" data-nav>‹ ' + esc(sec.name) + '</a><h1>Email templates</h1><p class="sub">Pick an email to read or change it.</p>';
+    $("page").innerHTML = '<div class="page">' + top + '<p class="hint">Loading…</p></div>';
     await loadTemplates();
-    if (view !== "templates") return;
-    var sel = selectId || (templates[0] && templates[0].id) || null;
-    function secName(id) { var s = sectById(id); return s ? s.name : "Any section"; }
-    var tabSec = (sectById((templates.filter(function (t) { return t.id === sel; })[0] || {}).section_id) || sections[0] || {}).id || "";
+    if (view !== "templates" || pageHash !== h) return;
+    $("page").innerHTML = '<div class="page">' + top + '<div id="tplOne">' + tplCard(sec) + "</div></div>";
+    tplListClicks($("tplOne"));
+  }
+  async function showTemplate(sel) {
+    var h = tplHref(sel), page = $("page");
+    showView("templates", h);
+    if (!tplBack) tplBack = { href: "#settings", label: "Settings" };
+    page.innerHTML = '<div class="page"><p class="hint">Loading…</p></div>';
+    await loadTemplates();
+    if (view !== "templates" || pageHash !== h) return;
+    if (!tplById(sel)) { toast("That email template has been deleted."); return route(tplBack.href); }
     function draw() {
-      // Templates for the chosen section, in the order they're used; ones whose column was deleted go under "Not in use".
-      var inTab = templates.filter(function (t) { return (t.section_id || "") === tabSec; });
-      var tsec = sectById(tabSec), plan = tsec ? C.emailPlan(tsec) : { send: [], multi: [] };
-      var kindOf = function (t) {
-        if (!tplValid(t)) return { o: 9, label: "column removed" };
-        if (t.renewal) return { o: 5, label: "Renewal" };
-        var ix = t.step_id ? plan.send.indexOf(t.step_id) : -1;
-        if (ix === 0) return { o: 1, label: "First email" };
-        if (ix > 0) return { o: 2 + ix / 10, label: (plan.multi || []).indexOf(t.step_id) >= 0 ? "Follow-up" : shortStep(tsec, t.step_id) };
-        return { o: 4, label: "Reminder" };
-      };
-      inTab.sort(function (a, b) { return kindOf(a).o - kindOf(b).o || (a.position || 0) - (b.position || 0) || a.name.localeCompare(b.name); });
-      var used = inTab.filter(tplValid), unused = inTab.filter(function (t) { return !tplValid(t); });
-      var item = function (t) {
-        var k = kindOf(t);
-        return '<button class="tplitem' + (t.id === sel ? " on" : "") + (k.o === 9 ? " off" : "") + '" data-tp="' + esc(t.id) + '"><span>' + esc(t.name) + '</span><span class="tkind k' + Math.floor(k.o) + '">' + esc(k.label) + "</span></button>";
-      };
-      page.innerHTML = '<div class="page"><h1>Email templates</h1>' +
-        '<p class="hint" style="margin-top:-6px">Write each email once - names, properties and expiry dates fill themselves in. Click the envelope on a row to open one in Outlook, where your own signature is added.</p>' +
-        '<div class="tpltabs">' + sections.map(function (s2) {
-          var n = templates.filter(function (t) { return t.section_id === s2.id && tplValid(t); }).length;
-          return '<button class="tpltab' + (s2.id === tabSec ? " on" : "") + '"' + scStyle(s2) + ' data-tab="' + esc(s2.id) + '">' + tileHTML(s2) + "<span>" + esc(s2.name) + '</span><span class="tcount">' + n + "</span></button>";
-        }).join("") + (templates.some(function (t) { return !t.section_id; }) ? '<button class="tpltab' + (tabSec === "" ? " on" : "") + '" data-tab="">Any section</button>' : "") + "</div>" +
-        '<div class="tplwrap"' + scStyle(tsec) + '><div class="tpllist panel">' +
-        '<button class="btn primary" id="tpNew" style="width:100%;margin-bottom:10px">+ New ' + esc(tsec ? tsec.name : "") + " template</button>" +
-        (used.length ? used.map(item).join("") : '<p class="hint">No templates for this section yet.</p>') +
-        (unused.length ? '<div class="tplgrp" title="These are linked to a column that no longer exists, so they are not offered when emailing">Not in use - column removed</div>' + unused.map(item).join("") : "") +
-        '</div><div class="tpledit panel" id="tpEdit"></div></div>' +
-        (me.is_admin ? '<p class="hint" style="margin-top:16px">Looking for how long to wait before chasing? It\'s in <a class="linkbtn" href="#settings" data-nav>Settings</a>.</p>' : "") + "</div>";
-      page.querySelector(".tpltabs").addEventListener("click", function (e) {
-        var b = e.target.closest("[data-tab]"); if (!b) return;
-        tabSec = b.getAttribute("data-tab");
-        var first = templates.filter(function (t) { return (t.section_id || "") === tabSec; })[0];
-        sel = first ? first.id : null; draw();
-      });
-      page.querySelector(".tpllist").addEventListener("click", function (e) {
-        var b = e.target.closest("[data-tp]"); if (b) { sel = b.getAttribute("data-tp"); draw(); }
-      });
-      $("tpNew").onclick = async function () {
-        var sec = sectById(tabSec) || null;
-        var r = await sb.from("email_templates").insert({ section_id: sec ? sec.id : null, name: "New template", subject: "", body: "<p>Dear {{First name}},</p><p></p><p>Many thanks,</p>", position: templates.length + 1 }).select().single();
-        if (r.error) return fail(r.error);
-        templates.push(r.data); sel = r.data.id; savedNow(); draw();
-      };
+      var t = tplById(sel), s = sectById(t.section_id);
+      page.innerHTML = '<div class="page"><a class="tplback" href="' + tplBack.href + '" data-nav>‹ ' + esc(tplBack.label) + "</a><h1>" + esc(t.name) + '</h1><p class="sub">' + (s ? secTag(s) : "Any section") + '</p><div class="tpledit panel" id="tpEdit"></div></div>';
       drawEditor();
     }
     function drawEditor() {
-      var host = $("tpEdit"), t = templates.filter(function (x) { return x.id === sel; })[0];
-      if (!t) { host.innerHTML = '<p class="hint" style="padding:16px">Pick a template on the left, or add a new one.</p>'; return; }
+      var host = $("tpEdit"), t = tplById(sel);
       var sec = sectById(t.section_id);
       var stepOpts = function (s) {
         var plan = s ? C.emailPlan(s) : { send: [] };
@@ -4058,19 +4053,19 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       $("teSave").onclick = async function () {
         var r = await sb.from("email_templates").update(collect()).eq("id", t.id).select().single();
         if (r.error) return fail(r.error);
-        Object.assign(t, r.data); tabSec = t.section_id || ""; savedNow(); toast("Template saved"); draw();
+        Object.assign(t, r.data); savedNow(); toast("Template saved"); draw();
       };
       $("teDup").onclick = async function () {
         var c = collect(); c.name += " (copy)"; c.position = templates.length + 1;
         var r = await sb.from("email_templates").insert(c).select().single();
         if (r.error) return fail(r.error);
-        templates.push(r.data); sel = r.data.id; draw();
+        templates.push(r.data); savedNow(); toast("Copied. This is the copy."); showTemplate(r.data.id);
       };
       $("teDel").onclick = function () {
         confirmBox("Delete this template?", "“" + esc(t.name) + "” will be removed for everyone.", "Delete", async function () {
           var r = await sb.from("email_templates").delete().eq("id", t.id);
           if (r.error) return fail(r.error);
-          templates = templates.filter(function (x) { return x.id !== t.id; }); sel = templates[0] ? templates[0].id : null; draw();
+          templates = templates.filter(function (x) { return x.id !== t.id; }); savedNow(); toast("Template deleted"); route(tplBack.href);
         });
       };
       $("tePrev").onclick = async function () {
@@ -4706,7 +4701,7 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     more();
   }
 
-  // ================================================================= Settings (admins)
+  // ================================================================= Settings (everyone sees Email templates; the rest is for admins)
   // How many days with no reply before a chaser is due: one number for every tracker (user's choice, 31 Dec 2026). Set in Settings, or in
   // any tracker's own Settings menu. It is kept on each tracker, so saving writes it to all of them.
   function chaseDays() { var s = sections.filter(function (x) { return C.emailPlan(x).enabled; })[0] || sections[0]; return s ? C.emailPlan(s).every : 7; }
@@ -4768,9 +4763,11 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
     };
   }
   async function showSettings() {
-    if (!me.is_admin) return showHome();
     showView("settings");
-    $("page").innerHTML = '<div class="page"><h1>Settings</h1><p class="sub">Only admins can see this page.</p>' +
+    tplBack = { href: "#settings", label: "Settings" };
+    $("page").innerHTML = '<div class="page"><h1>Settings</h1>' + (me.is_admin ? '<p class="sub">Everyone can see and change Email templates. Only admins see the rest.</p>' : "") +
+      '<h2>Email templates</h2><p class="note">The emails each tracker can write for you. Pick one to read or change it.</p><div id="tplAll"><p class="hint">Loading…</p></div>' +
+      (!me.is_admin ? "</div>" :
       '<h2>Chasers</h2><p class="note">How long to wait for a reply before a chaser is due. It\'s the same in every tracker. The bar under each emailed step fills up over this time. Change the number and click <b>Save</b>, or <b>Cancel</b> to leave it as it was.</p>' +
       '<div class="panel" id="chEvery"></div>' +
       '<details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Which email address and ticks it goes by</summary><div class="panel" style="margin-top:8px"><table class="plain" id="tpChase"></table></div></details>' +
@@ -4788,7 +4785,10 @@ if (view === "sync10") { var pg = $("pageView").firstElementChild || $("pageView
       '<div style="margin-top:10px"><button class="btn" id="tdNow">Run it now</button></div>' +
       '<h2>Backups</h2><p class="note">A full copy of everything is taken automatically every night (the last 30 are kept). You can also take one now and download it. Keep downloaded backups somewhere safe, such as OneDrive.</p>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="bkNow">Back up now and download</button><button class="btn" id="bkXls">Download everything as Excel</button></div>' +
-      '<div class="panel" style="margin-top:10px"><table class="plain"><thead><tr><th>Taken</th><th>Type</th><th>By</th><th>Rows</th><th></th></tr></thead><tbody id="bkBody"><tr><td colspan="5" class="hint">Loading…</td></tr></tbody></table></div></div>';
+      '<div class="panel" style="margin-top:10px"><table class="plain"><thead><tr><th>Taken</th><th>Type</th><th>By</th><th>Rows</th><th></th></tr></thead><tbody id="bkBody"><tr><td colspan="5" class="hint">Loading…</td></tr></tbody></table></div></div>');
+    tplListClicks($("tplAll"));
+    loadTemplates().then(function () { if (view === "settings" && $("tplAll")) drawTplCards($("tplAll")); });
+    if (!me.is_admin) return;
     if ($("ddOpen")) $("ddOpen").onclick = docDatesBox;
     drawChaseSettings(); loadStaff(); drawSections(); loadBackups(); loadTidy(); refreshImportStatus().then(function () { if (view === "settings") drawImports(); });
 

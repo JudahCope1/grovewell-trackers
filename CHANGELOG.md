@@ -4,6 +4,7 @@ What changed in Grovewell Trackers with each upload, newest first. The code afte
 
 ## 31 December 2026
 
+- **build 31g**: Email templates open as a list to pick from, and have moved into Settings: every tracker's emails on the Settings page, and one tracker's own from its Settings menu. Everyone can open Settings now, but only admins see anything besides the emails.
 - **build 31f**: Each Right to Rent document can have its own default expiry date, set by an admin.
 - **build 31e**: The NEW label shows in full on narrower screens.
 - **build 31d**: One chase period for every tracker. Tables fit any screen width without sideways scrolling; columns that don't fit are tucked away with a Show them button.
